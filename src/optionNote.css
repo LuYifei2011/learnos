@@ -1,0 +1,46 @@
+.option.has-note {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-content: start;
+  row-gap: 2px;
+}
+.option.has-note > .rich {
+  color: var(--text);
+}
+.option.has-note .answer-check {
+  top: 13px;
+}
+.option-note {
+  grid-column: 2;
+  display: flex;
+  gap: 5px;
+  min-width: 0;
+  color: var(--red);
+  font-size: 0.9em;
+  line-height: 1.6;
+  font-weight: 500;
+  margin-right: -1em;
+}
+.option-note p {
+  text-wrap: pretty;
+}
+.option-note > b {
+  flex: none;
+  font-weight: 600;
+}
+.option-note > svg {
+  flex: none;
+  margin-top: 3px;
+}
+.option-ring {
+  position: absolute;
+  pointer-events: none;
+  border: 2px solid currentColor;
+  border-radius: min(48%, 20px) min(42%, 17px) / 53% 47%;
+}
+.measure-choices .option.has-note {
+  display: flex;
+}
+.measure-choices .option-note {
+  display: none;
+}

@@ -1,0 +1,794 @@
+import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import {
+  Check,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Eraser,
+  Highlighter,
+  CirclePlay,
+  MessageSquareText,
+  MessagesSquare,
+  Pause,
+  Pen,
+  Play,
+  Plus,
+  Redo2,
+  Trash2,
+  Undo2,
+  X,
+} from 'lucide-react'
+import { buffer, captureHistory, drawStroke, historyAt, inkColor, inkPalette, pageBounds } from './inkHistory'
+import { anchorStroke, questionPlacement } from './questionInk'
+import { Annotations, Working } from './DraftReview'
+import { TeacherBoard } from './TeacherBoard'
+import { boardTurns, boardEntries } from '../shared/boardHistory'
+import { resolveLegacyMarks } from './inkHistory'
+import { useDark } from './theme'
+import './ink.css'
+
+const toolNames = {
+  pen: '书写',
+  marker: '荧光笔',
+  eraser: '橡皮擦',
+  undo: '撤销',
+  redo: '重做',
+  clear: '清空',
+  page: '翻页',
+}
+const tools = { pen: Pen, marker: Highlighter, eraser: Eraser }
+const sizes = { pen: [1.5, 2.5, 4], marker: [10, 16, 22], eraser: [12, 24, 36] }
+const maxPages = 8
+const ignoreTouch = () => localStorage.getItem('ink/ignoreTouch') === 'true'
+
+function loadBrushes(layer) {
+  const brushes = {
+    pen: { size: 2.5, color: layer === 'question' ? '#e14347' : '#273149' },
+    marker: { size: 16, color: '#ffc412' },
+    eraser: { size: 24, color: '#8893a5' },
+  }
+  for (const tool of Object.keys(brushes)) {
+    const key = 'ink/' + layer + '/' + tool
+    const color = localStorage.getItem(key + '/color')
+    const size = Number(localStorage.getItem(key + '/size'))
+    if (Object.hasOwn(inkPalette, color)) brushes[tool].color = color
+    if (sizes[tool].includes(size)) brushes[tool].size = size
+  }
+  return brushes
+}
+
+function Tool({ icon: Icon, label, ...props }) {
+  return (
+    <button type="button" title={label} aria-label={label} {...props}>
+      <Icon size={17} strokeWidth={1.8} />
+    </button>
+  )
+}
+
+function Brushes({ tool, setTool, style, update, dark, compact }) {
+  const [open, setOpen] = useState(false)
+  const anchor = useRef(null)
+  useEffect(() => {
+    if (!open) return
+    const close = (e) => {
+      if (!anchor.current?.contains(e.target)) setOpen(false)
+    }
+    document.addEventListener('pointerdown', close)
+    return () => document.removeEventListener('pointerdown', close)
+  }, [open])
+
+  return (
+    <div
+      className="ink-brushes"
+      ref={anchor}
+      onKeyDown={(e) => {
+        if (open && e.key === 'Escape') {
+          e.stopPropagation()
+          setOpen(false)
+        }
+      }}
+    >
+      {Object.entries(compact ? { pen: Pen, eraser: Eraser } : tools).map(([name, Icon]) => (
+        <Tool
+          key={name}
+          icon={Icon}
+          label={toolNames[name]}
+          aria-pressed={tool === name}
+          onClick={() => {
+            setOpen(tool === name && !open)
+            setTool(name)
+          }}
+        />
+      ))}
+      <button
+        type="button"
+        title="笔触设置"
+        aria-label="笔触设置"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      >
+        <span className="ink-dot" style={{ background: inkColor(style.color, dark) }} />
+        <ChevronDown size={12} />
+      </button>
+      {open && (
+        <div className="ink-palette">
+          {tool !== 'eraser' && (
+            <div className="ink-swatches">
+              {Object.entries(inkPalette).map(([color, { label }]) => (
+                <button
+                  type="button"
+                  style={{ background: inkColor(color, dark) }}
+                  key={color}
+                  aria-label={dark && label === '墨黑' ? '白色' : label}
+                  aria-pressed={style.color === color}
+                  onClick={() => update({ color })}
+                >
+                  {style.color === color && <Check size={15} />}
+                </button>
+              ))}
+            </div>
+          )}
+          <div className="ink-sizes">
+            {sizes[tool].map((size, i) => (
+              <button type="button" aria-pressed={style.size === size} key={size} onClick={() => update({ size })}>
+                <i style={{ height: 2 + i * 3 }} />
+                {['细', '中', '粗'][i]}
+              </button>
+            ))}
+          </div>
+          <label>
+            <input
+              type="checkbox"
+              defaultChecked={ignoreTouch()}
+              onChange={(e) => localStorage.setItem('ink/ignoreTouch', String(e.target.checked))}
+            />{' '}
+            忽略手指触摸
+          </label>
+          <small className="ink-touch-tip">双指滚动题目，勾选后可用单指</small>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function useDimensions(ref) {
+  const [size, setSize] = useState({ width: 0, height: 0 })
+  useLayoutEffect(() => {
+    const node = ref.current
+    const refresh = () => {
+      setSize({ width: node.clientWidth, height: node.clientHeight })
+    }
+    const observer = new ResizeObserver(refresh)
+    observer.observe(node)
+    // A diagram or option can move even when the whole question still fits
+    // inside the panel. Watch the content, including horizontally scrolled math.
+    for (const part of node.querySelectorAll('.question-body > *, .option, .illustration, img, .blank-field')) {
+      observer.observe(part)
+    }
+    document.fonts.addEventListener('loadingdone', refresh)
+    node.addEventListener('scroll', refresh, true)
+    return () => {
+      observer.disconnect()
+      document.fonts.removeEventListener('loadingdone', refresh)
+      node.removeEventListener('scroll', refresh, true)
+    }
+  }, [ref])
+  return size
+}
+
+function appendPoint(event, current, rect) {
+  const { stroke, origin } = current
+  const round = (v) => Math.round(v * 10) / 10
+  const x = round(((event.clientX - rect.left) * stroke.width) / rect.width)
+  const y = round(((event.clientY - rect.top) * stroke.height) / rect.height)
+  const last = stroke.points.at(-1)
+  const pressure = event.pointerType === 'pen' ? Math.round((event.pressure || last?.[2] || 0.5) * 100) / 100 : 0.5
+  if (last && x === last[0] && y === last[1] && pressure === last[2]) return
+  stroke.points.push([x, y, pressure, Math.max(0, Math.round(event.timeStamp - origin))])
+}
+
+export function Ink({
+  children,
+  layer,
+  blank,
+  events,
+  onEvent,
+  active,
+  readOnly,
+  toolbarSlot,
+  annotations,
+  result,
+  chat,
+  timeline,
+  work,
+  onAsk,
+  onReplay,
+  ref,
+}) {
+  const dark = useDark()
+  const draft = layer === 'draft'
+  const question = layer === 'question'
+  const log = useMemo(
+    () => events.filter((e) => e.layer === layer && (!blank || e.page === blank)),
+    [events, layer, blank]
+  )
+  const [tool, setTool] = useState('pen')
+  const [styles, setStyles] = useState(() => loadBrushes(layer))
+  const [reviewPage, setReviewPage] = useState(null)
+  const [annotated, setAnnotated] = useState(true)
+  const [selection, setSelection] = useState(null)
+  const [extents, setExtents] = useState(null)
+  const [note, setNote] = useState(null)
+  const [cursor, setCursor] = useState(null)
+  const [playing, setPlaying] = useState(false)
+  const replay = cursor !== null
+  const drawable = active && !readOnly && !replay && !selection
+  const count = replay ? cursor : log.length
+  const step = log[count - 1]
+  const next = playing && log[count]
+  const turns = useMemo(() => boardTurns(result, chat), [result, chat])
+  const hasReview = draft && !!(turns.length || annotations?.length || work?.length)
+  const firstMarked = turns.at(-1)?.board[0]?.page ?? annotations?.[0]?.page
+  const page =
+    blank ??
+    next?.page ??
+    ((readOnly || selection) && !replay ? (reviewPage ?? firstMarked) : null) ??
+    step?.page ??
+    1
+  const showReview = hasReview && !replay && annotated && (readOnly || !!selection)
+  const lesson = useMemo(() => {
+    if (!showReview || selection?.legacy) return
+    const latest = turns.findLast((t) => t.board.some((e) => e.page === page))
+    const source =
+      turns.find((t) => t.source === selection?.source && t.board.some((e) => e.page === page)) ?? latest
+    if (!source) return
+    const { count: saved } = source.board.find((e) => e.page === page)
+    const ink = log.filter((e) => e.page === page && e.type !== 'page')
+    // Opening an old reply restores just that revision for display. Editing,
+    // replay and capture always use the unmodified, complete journal.
+    if (saved > ink.length || (saved !== ink.length && !selection)) return
+    // A follow-up may build on a grade that has since been superseded.
+    // Recall that grade only when explicitly opening its conversation turn.
+    const earlier = selection?.source && source.source !== 'grade' && source.at < result?.boardAt
+    const prior = earlier && timeline?.findLast((entry) => entry.type === 'grade' && entry.at <= source.at)
+    return {
+      entries: boardEntries(prior ? boardTurns(prior.result, chat) : turns, page, saved, source.source),
+      ink: ink.slice(0, saved),
+      historical: saved !== ink.length || latest !== source,
+    }
+  }, [log, page, selection, showReview, turns, timeline, chat, result])
+  const marks = useMemo(() => {
+    const currentPage = !lesson && annotations ? annotations.filter((a) => a.page === page) : []
+    return currentPage.length ? resolveLegacyMarks(currentPage, log, page) : []
+  }, [annotations, log, page, lesson])
+  const reviewing = showReview && !!(lesson || work?.length || marks.length)
+  const pages = log.reduce((max, e) => Math.max(max, e.page), 1)
+  const history = useMemo(
+    () => (lesson ? historyAt(lesson.ink, page) : historyAt(log, page, count)),
+    [log, page, count, lesson]
+  )
+  const bounds = useMemo(() => !question && pageBounds(lesson?.ink ?? log, page), [question, lesson, log, page])
+  const area = useRef(null)
+  const board = useRef(null)
+  const content = useRef(null)
+  const cached = useRef(null)
+  const rendered = useRef([])
+  const pixelScale = useRef(1)
+  const renderedDark = useRef(dark)
+  const current = useRef(null)
+  const pan = useRef(null)
+  const lastPen = useRef(-Infinity)
+  const placement = useRef(null)
+  const dimensions = useDimensions(area)
+  const { width, height } = dimensions
+
+  // Make room on the paper after the last written line. Trim only the
+  // surrounding whitespace: the canvas and its overlay keep a common origin.
+  const trim = useMemo(() => {
+    if (!reviewing) return
+    let top = Infinity,
+      bottom = 0
+    for (const stroke of history.strokes) {
+      if (stroke.tool === 'eraser') continue
+      for (const [, y] of stroke.points) {
+        top = Math.min(top, y - stroke.size)
+        bottom = Math.max(bottom, Math.min(stroke.height, y + stroke.size))
+      }
+    }
+    for (const m of marks) {
+      if (m.type === 'unplaced') continue
+      top = Math.min(top, m.y1, m.y2)
+      bottom = Math.max(bottom, m.y1, m.y2)
+    }
+    return { top, bottom }
+  }, [reviewing, history, marks])
+
+  // Draft strokes share one coordinate system. Extra room expands the
+  // writable area; tight panels scale all ink down uniformly.
+  let fit = 1,
+    layout
+  if (!question && width && height) {
+    const first = log.find((e) => e.page === page && e.type === 'stroke')
+    const natural = readOnly && first ? Math.max(1, Math.min(width / first.width, height / first.height)) : 1
+    const right = Math.max(bounds.width, ...marks.map((m) => Math.max(m.x1 ?? 0, m.x2 ?? 0)))
+    const bottom = Math.max(bounds.height, ...marks.map((m) => Math.max(m.y1 ?? 0, m.y2 ?? 0)))
+    fit = Math.min(natural, (lesson ? Math.max(1, width - 10) : width) / right, height / bottom)
+    // Leave room beside circles at the paper edge. Clamping a pin back
+    // inside that circle would hide precisely the symbol being corrected.
+    if (reviewing && width > 64) {
+      for (const m of marks) {
+        if (m.type === 'circle') fit = Math.min(fit, (width - 30) / Math.max(m.x1, m.x2))
+      }
+    }
+    const spacing = 20 * fit * Math.max(1, Math.ceil(0.4 / fit))
+    layout = {
+      maxWidth: 8192 * fit,
+      maxHeight: 8192 * fit,
+      backgroundSize: spacing + 'px ' + spacing + 'px',
+      ...(trim && {
+        height: trim.bottom ? Math.ceil(trim.bottom * fit) + 20 : 0,
+        marginTop: trim.bottom ? -Math.max(0, Math.floor(trim.top * fit) - 22) : 0,
+      }),
+    }
+    if (lesson) {
+      // The HTML/SVG layer can extend past either end of the paper without
+      // growing its raster buffer. Move the board and student ink together.
+      const top = Math.min(trim.top * fit, extents?.top ?? 0)
+      layout.maxWidth = 'none'
+      layout.overflow = 'visible'
+      layout.marginTop = Math.ceil(12 - top)
+      layout.marginBottom = Math.max(0, Math.ceil((extents?.bottom ?? 0) + 16 - layout.height))
+    }
+  }
+
+  function paint(stroke = current.current?.stroke, until) {
+    const canvas = board.current
+    if (!canvas || !cached.current) return
+    const ctx = canvas.getContext('2d')
+    ctx.clearRect(0, 0, canvas.width, canvas.height)
+    ctx.drawImage(cached.current, 0, 0)
+    if (stroke)
+      drawStroke(ctx, stroke, pixelScale.current, renderedDark.current, until, placement.current?.(stroke))
+  }
+
+  useLayoutEffect(() => {
+    if (!question) return
+    placement.current = questionPlacement(content.current)
+    pixelScale.current = 0 // Invalidate the buffer even if just a child reflowed.
+  }, [dimensions, question])
+
+  useLayoutEffect(() => {
+    if (!question) return
+    // Reserve room for annotations below the last option, including during replay.
+    let bottom = 0
+    for (const e of log) {
+      if (e.type === 'stroke' && e.tool !== 'eraser') {
+        bottom = Math.max(bottom, placement.current(e)?.bottom ?? 0)
+      }
+    }
+    content.current.style.minHeight = bottom ? Math.ceil(bottom) + 'px' : ''
+  }, [log, dimensions, question])
+
+  useLayoutEffect(() => {
+    const canvas = board.current
+    if (!canvas) return
+    const rect = canvas.getBoundingClientRect()
+    if (!rect.width || !rect.height) return
+    const ratio = Math.min(
+      devicePixelRatio || 1,
+      3,
+      8192 / Math.max(rect.width, rect.height),
+      Math.sqrt(8000000 / (rect.width * rect.height))
+    )
+    const w = Math.ceil(rect.width * ratio),
+      h = Math.ceil(rect.height * ratio)
+    if (!cached.current || canvas.width !== w || canvas.height !== h) {
+      canvas.width = w
+      canvas.height = h
+      cached.current = buffer(w, h)
+      rendered.current = []
+    }
+    const ctx = cached.current.getContext('2d')
+    // Keep committed ink in its own buffer so extending a long proof only
+    // rasterizes the new strokes. Undo and page changes can rewind the buffer.
+    const scale = (w * fit) / (question ? rect.width : canvas.clientWidth)
+    const extendsPage =
+      scale === pixelScale.current &&
+      dark === renderedDark.current &&
+      rendered.current.every((s, i) => history.strokes[i] === s)
+    pixelScale.current = scale
+    renderedDark.current = dark
+    if (!extendsPage) ctx.clearRect(0, 0, w, h)
+    for (let i = extendsPage ? rendered.current.length : 0; i < history.strokes.length; i++) {
+      const stroke = history.strokes[i]
+      drawStroke(ctx, stroke, scale, dark, Infinity, placement.current?.(stroke))
+    }
+    rendered.current = history.strokes
+    paint()
+  }, [history, dimensions, fit, drawable, playing, dark, trim])
+
+  // Replay the recorded pressure and relative timing inside each stroke.
+  // Compress long pauses between operations.
+  useEffect(() => {
+    if (!playing) return
+    if (!next) {
+      setPlaying(false)
+      return
+    }
+    const duration = next.points?.at(-1)?.[3] ?? 0
+    const gap = step ? next.at - step.at - (step.points?.at(-1)?.[3] ?? 0) : 0
+    const start = performance.now() + Math.min(500, Math.max(50, gap))
+    const speed = Math.max(1, duration / 4000)
+    let frame
+    const tick = (now) => {
+      const elapsed = (now - start) * speed
+      if (elapsed >= duration) setCursor(count + 1)
+      else {
+        if (elapsed >= 0 && next.type === 'stroke') paint(next, elapsed)
+        frame = requestAnimationFrame(tick)
+      }
+    }
+    frame = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(frame)
+  }, [playing, count, next, step])
+
+  function finish() {
+    if (!current.current) return
+    const { stroke, kind } = current.current
+    current.current = null
+    if (kind === 'pen') lastPen.current = performance.now()
+    if (question) anchorStroke(stroke, content.current)
+    onEvent(stroke)
+    return stroke
+  }
+
+  function seek(index) {
+    setPlaying(false)
+    setCursor(index)
+    onReplay?.(index !== null)
+  }
+
+  useLayoutEffect(() => {
+    if (draft) area.current.scrollTop = 0
+  }, [draft, page, reviewing, selection])
+
+  function reveal(selector) {
+    area.current?.querySelector(selector)?.scrollIntoView({ block: 'nearest' })
+  }
+  function choose(index, target) {
+    setNote(note === index ? null : index)
+    reveal('[data-' + target + '="' + index + '"]')
+  }
+
+  useEffect(() => {
+    if (!active && !readOnly) seek(null)
+  }, [active, readOnly])
+
+  useEffect(() => {
+    setSelection(null)
+    setReviewPage(null)
+    setAnnotated(true)
+  }, [readOnly, result?.boardAt, readOnly && turns.at(-1)?.source])
+
+  function openBoard(source, target) {
+    finish()
+    seek(null)
+    setReviewPage(target)
+    setSelection({ source })
+    setAnnotated(true)
+    setNote(null)
+    if (source) requestAnimationFrame(() => reveal('[data-source="' + CSS.escape(source) + '"]'))
+  }
+
+  useImperativeHandle(ref, () => ({
+    flush: finish,
+    page,
+    showBoard: openBoard,
+    showAnnotations(target) {
+      if (!hasReview) return
+      seek(null)
+      setSelection({ legacy: true })
+      if (target) setReviewPage(target)
+      setAnnotated(true)
+      setNote(null)
+      requestAnimationFrame(() => reveal(target ? '.draft-corrections' : '.draft-example'))
+    },
+    capture({ finalOnly = false } = {}) {
+      const stroke = finish()
+      const limit = blank ? 1 : draft ? 12 : 4
+      return captureHistory(stroke ? [...log, stroke] : log, content.current, limit, dark, finalOnly || !!blank)
+    },
+  }))
+
+  function start(e) {
+    const kind = e.pointerType
+    const erasing = kind === 'pen' && (e.buttons & 32 || e.button === 5)
+    if (!drawable || (!erasing && e.button !== 0)) return
+    const canvas = board.current
+    if (kind === 'touch') {
+      if (
+        current.current?.kind === 'pen' ||
+        pan.current ||
+        e.width > 38 ||
+        e.height > 38 ||
+        performance.now() - lastPen.current < 800
+      )
+        return
+      const ignore = ignoreTouch()
+      if (!draft && (ignore || current.current?.kind === 'touch')) {
+        // The second finger turns the pending line into a scroll gesture.
+        // With finger writing disabled, one finger can scroll between strokes.
+        current.current = null
+        paint()
+        pan.current = { id: e.pointerId, y: e.clientY, scroller: canvas.closest('.question-scroll') }
+        canvas.setPointerCapture(e.pointerId)
+        return
+      }
+      if (ignore || !e.isPrimary) return
+    }
+    // A stylus takes priority over an incidental palm contact already in flight.
+    if (current.current && !(kind === 'pen' && current.current.kind === 'touch')) return
+    pan.current = null
+    const brush = erasing ? 'eraser' : tool
+    canvas.setPointerCapture(e.pointerId)
+    const rect = canvas.getBoundingClientRect()
+    const stroke = {
+      layer,
+      page,
+      at: Date.now(),
+      type: 'stroke',
+      tool: brush,
+      color: styles[brush].color,
+      size: styles[brush].size / fit,
+      width: question ? rect.width : canvas.clientWidth / fit,
+      height: question ? rect.height : canvas.clientHeight / fit,
+      points: [],
+    }
+    current.current = { id: e.pointerId, kind, origin: e.timeStamp, stroke }
+    appendPoint(e, current.current, rect)
+    paint()
+    e.preventDefault()
+  }
+
+  function move(e) {
+    if (pan.current?.id === e.pointerId) {
+      const { scroller, y } = pan.current
+      if (scroller) scroller.scrollTop += y - e.clientY
+      pan.current.y = e.clientY
+      return
+    }
+    if (e.pointerId !== current.current?.id) return
+    const rect = board.current.getBoundingClientRect()
+    if (!rect.width || !rect.height) return
+    const samples = e.nativeEvent.getCoalescedEvents?.()
+    for (const sample of samples?.length ? samples : [e]) appendPoint(sample, current.current, rect)
+    paint()
+  }
+
+  function end(e) {
+    if (pan.current?.id === e.pointerId) pan.current = null
+    if (e.pointerId !== current.current?.id) return
+    if (e.type === 'pointerup') move(e)
+    finish()
+  }
+
+  function record(type, target = page) {
+    if (current.current) return
+    if (readOnly || selection) {
+      setNote(null)
+      setReviewPage(target)
+    } else onEvent({ layer, page: target, at: Date.now(), type })
+  }
+
+  function playPause() {
+    if (count === log.length) setCursor(0)
+    setPlaying(!playing)
+  }
+
+  function updateBrush(patch) {
+    setStyles({ ...styles, [tool]: { ...styles[tool], ...patch } })
+    for (const [key, value] of Object.entries(patch)) {
+      localStorage.setItem('ink/' + layer + '/' + tool + '/' + key, String(value))
+    }
+  }
+
+  const label = draft ? '草稿纸' : blank ? '第 ' + blank + ' 空手写作答' : '题面圈画'
+  const toolbar = (draft || drawable || replay || (question && readOnly && log.length > 0)) && (
+    <div
+      className={'ink-tools' + (drawable || replay ? ' ink-expanded' : '')}
+      role="group"
+      aria-label={label + '工具'}
+    >
+      {replay ? (
+        <>
+          <Tool icon={playing ? Pause : Play} label={playing ? '暂停回放' : '播放'} onClick={playPause} />
+          <input
+            type="range"
+            aria-label={label + '时间线'}
+            min={0}
+            max={log.length}
+            value={count}
+            onChange={(e) => seek(Number(e.target.value))}
+          />
+          <div className="ink-step">
+            <span>
+              {count} / {log.length}
+            </span>
+            <small>
+              {step
+                ? new Date(step.at).toLocaleTimeString('zh-CN') + ' · ' + toolNames[step.tool ?? step.type]
+                : '书写前'}
+            </small>
+          </div>
+          <Tool icon={X} label="结束回放" onClick={() => seek(null)} />
+        </>
+      ) : (
+        <>
+          {drawable && (
+            <>
+              <Brushes
+                tool={tool}
+                setTool={setTool}
+                style={styles[tool]}
+                dark={dark}
+                update={updateBrush}
+                compact={!!blank}
+              />
+              <span className="ink-separator" />
+              <Tool label="撤销" icon={Undo2} disabled={!history.canUndo} onClick={() => record('undo')} />
+              <Tool label="重做" icon={Redo2} disabled={!history.canRedo} onClick={() => record('redo')} />
+              <Tool
+                label={blank ? '清空本空' : '清空本页'}
+                icon={Trash2}
+                disabled={!history.strokes.length}
+                onClick={() => record('clear')}
+              />
+            </>
+          )}
+          {hasReview && (
+            <button
+              type="button"
+              className="ink-note-toggle"
+              aria-label={showReview && !readOnly ? '返回书写' : 'AI 板书'}
+              aria-pressed={showReview}
+              onClick={() => {
+                if (!showReview) {
+                  const here =
+                    turns.some((t) => t.board.some((e) => e.page === page)) || marks.length || work?.length
+                  openBoard(null, here ? page : firstMarked)
+                } else {
+                  setSelection(null)
+                  setAnnotated(false)
+                  setNote(null)
+                  if (!readOnly) setReviewPage(null)
+                }
+              }}
+            >
+              {showReview && !readOnly ? (
+                <>
+                  <Pen size={16} />
+                  返回书写
+                </>
+              ) : (
+                <>
+                  <MessageSquareText size={16} />
+                  <span>板书</span>
+                </>
+              )}
+            </button>
+          )}
+          {draft && onAsk && (
+            <button
+              type="button"
+              className="ink-ask"
+              aria-label="追问"
+              title="附上最新草稿追问"
+              onClick={() => {
+                finish()
+                onAsk()
+              }}
+            >
+              <MessagesSquare size={17} />
+              <span>追问</span>
+            </button>
+          )}
+          {!blank && (
+            <button
+              className="ink-replay"
+              type="button"
+              title={'回放' + label}
+              aria-label={'回放' + label}
+              disabled={!log.length}
+              onClick={() => seek(log.length)}
+            >
+              <CirclePlay size={17} />
+              {readOnly && <span>回放{draft ? '草稿纸' : '圈画'}</span>}
+            </button>
+          )}
+        </>
+      )}
+    </div>
+  )
+  return (
+    <div className={'ink ink-' + layer}>
+      {question ? toolbarSlot && createPortal(toolbar, toolbarSlot) : toolbar}
+      <div className={'ink-area' + (reviewing ? ' ink-graded' : '')} ref={area}>
+        {lesson?.historical && (
+          <div className="ink-history-notice">
+            正在查看当时的草稿和板书
+            <button
+              type="button"
+              className="link"
+              onClick={() => {
+                setSelection(null)
+                setAnnotated(readOnly)
+                setReviewPage(null)
+              }}
+            >
+              返回最新
+            </button>
+          </div>
+        )}
+        <div className="ink-board" style={layout}>
+          {question && (
+            <div ref={content} className="ink-content" inert={drawable || replay}>
+              {children}
+            </div>
+          )}
+          <canvas
+            aria-label={label}
+            ref={board}
+            className={drawable ? 'ink-live' : ''}
+            onContextMenu={(e) => e.preventDefault()}
+            onPointerDown={start}
+            onPointerMove={move}
+            onPointerUp={end}
+            onPointerCancel={end}
+            onLostPointerCapture={end}
+          />
+          {reviewing && marks.length > 0 && (
+            <Annotations {...{ marks, fit, note }} choose={(i) => choose(i, 'comment')} />
+          )}
+          {lesson && width > 0 && (
+            <TeacherBoard
+              entries={lesson.entries}
+              strokes={history.strokes}
+              width={width}
+              fit={fit}
+              onBounds={setExtents}
+            />
+          )}
+        </div>
+        {reviewing && !lesson && <Working {...{ marks, work, note }} choose={(i) => choose(i, 'pin')} />}
+      </div>
+      {draft && (
+        <div className="ink-pages">
+          <Tool
+            label="上一页"
+            icon={ChevronLeft}
+            disabled={replay || page === 1}
+            onClick={() => record('page', page - 1)}
+          />
+          <span>
+            {page} / {pages} 页
+          </span>
+          <Tool
+            label="下一页"
+            icon={ChevronRight}
+            disabled={replay || page === pages}
+            onClick={() => record('page', page + 1)}
+          />
+          {!readOnly && (
+            <Tool
+              label={pages < maxPages ? '添加草稿纸' : '最多 8 页'}
+              icon={Plus}
+              disabled={!drawable || pages >= maxPages}
+              onClick={() => record('page', pages + 1)}
+            />
+          )}
+        </div>
+      )}
+    </div>
+  )
+}

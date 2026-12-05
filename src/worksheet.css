@@ -1,0 +1,62 @@
+.worksheet-report {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  font-size: 14px;
+}
+.worksheet-report > .link { justify-self: start; }
+.worksheet-report > .question-sources { margin: 0; }
+.worksheet-report > ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 45dvh;
+  overflow: auto;
+  border-block: 1px solid var(--line);
+  scrollbar-width: thin;
+}
+.worksheet-report li + li { border-top: 1px solid var(--line); }
+.worksheet-report li button {
+  display: grid;
+  width: 100%;
+  grid-template-columns: 23px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 7px;
+  text-align: left;
+  padding: 8px 6px;
+  overflow-wrap: anywhere;
+}
+.worksheet-report li button:hover { background: var(--hover); }
+.worksheet-report li button[aria-current] { background: var(--tint); }
+.worksheet-report li button:focus-visible { outline-offset: -2px; }
+.worksheet-report li b {
+  color: var(--blue);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.worksheet-report li small {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+}
+.worksheet-report li strong {
+  font-size: 13px;
+  font-weight: 550;
+  white-space: nowrap;
+}
+.worksheet-report li span svg { margin-right: 4px; }
+.worksheet-report li button > svg { color: var(--muted); }
+.worksheet-action { min-width: 3em; }
+.worksheet-generation { font-size: 14px; line-height: 1.6; }
+.worksheet-generation p { overflow-wrap: anywhere; }
+/* A refresh on Next often finds the question ready. Avoid flashing a
+   dialog and backdrop while still blocking accidental repeat input. */
+.modal:has(.worksheet-wait),
+.modal:has(.worksheet-wait)::backdrop {
+  animation: show-worksheet-wait 200ms step-end;
+}
+@keyframes show-worksheet-wait { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: no-preference) {
+  .worksheet-generation svg { animation: sheet-progress 1.2s linear infinite; }
+  @keyframes sheet-progress { to { transform: rotate(360deg); } }
+}

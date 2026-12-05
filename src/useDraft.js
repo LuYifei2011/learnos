@@ -1,0 +1,208 @@
+import { useEffect, useState, useRef } from 'react'
+import { get, set, del } from 'idb-keyval'
+import { api, requestId } from './api'
+
+// Keep only unacknowledged deltas locally. saveId lets a retry survive a lost response.
+function acknowledge(outbox, revision) {
+  const sent = outbox.packet
+  return {
+    revision,
+    state: outbox.state,
+    baseCount: outbox.baseCount + sent.events.length,
+    baseTimeline: outbox.baseTimeline + sent.timeline.length,
+    events: outbox.events.slice(sent.events.length),
+    timeline: outbox.timeline.slice(sent.timeline.length),
+    dirty: sent.version !== outbox.version,
+    version: outbox.version,
+  }
+}
+
+export function useDraft(item, blocking, submitted = false) {
+  const readOnly = submitted || !!item.result
+  const baseKey = 'draft/' + item.id
+  const key = useRef(sessionStorage.getItem(baseKey) || baseKey)
+  const [state, setState] = useState(item.state)
+  const [events, setEvents] = useState(item.events)
+  const [status, setStatus] = useState('saved')
+  const [problem, setProblem] = useState('')
+  const [ready, setReady] = useState(false)
+  const [recovery, setRecovery] = useState(null)
+  const box = useRef({
+    revision: item.revision,
+    state: item.state,
+    events: [],
+    timeline: [],
+    version: 0,
+    baseCount: item.events.length,
+    baseTimeline: item.timeline.length,
+  })
+  const flight = useRef()
+  const debounce = useRef()
+  const started = useRef(null)
+  function duration() {
+    return (
+      box.current.state.elapsed + (started.current === null ? 0 : Math.round(performance.now() - started.current))
+    )
+  }
+  function backup() {
+    const b = box.current
+    const task = b.dirty ? set(key.current, { ...b }) : del(key.current)
+    task.catch(() => setProblem('浏览器本地备份不可用，请保持联网并确认同步成功。'))
+  }
+  function update(patch = {}, event) {
+    if (readOnly) return
+    const b = box.current
+    b.state = { ...b.state, ...patch, elapsed: duration() }
+    if (started.current !== null) started.current = performance.now()
+    b.version++
+    b.dirty = true
+    if (event) {
+      b.events = [...b.events, event]
+      setEvents((list) => [...list, event])
+    }
+    if (Object.keys(patch).length) {
+      const type = 'paused' in patch ? (patch.paused ? 'pause' : 'resume') : Object.keys(patch)[0]
+      const entry = { at: Date.now(), type, patch }
+      const last = b.timeline.at(-1)
+      // Batch consecutive keystrokes while preserving distinct answers across saves.
+      if (type === 'answer' && !b.packet && last?.type === type && entry.at - last.at < 400)
+        b.timeline = b.timeline.slice(0, -1)
+      b.timeline = [...b.timeline, entry]
+    }
+    setState(b.state)
+    setStatus('saving')
+    backup()
+    clearTimeout(debounce.current)
+    debounce.current = setTimeout(background, 500)
+  }
+  async function sync() {
+    const b = box.current
+    if (!b.dirty) return b.revision
+    if (!b.packet) {
+      const { state, revision, events, timeline, version } = b
+      b.packet = { saveId: requestId(), state, revision, events, timeline, version }
+      backup()
+    }
+    try {
+      const { revision } = await api('/items/' + item.id, b.packet, 'PUT')
+      box.current = acknowledge(b, revision)
+      backup()
+      setProblem('')
+      setStatus(box.current.dirty ? 'saving' : 'saved')
+      return revision
+    } catch (e) {
+      setStatus('pending')
+      setProblem(e.message)
+      throw e
+    }
+  }
+  async function flush() {
+    clearTimeout(debounce.current)
+    while (box.current.dirty) {
+      flight.current ||= sync().finally(() => {
+        flight.current = null
+      })
+      await flight.current
+    }
+    return box.current.revision
+  }
+  function background() {
+    flush().catch(() => {})
+  }
+  function stop() {
+    if (started.current !== null) {
+      update()
+      started.current = null
+    }
+  }
+  useEffect(() => {
+    let alive = true
+    let release
+    const closed = new Promise((resolve) => {
+      release = resolve
+    })
+    async function restore() {
+      try {
+        let local = await get(key.current)
+        if (!alive || !local) return
+        if (local.packet?.saveId === item.saveId) local = acknowledge(local, item.revision)
+        if (!local.dirty) return
+        if (local.revision !== item.revision || readOnly) {
+          if (local.events.length || local.timeline.length)
+            setRecovery({
+              state: local.state,
+              events: [...item.events.slice(0, local.baseCount), ...local.events],
+              timeline: [...item.timeline.slice(0, local.baseTimeline).filter((e) => e.patch), ...local.timeline],
+            })
+          return
+        }
+        box.current = local
+        setEvents([...item.events, ...local.events])
+        setState(local.state)
+        background()
+      } catch {
+        setProblem('浏览器本地备份不可用，请保持联网并确认同步成功。')
+      } finally {
+        if (alive) setReady(true)
+      }
+    }
+    // Tabs must not clear each other's unacknowledged strokes when a save succeeds.
+    if (navigator.locks)
+      navigator.locks
+        .request(key.current, { ifAvailable: true }, async (lock) => {
+          if (!alive) return
+          if (!lock) {
+            key.current = baseKey + '/' + requestId()
+            sessionStorage.setItem(baseKey, key.current)
+          }
+          await restore()
+          if (lock) await closed
+        })
+        .catch(restore)
+    else restore()
+    window.addEventListener('online', background)
+    return () => {
+      alive = false
+      release()
+      window.removeEventListener('online', background)
+      clearTimeout(debounce.current)
+    }
+  }, [])
+  const running = ready && !recovery && !blocking && !state.paused && !readOnly
+  useEffect(() => {
+    function visibility() {
+      if (document.hidden || !running) {
+        stop()
+        background()
+      } else if (started.current === null) started.current = performance.now()
+    }
+    visibility()
+    const timer = setInterval(() => {
+      if (started.current !== null && duration() - box.current.state.elapsed >= 15000) update()
+    }, 1000)
+    document.addEventListener('visibilitychange', visibility)
+    return () => {
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', visibility)
+    }
+  }, [running])
+  return {
+    state,
+    events,
+    duration,
+    status,
+    problem,
+    ready,
+    update,
+    stop,
+    flush,
+    background,
+    recovery,
+    acceptServer: async () => {
+      await del(key.current)
+      setRecovery(null)
+    },
+    exportDraft: () =>
+      JSON.stringify({ ...item, state: box.current.state, events, pending: box.current.timeline, ...recovery }),
+  }
+}

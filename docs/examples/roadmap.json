@@ -1,0 +1,65 @@
+{
+  "items": [
+    {
+      "externalId": "demo.function.domain",
+      "subject": "数学",
+      "type": "学习要求",
+      "title": "从表达式确定定义域",
+      "meta": {
+        "roadmap": {
+          "stage": "高中", "book": "高中函数专题", "chapter": "01 函数的概念",
+          "topic": "函数的定义域", "aliases": ["求定义域", "定义域"],
+          "goal": "找出使每一项有意义的条件，并取交集。",
+          "prerequisites": [{ "topic": "解一元一次不等式", "stage": "初中" }]
+        }
+      }
+    },
+    {
+      "externalId": "demo.function.composition",
+      "subject": "数学",
+      "type": "学习要求",
+      "title": "复合函数的构造与求值",
+      "body": "先确定内层函数的值，再把它作为外层函数的输入。留意内层函数的值是否落在外层函数的定义域内。",
+      "meta": {
+        "roadmap": {
+          "stage": "高中", "book": "高中函数专题", "chapter": "02 函数的复合",
+          "topic": "复合函数求值", "aliases": ["复合函数的求值", "求复合函数的值"],
+          "goal": "按正确的复合顺序代入，并检查输入是否满足定义域要求。",
+          "prerequisites": ["函数的定义域", { "topic": "代数式求值", "stage": "初中" }]
+        }
+      }
+    },
+    {
+      "externalId": "demo.function.example",
+      "subject": "数学",
+      "type": "典型例题",
+      "title": "比较两种复合顺序",
+      "meta": {
+        "roadmap": {
+          "stage": "高中", "book": "高中函数专题", "chapter": "02 函数的复合",
+          "topic": "复合函数求值"
+        }
+      },
+      "question": {
+        "kind": "解答题", "mode": "text", "level": "中等", "requiresReasoning": true,
+        "prompt": "设 $f(x)=3-x$，$g(x)=2x-4$。分别求 $f(g(1))$ 与 $g(f(1))$，写出代入过程。",
+        "answer": "$f(g(1))=5$，$g(f(1))=0$。",
+        "solution": "$g(1)=-2$，所以 $f(g(1))=3-(-2)=5$。$f(1)=2$，所以 $g(f(1))=2\\times 2-4=0$。"
+      }
+    },
+    {
+      "externalId": "demo.function.monotonicity",
+      "subject": "数学",
+      "type": "学习要求",
+      "title": "判断复合函数在指定区间的单调性",
+      "meta": {
+        "roadmap": {
+          "stage": "高中", "book": "高中函数专题", "chapter": "03 函数的性质",
+          "topic": "复合函数的单调性",
+          "goal": "结合内外层函数在相应区间上的变化方向，判断复合函数的单调性。",
+          "prerequisites": ["复合函数求值", "函数的单调性"]
+        }
+      }
+    }
+  ]
+}

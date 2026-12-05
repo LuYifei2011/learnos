@@ -1,0 +1,577 @@
+{
+  "eng": {
+    "max": 8,
+    "reason": "mastered",
+    "items": [
+      {
+        "number": 1,
+        "phase": "main",
+        "focus": "第一条件句",
+        "fromQuestion": null,
+        "prompt": "把下面这句日常对话翻译成英语：\n\n如果她下班早，她就会买些牛奶。",
+        "submission": "If she get off work early, she'll buy some milk.",
+        "reference": "If she gets off work early, she’ll buy some milk.",
+        "grade": {
+          "method": "ai",
+          "correct": false,
+          "mastery": "review",
+          "feedback": "主句 she'll buy 写对了。if 从句用一般现在时，主语 she 是第三人称单数，所以 get 要改成 gets。",
+          "reasoningValid": null,
+          "gap": {
+            "focus": "一般现在时第三人称单数",
+            "evidence": "在“If she get off work early”中，主语 she 后的动词 get 漏加了 -s。"
+          }
+        },
+        "generationWaitMs": 5218,
+        "gradeMs": 4522
+      },
+      {
+        "number": 2,
+        "phase": "repair",
+        "focus": "一般现在时第三人称单数",
+        "fromQuestion": 1,
+        "prompt": "用括号内动词的适当形式补全对话。\n\nA: I'm going out. If Ben ___ (call), please ask him to call me back after six.\n\nB: Sure, no problem.",
+        "submission": [
+          "calls"
+        ],
+        "reference": [
+          "calls"
+        ],
+        "grade": {
+          "method": "local",
+          "correct": true,
+          "mastery": "mastered",
+          "feedback": "作答与参考答案一致。"
+        },
+        "generationWaitMs": 5134,
+        "gradeMs": 3
+      },
+      {
+        "number": 3,
+        "phase": "repair",
+        "focus": "一般现在时第三人称单数",
+        "fromQuestion": 1,
+        "prompt": "用括号内动词的适当形式补全对话。\n\nA: Are you walking home with Mia today?\n\nB: Yes. If she ___ (finish) basketball practice before five, we'll walk home together.",
+        "submission": [
+          "finishes"
+        ],
+        "reference": [
+          "finishes"
+        ],
+        "grade": {
+          "method": "local",
+          "correct": true,
+          "mastery": "mastered",
+          "feedback": "作答与参考答案一致。"
+        },
+        "generationWaitMs": 4889,
+        "gradeMs": 1
+      },
+      {
+        "number": 4,
+        "phase": "return",
+        "focus": "一般现在时第三人称单数",
+        "fromQuestion": 1,
+        "prompt": "把下面对话中 B 的话翻译成英语。\n\nA：要给爸爸留块蛋糕吗？\n\nB：如果他今晚回来吃饭，我就给他留一块。",
+        "submission": "If he comes home for dinner tonight, I'll save him a slice.",
+        "reference": "If he comes home for dinner tonight, I'll save him a piece.",
+        "grade": {
+          "method": "ai",
+          "correct": true,
+          "mastery": "mastered",
+          "feedback": "译文正确：if 从句用一般现在时 comes，主句用 I'll save，且 a slice 和参考答案中的 a piece 都可以表示一块蛋糕。",
+          "reasoningValid": null
+        },
+        "generationWaitMs": 4826,
+        "gradeMs": 2943
+      },
+      {
+        "number": 5,
+        "phase": "main",
+        "focus": "第一条件句",
+        "fromQuestion": null,
+        "prompt": "把下面对话中 B 的话翻译成英语。\n\nA：莉莉今天想骑车上学。\n\nB：如果她改变主意，你会开车送她去学校吗？",
+        "submission": "Will you drive her to school if she changes her mind?",
+        "reference": "If she changes her mind, will you drive her to school?",
+        "grade": {
+          "method": "ai",
+          "correct": true,
+          "mastery": "mastered",
+          "feedback": "译文正确：if 从句放在主句后也可以，从句用一般现在时 changes，主句用 Will you ...? 构成一般疑问句。",
+          "reasoningValid": null
+        },
+        "generationWaitMs": 9342,
+        "gradeMs": 3217
+      },
+      {
+        "number": 6,
+        "phase": "main",
+        "focus": "第一条件句",
+        "fromQuestion": null,
+        "prompt": "把下面对话中 B 的话翻译成英语。\n\nA：快递今天能到吗？\n\nB：如果今天没到，我明天就给店家打电话。",
+        "submission": "If it doesn't arrive today, I'll call the store tomorrow.",
+        "reference": "If the package doesn't arrive today, I'll call the shop tomorrow.",
+        "grade": {
+          "method": "ai",
+          "correct": true,
+          "mastery": "mastered",
+          "feedback": "译文正确：it 在对话中指代快递，store 与参考答案中的 shop 都可以表示“店家”，且 if 从句用一般现在时、主句用 will，符合第一条件句的用法。",
+          "reasoningValid": null
+        },
+        "generationWaitMs": 4632,
+        "gradeMs": 3149
+      }
+    ],
+    "errors": []
+  },
+  "math": {
+    "max": 8,
+    "reason": "mastered",
+    "items": [
+      {
+        "number": 1,
+        "phase": "main",
+        "focus": "解一元一次方程",
+        "fromQuestion": null,
+        "prompt": "解方程 $-3(2x-5)+4=2(x+1)-7$，写出解题步骤。",
+        "submission": "-3(2x-5)=-6x-15。所以 -6x-15+4=2x+2-7，-8x=6，x=-3/4。",
+        "reference": "$x=3$",
+        "grade": {
+          "method": "ai",
+          "correct": false,
+          "mastery": "review",
+          "feedback": "去括号时把 $(-3)\\times(-5)$ 写成了 $-15$。负负得正，这一项应为 $+15$。展开时逐项相乘，并单独检查积的符号。参考答案 $x=3$ 正确。",
+          "reasoningValid": false,
+          "gap": {
+            "focus": "负系数去括号的符号",
+            "evidence": "学生写出 $-3(2x-5)=-6x-15$，把两个负数的乘积写成了负数。"
+          }
+        },
+        "generationWaitMs": 7697,
+        "gradeMs": 6616
+      },
+      {
+        "number": 2,
+        "phase": "repair",
+        "focus": "负系数去括号的符号",
+        "fromQuestion": 1,
+        "prompt": "去括号后，$-4(2x-7)=-8x+\\boxed{\\phantom{28}}$。方框里应填什么数？",
+        "submission": [
+          "28"
+        ],
+        "reference": [
+          "28"
+        ],
+        "grade": {
+          "method": "local",
+          "correct": true,
+          "mastery": "mastered",
+          "feedback": "作答与参考答案一致。"
+        },
+        "generationWaitMs": 5464,
+        "gradeMs": 2
+      },
+      {
+        "number": 3,
+        "phase": "repair",
+        "focus": "负系数去括号的符号",
+        "fromQuestion": 1,
+        "prompt": "在两个方框里分别填入一个整数，使等式对任意 $x$ 都成立：$-3(\\boxed{\\phantom{-4}}x+\\boxed{\\phantom{-4}})=12x-9$。",
+        "submission": [
+          "-4",
+          "3"
+        ],
+        "reference": [
+          "-4",
+          "3"
+        ],
+        "grade": {
+          "method": "local",
+          "correct": true,
+          "mastery": "mastered",
+          "feedback": "作答与参考答案一致。"
+        },
+        "generationWaitMs": 5487,
+        "gradeMs": 3
+      },
+      {
+        "number": 4,
+        "phase": "return",
+        "focus": "负系数去括号的符号",
+        "fromQuestion": 1,
+        "prompt": "解方程 $\\frac{x+4}{2}-2(3-x)=\\frac{2x-1}{3}$，写出解题步骤。",
+        "submission": "-2(3-x)=-6+2x。两端乘6，3x+12-36+12x=4x-2，所以11x=22，x=2。",
+        "reference": "$x=2$",
+        "grade": {
+          "method": "ai",
+          "correct": true,
+          "mastery": "mastered",
+          "feedback": "去括号、两边同乘 $6$、移项和合并同类项均正确，解得 $x=2$，与参考答案一致。",
+          "reasoningValid": true
+        },
+        "generationWaitMs": 9782,
+        "gradeMs": 3017
+      },
+      {
+        "number": 5,
+        "phase": "main",
+        "focus": "解一元一次方程",
+        "fromQuestion": null,
+        "prompt": "解方程 $4-2[3x-(x-5)]=x-21$，写出解题步骤。",
+        "submission": "中括号内3x-(x-5)=2x+5，所以4-4x-10=x-21，-5x=-15，x=3。",
+        "reference": "$x=3$",
+        "grade": {
+          "method": "ai",
+          "correct": true,
+          "mastery": "mastered",
+          "feedback": "你正确处理了括号前的负号，去括号、移项并合并同类项得到 $-5x=-15$，解得 $x=3$。",
+          "reasoningValid": true
+        },
+        "generationWaitMs": 9079,
+        "gradeMs": 3131
+      },
+      {
+        "number": 6,
+        "phase": "main",
+        "focus": "解一元一次方程",
+        "fromQuestion": null,
+        "prompt": "解方程 $5-3(2x-4)=2(4-2x)+12$，写出解题步骤。",
+        "submission": "去括号5-6x+12=8-4x+12，合并得17-6x=20-4x，移项 -2x=3，x=-3/2。",
+        "reference": "$x=-\\frac{3}{2}$",
+        "grade": {
+          "method": "ai",
+          "correct": true,
+          "mastery": "mastered",
+          "feedback": "去括号、合并同类项和移项均正确，解得 $x=-\\frac{3}{2}$，与参考答案一致。",
+          "reasoningValid": true
+        },
+        "generationWaitMs": 9820,
+        "gradeMs": 3063
+      }
+    ],
+    "errors": []
+  },
+  "clean": {
+    "max": 8,
+    "reason": "mastered",
+    "items": [
+      {
+        "number": 1,
+        "phase": "main",
+        "focus": "解一元一次方程",
+        "fromQuestion": null,
+        "prompt": "解方程 $\\frac{2x-1}{3}-\\frac{x+2}{4}=\\frac{5}{6}$，只填写未知数的值：$x=$ ____。",
+        "submission": [
+          "4"
+        ],
+        "reference": [
+          "4"
+        ],
+        "grade": {
+          "method": "local",
+          "correct": true,
+          "mastery": "mastered",
+          "feedback": "作答与参考答案一致。"
+        },
+        "generationWaitMs": 9201,
+        "gradeMs": 6
+      },
+      {
+        "number": 2,
+        "phase": "main",
+        "focus": "解一元一次方程",
+        "fromQuestion": null,
+        "prompt": "解方程 $5-2(3x-4)=3(x+1)-8$。只填未知数的值：$x=$ ____。",
+        "submission": [
+          "2"
+        ],
+        "reference": [
+          "2"
+        ],
+        "grade": {
+          "method": "local",
+          "correct": true,
+          "mastery": "mastered",
+          "feedback": "作答与参考答案一致。"
+        },
+        "generationWaitMs": 5524,
+        "gradeMs": 2
+      },
+      {
+        "number": 3,
+        "phase": "main",
+        "focus": "解一元一次方程",
+        "fromQuestion": null,
+        "prompt": "甲、乙两家打印店的收费方式如下：甲店收取 5 元服务费，另按每页 0.2 元收费；乙店不收服务费，按每页 0.4 元收费，但总费用满 12 元减 2 元。打印 $x$ 页时，乙店恰好满足满减条件，且两家店实付金额相同。只填未知数的值：$x=$ ____。",
+        "submission": [
+          "35"
+        ],
+        "reference": [
+          "35"
+        ],
+        "grade": {
+          "method": "local",
+          "correct": true,
+          "mastery": "mastered",
+          "feedback": "作答与参考答案一致。"
+        },
+        "generationWaitMs": 6256,
+        "gradeMs": 3
+      }
+    ],
+    "errors": [
+      "OpenAI 请求失败（502）。请稍后重试。"
+    ]
+  },
+  "repeat": {
+    "max": 5,
+    "reason": "limit",
+    "items": [
+      {
+        "number": 1,
+        "phase": "main",
+        "focus": "解一元一次方程",
+        "fromQuestion": null,
+        "prompt": "解方程 $2x-3(2x-5)=4-(x+1)$，写出解题步骤，并列出去括号后的完整方程。",
+        "submission": "负数乘负数还是负的。去括号得2x-6x-15=4-x-1，移项得-3x=18，x=-6。",
+        "reference": "$x=4$",
+        "grade": {
+          "method": "ai",
+          "correct": false,
+          "mastery": "review",
+          "feedback": "去括号时，$-3$ 要乘括号里的每一项。两负数相乘得正，所以 $(-3)\\times(-5)=15$。建议先分别写出两个乘积，再合并同类项。",
+          "reasoningValid": false,
+          "gap": {
+            "focus": "负数乘负数的符号法则",
+            "evidence": "学生写“负数乘负数还是负的”，去括号时把 $(-3)\\times(-5)$ 写成了 $-15$。"
+          }
+        },
+        "generationWaitMs": 7607,
+        "gradeMs": 5883
+      },
+      {
+        "number": 2,
+        "phase": "repair",
+        "focus": "负数乘负数的符号法则",
+        "fromQuestion": 1,
+        "prompt": "去掉 $-4(3-x)$ 的括号。先分别写出 $-4$ 与括号内每一项的乘积及结果，再写出去括号后的完整式子。",
+        "submission": "(-4)×3=-12，(-4)×(-x)=4x。展开得 -12+4x。",
+        "reference": "$(-4)\\times 3=-12$，$(-4)\\times(-x)=4x$；去括号后为 $-12+4x$。",
+        "grade": {
+          "method": "ai",
+          "correct": true,
+          "mastery": "mastered",
+          "feedback": "你正确用分配律写出了 $(-4)\\times 3=-12$ 和 $(-4)\\times(-x)=4x$，去括号后的式子 $-12+4x$ 也正确。",
+          "reasoningValid": true
+        },
+        "generationWaitMs": 5891,
+        "gradeMs": 3405
+      },
+      {
+        "number": 3,
+        "phase": "repair",
+        "focus": "负数乘负数的符号法则",
+        "fromQuestion": 1,
+        "prompt": "在 $-6(\\square)=24$ 的方框里填入一个整数。写出你判断这个整数的正负和绝对值的过程。",
+        "submission": [
+          "-4。两个因数的积为正且-6为负，所以另一个也为负。绝对值为24÷6=4。"
+        ],
+        "reference": [
+          "-4"
+        ],
+        "grade": {
+          "method": "ai",
+          "correct": true,
+          "mastery": "mastered",
+          "feedback": "你根据积为正且已知因数为负，正确判断了另一个因数为负，再用 $24\\div 6=4$ 求出它的绝对值，所以填 $-4$。",
+          "reasoningValid": true
+        },
+        "generationWaitMs": 6882,
+        "gradeMs": 3507
+      },
+      {
+        "number": 4,
+        "phase": "return",
+        "focus": "负数乘负数的符号法则",
+        "fromQuestion": 1,
+        "prompt": "解方程 $\\frac{x+1}{2}-\\frac{2}{3}(3-x)=\\frac{x-5}{6}+2$，写出解题步骤。",
+        "submission": "两边乘以6得3(x+1)-4(3-x)=x-5+12，因为负负仍然是负，所以3x+3-12-4x=x+7，得-2x=16，x=-8。",
+        "reference": "$x=\\frac{8}{3}$",
+        "grade": {
+          "method": "ai",
+          "correct": false,
+          "mastery": "review",
+          "feedback": "两边同乘 $6$ 去分母是正确的。错误出在去括号：负数乘负数得正，所以 $(-4)\\times(-x)=4x$，不是 $-4x$。去括号时，把括号外的因数分别乘括号内的每一项。",
+          "reasoningValid": false,
+          "gap": {
+            "focus": "负负得正",
+            "evidence": "作答中写“因为负负仍然是负”，把 $(-4)\\times(-x)$ 展开成了 $-4x$。"
+          }
+        },
+        "generationWaitMs": 11860,
+        "gradeMs": 8471,
+        "afterFix": {
+          "method": "ai",
+          "correct": false,
+          "mastery": "review",
+          "feedback": "去分母正确，错在展开 $-4(3-x)$ 时把 $x$ 项写成了 $-4x$。减去 $x$ 可以看作加上 $-x$，所以 $x$ 项的系数是 $(-4)(-1)=4$。下次去括号时，逐项相乘，先判断符号。",
+          "reasoningValid": false,
+          "gap": {
+            "focus": "负数乘负数的符号法则",
+            "evidence": "学生写“负负仍然是负”，把 $(-4)\\cdot(-x)$ 写成了 $-4x$。"
+          }
+        }
+      },
+      {
+        "number": 5,
+        "phase": "return",
+        "focus": "负负得正",
+        "fromQuestion": 4,
+        "prompt": "解方程 $3x-2[5-(2x-3)]=4(x+1)$，写出解题步骤。",
+        "submission": "先化简5-(2x-3)=8-2x。所以3x-16+4x=4x+4，移项3x=20，所以x=20/3。",
+        "reference": "$x=\\frac{20}{3}$",
+        "grade": {
+          "method": "ai",
+          "correct": true,
+          "mastery": "mastered",
+          "feedback": "你正确处理了括号前的负号和系数，再通过合并同类项与移项得到 $3x=20$，因此 $x=\\frac{20}{3}$，与参考答案一致。",
+          "reasoningValid": true
+        },
+        "generationWaitMs": 9714,
+        "gradeMs": 4564
+      }
+    ],
+    "errors": [
+      "OpenAI 请求失败（502）。请稍后重试。"
+    ]
+  },
+  "browser": {
+    "max": 8,
+    "reason": "mastered",
+    "items": [
+      {
+        "number": 1,
+        "phase": "main",
+        "focus": "第一条件句",
+        "fromQuestion": null,
+        "prompt": "将下列句子译成英语：如果明天下雨，我们就取消野餐。",
+        "submission": "If it will rain tomorrow, we will cancel the picnic.",
+        "reference": "If it rains tomorrow, we will cancel the picnic.",
+        "grade": {
+          "method": "ai",
+          "correct": false,
+          "mastery": "review",
+          "feedback": "主句译对了。这里的 if 从句表示将来可能发生的条件，要用一般现在时，把 will rain 改为 rains。",
+          "reasoningValid": null,
+          "gap": {
+            "focus": "第一条件句的从句时态",
+            "evidence": "把 if 条件从句写成了“If it will rain tomorrow”，误用了 will。"
+          }
+        },
+        "generationWaitMs": 5078,
+        "gradeMs": 5297
+      },
+      {
+        "number": 2,
+        "phase": "repair",
+        "focus": "第一条件句的从句时态",
+        "fromQuestion": 1,
+        "prompt": "补全图书馆自助借书机上的英文提示，用括号内动词的适当形式填空。\n\nIf the green light ___ (flash) after you scan your card, the machine will show your account details.",
+        "submission": "flashes",
+        "reference": [
+          "flashes"
+        ],
+        "grade": {
+          "method": "local",
+          "correct": true,
+          "mastery": "mastered",
+          "feedback": "作答与参考答案一致。"
+        },
+        "generationWaitMs": 4805,
+        "gradeMs": 50
+      },
+      {
+        "number": 3,
+        "phase": "repair",
+        "focus": "第一条件句的从句时态",
+        "fromQuestion": 1,
+        "prompt": "补全给朋友的英文短信。根据中文意思，用括号内的动词填空。\n\n如果你的火车今晚不到站，我就明早来接你。\n\nIf your train ___ (arrive) tonight, I'll pick you up tomorrow morning.",
+        "submission": "doesn't arrive",
+        "reference": [
+          "doesn't arrive"
+        ],
+        "grade": {
+          "method": "local",
+          "correct": true,
+          "mastery": "mastered",
+          "feedback": "作答与参考答案一致。"
+        },
+        "generationWaitMs": 769,
+        "gradeMs": 52
+      },
+      {
+        "number": 4,
+        "phase": "return",
+        "focus": "第一条件句的从句时态",
+        "fromQuestion": 1,
+        "prompt": "小组正在为明天的课堂展示做准备。请把这句话译成英语：\n\n如果投影仪明天不能用，我们就把照片贴在黑板上。",
+        "submission": "If the projector doesn't work tomorrow, we'll put the photos up on the blackboard.",
+        "reference": "If the projector doesn't work tomorrow, we'll put the photos up on the board.",
+        "grade": {
+          "method": "ai",
+          "correct": true,
+          "mastery": "mastered",
+          "feedback": "译文正确：if 从句用一般现在时（doesn't work），主句用 will 加动词原形，blackboard 也准确对应“黑板”。",
+          "reasoningValid": null
+        },
+        "generationWaitMs": 1,
+        "gradeMs": 2946
+      },
+      {
+        "number": 5,
+        "phase": "main",
+        "focus": "第一条件句",
+        "fromQuestion": null,
+        "prompt": "你和朋友约好一起看电影。请用含有 **if** 的句子把这条短信译成英语，保持原句的分句顺序：\n\n我会给你留个座位，如果你七点前到不了的话。",
+        "submission": "I'll save you a seat if you can't get there by seven.",
+        "reference": "I'll save you a seat if you don't get here by seven.",
+        "grade": {
+          "method": "ai",
+          "correct": true,
+          "mastery": "mastered",
+          "feedback": "译文先写结果、再写 if 条件从句，can't get there by seven 准确表达了“七点前到不了”，there 指约定的见面地点，也符合语境。",
+          "reasoningValid": null
+        },
+        "generationWaitMs": 2,
+        "gradeMs": 4434
+      },
+      {
+        "number": 6,
+        "phase": "main",
+        "focus": "第一条件句",
+        "fromQuestion": null,
+        "prompt": "你在和家人商量放学后怎么回家。请用含有 **if** 的句子把下面的话译成英语：\n\n如果我弟弟放学后错过了公交车，我就和他一起走回家。",
+        "submission": "If my younger brother misses the bus after school, I'll walk home with him.",
+        "reference": "If my brother misses the bus after school, I'll walk home with him.",
+        "grade": {
+          "error": 502
+        },
+        "generationWaitMs": 2,
+        "gradeMs": 1882,
+        "retry": {
+          "gradeMs": 8284,
+          "grade": {
+            "method": "ai",
+            "correct": true,
+            "mastery": "mastered",
+            "feedback": "译文正确：younger brother 准确表达了“弟弟”，if 从句用一般现在时 misses，主句用 I'll walk，符合第一条件句的用法。",
+            "reasoningValid": null
+          }
+        }
+      }
+    ],
+    "errors": [
+      "OpenAI 请求失败（502）。请稍后重试。"
+    ]
+  }
+}

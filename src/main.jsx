@@ -1,0 +1,826 @@
+import React, { useState, useEffect, useRef, useMemo } from 'react'
+import { createRoot } from 'react-dom/client'
+import { Monitor, Sun, Moon } from 'lucide-react'
+import { useDark, setTheme, themeSetting } from './theme'
+import {
+  BookOpen,
+  LayoutGrid,
+  History,
+  PenLine,
+  ChevronDown,
+  UserRound,
+  Settings,
+  Check,
+  UsersRound,
+  House,
+  LogOut,
+  RefreshCw,
+  X,
+  ArrowRight,
+  Layers,
+  Sparkles,
+  ListChecks,
+  MessagesSquare,
+} from 'lucide-react'
+import '@fontsource-variable/dm-sans'
+import './style.css'
+import { api, identify } from './api'
+import { Modal, sourceLabels, adaptiveEndLabel } from './ui'
+import { defaultLimit, mainGoal, repairGoal, repairLimit } from '../shared/adaptive'
+import { topicsOf, practiceTopics } from '../shared/topics'
+import { Assistant } from './Assistant'
+import { useMaterialRefs } from './MaterialRefs'
+import { useAttachments } from './Attachments'
+import { Library, Preview } from './Library'
+import { AISettings, ChatGPTSignIn } from './AISettings'
+import { Practice } from './Practice'
+import { Report } from './Report'
+import { PlanPreview, PlanningOptions } from './Planning'
+import { needsReview } from '../shared/worksheet'
+
+const pages = [
+  ['dashboard', LayoutGrid, '学习概览'],
+  ['practice', PenLine, '智能练习'],
+  ['library', BookOpen, '知识库'],
+  ['history', History, '学习记录'],
+  ['assistant', MessagesSquare, 'AI 助手'],
+]
+function App() {
+  const dark = useDark()
+  const [account, setAccount] = useState()
+  const [spaceId, setSpaceId] = useState()
+  const [page, setPage] = useState('dashboard')
+  const [focus, setFocus] = useState(false)
+  const [modal, setModal] = useState('')
+  const [menu, setMenu] = useState('')
+  const [practice, setPractice] = useState(null)
+  const [sessions, setSessions] = useState([])
+  const [materials, setMaterials] = useState([])
+  const [suggestion, setSuggestion] = useState()
+  const [reference, setReference] = useState()
+  const [examTarget, setExamTarget] = useState()
+  const [preview, setPreview] = useState()
+  const [provider, setProvider] = useState({})
+  const [busy, setBusy] = useState(false)
+  const [notice, setNotice] = useState('')
+  const [error, setError] = useState('')
+  const lock = useRef(false)
+  const beforeLeave = useRef(null)
+  const mapPlaces = useRef(new Map())
+  const timeout = useRef()
+  const actions = useRef()
+  useEffect(() => {
+    document.title = 'LearnOS · ' + pages.find(([key]) => key === page)[2]
+  }, [page])
+  useEffect(() => {
+    if (!menu) return
+    const outside = (e) => {
+      if (!actions.current?.contains(e.target)) setMenu('')
+    }
+    document.addEventListener('pointerdown', outside)
+    return () => document.removeEventListener('pointerdown', outside)
+  }, [menu])
+  const user = account?.user
+  const space = account?.spaces.find((s) => s.id === spaceId)
+  function notify(text) {
+    setNotice(text)
+    clearTimeout(timeout.current)
+    timeout.current = setTimeout(() => setNotice(''), 6000)
+  }
+  async function run(fn) {
+    if (lock.current) return
+    setMenu('')
+    lock.current = true
+    setBusy(true)
+    try {
+      await beforeLeave.current?.()
+      await fn()
+    } catch (e) {
+      notify(e.message)
+    } finally {
+      lock.current = false
+      setBusy(false)
+    }
+  }
+  async function load(next, id, info = account) {
+    if (next === 'assistant') {
+      setMaterials(await api('/spaces/' + id + '/materials'))
+      setReference(null)
+      setExamTarget(null)
+    } else if (next !== 'library') {
+      const list = await api('/study/' + id)
+      setSessions(list)
+      if (next === 'practice') {
+        if (!list.length) setMaterials(await api('/spaces/' + id + '/materials'))
+        setPractice(list.length ? await api('/practice/' + list[0].id) : null)
+      }
+    }
+    localStorage.setItem('space/' + info.user.id, id)
+    setAccount(info)
+    setSpaceId(id)
+    setPage(next)
+  }
+  async function refreshAI() {
+    setProvider(await api('/ai'))
+  }
+  async function boot(info) {
+    try {
+      info ||= await api('/me')
+      identify(info.user.id)
+      const selected = localStorage.getItem('space/' + info.user.id)
+      await refreshAI()
+      await load('dashboard', info.spaces.find((s) => s.id === selected)?.id || info.spaces[0].id, info)
+      setError('')
+      const query = new URLSearchParams(location.search)
+      if (query.has('oauth_error')) notify(query.get('oauth_error'))
+      if (query.has('oauth_plan')) setModal('consent')
+      if (location.search) history.replaceState(null, '', '/')
+    } catch (e) {
+      setError(e.message)
+    }
+  }
+  useEffect(() => {
+    boot()
+  }, [])
+  function navigate(next, id = spaceId) {
+    if (page === next && id === spaceId) {
+      setMenu('')
+      return
+    }
+    setFocus(false)
+    run(() => load(next, id))
+  }
+  const configureAI = () => run(() => setModal('ai'))
+  const register = () => run(() => setModal('account'))
+  const setup = () => openSetup()
+  const followup = (session) => openSetup({
+    worksheet: true, planning: true, followupOf: session.id, subject: session.config.subject,
+    count: Math.min(12, Math.max(2, session.items.filter(needsReview).length * 2)),
+    request: '针对本次错题或不确定的步骤出变式。先验证疑点，再回到原考点。'
+  })
+  const askMaterial = (item) => run(async () => {
+    await load('assistant', spaceId)
+    setReference(item.id)
+    setModal('')
+  })
+  const practiceMaterial = (m) => run(() => start({ count: 1, subject: m.subject, topic: topicsOf(m)[0] || '' }, m.id))
+  const material = (id) => run(async () => {
+    setPreview(await api('/spaces/' + spaceId + '/materials/' + id))
+    setModal('material')
+  })
+  const exam = (target) => run(async () => {
+    await load('assistant', spaceId)
+    setExamTarget(target)
+  })
+  function openSetup(proposal) {
+    run(async () => {
+      setMaterials(await api('/spaces/' + spaceId + '/materials'))
+      setSuggestion(proposal)
+      setModal('setup')
+    })
+  }
+  function openExercise(view) {
+    setNotice('')
+    setPractice(view)
+    setPage('practice')
+    setModal('')
+    window.scrollTo({ top: 0 })
+  }
+  function start(config, materialId) {
+    return api('/study/' + spaceId, { config, materialId }).then(openExercise)
+  }
+  function resume(session, position) {
+    run(async () => {
+      const index = position ?? session.items.findIndex((i) => i.id === session.currentId)
+      openExercise(await api('/practice/' + session.id + '/open', { position: index }))
+    })
+  }
+  async function completeSession(session) {
+    await load('dashboard', spaceId)
+    setFocus(false)
+    notify('已提交 ' + session.items.length + ' 题 · ' + (adaptiveEndLabel(session) || '本组练习完成'))
+  }
+  if (error || !space)
+    return (
+      <div className="boot stack">
+        <img width="52" src="/mark.svg" />
+        <strong>{error || '正在打开 LearnOS…'}</strong>
+        {error && (
+          <button className="btn" onClick={() => boot()}>
+            <RefreshCw />
+            重新连接
+          </button>
+        )}
+      </div>
+    )
+  return (
+    <>
+      <header className="site-header" hidden={focus} inert={busy}>
+        <div className="header-wrap">
+          <button className="brand" aria-label="LearnOS" title="学习概览" onClick={() => navigate('dashboard')}>
+            <img src="/mark.svg" alt="" />
+            <span>LearnOS</span>
+          </button>
+          <nav className="pages" aria-label="主导航">
+            {pages.map(([key, Icon, label]) => (
+              <button
+                key={key}
+                aria-current={page === key ? 'page' : undefined}
+                className={page === key ? 'current' : ''}
+                onClick={() => navigate(key)}
+              >
+                <Icon />
+                {label}
+              </button>
+            ))}
+          </nav>
+          <div
+            ref={actions}
+            className="header-actions"
+            onBlur={(e) => {
+              if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) setMenu('')
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') setMenu('')
+            }}
+          >
+            <button
+              className="mobile-pages"
+              aria-label="切换页面"
+              aria-expanded={menu === 'pages'}
+              onClick={() => setMenu(menu === 'pages' ? '' : 'pages')}
+            >
+              智能练习
+              <ChevronDown size={14} />
+            </button>
+            {menu === 'pages' && (
+              <nav className="popover mobile-pages-menu" aria-label="切换页面">
+                {pages.map(([key, Icon, label]) => (
+                  <button key={key} aria-current={page === key ? 'page' : undefined} onClick={() => navigate(key)}>
+                    <Icon />
+                    {label}
+                    {key === page && <Check className="ml blue" />}
+                  </button>
+                ))}
+              </nav>
+            )}
+            <button
+              className="space-select"
+              title={space.name}
+              aria-expanded={menu === 'space'}
+              onClick={() => setMenu(menu === 'space' ? '' : 'space')}
+            >
+              {space.personal ? <House /> : <UsersRound />}
+              <span>{space.name}</span>
+              <ChevronDown size={15} />
+            </button>
+            <div className="sep" />
+            <button
+              className="iconBtn"
+              aria-label="主题"
+              title="主题"
+              aria-expanded={menu === 'theme'}
+              onClick={() => setMenu(menu === 'theme' ? '' : 'theme')}
+            >
+              {dark ? <Moon /> : <Sun />}
+            </button>
+            <button
+              className="avatar"
+              aria-label="账户菜单"
+              aria-expanded={menu === 'account'}
+              onClick={() => setMenu(menu === 'account' ? '' : 'account')}
+            >
+              {user.guest ? <UserRound size={18} /> : [...user.name][0]?.toUpperCase()}
+            </button>
+            {menu === 'theme' && (
+              <div className="popover theme-menu">
+                {[
+                  [Monitor, 'system', '跟随系统'],
+                  [Sun, 'light', '浅色'],
+                  [Moon, 'dark', '深色'],
+                ].map(([Icon, key, label]) => (
+                  <button
+                    key={key}
+                    onClick={() => {
+                      setTheme(key)
+                      setMenu('')
+                    }}
+                  >
+                    <Icon />
+                    {label}
+                    {themeSetting() === key && <Check className="ml blue" />}
+                  </button>
+                ))}
+              </div>
+            )}
+            {menu === 'space' && (
+              <div className="popover">
+                {account.spaces.map((s) => (
+                  <button key={s.id} onClick={() => navigate(page, s.id)}>
+                    {s.personal ? <House /> : <UsersRound />}
+                    {s.name}
+                    {s.id === space.id && <Check className="ml blue" />}
+                  </button>
+                ))}
+                <button onClick={() => navigate('library')}>
+                  <Layers />
+                  管理知识空间
+                </button>
+              </div>
+            )}
+            {menu === 'account' && (
+              <div className="popover">
+                <button onClick={register}>
+                  <UserRound />
+                  {user.guest ? '登录 / 注册' : user.name}
+                </button>
+                <button onClick={configureAI}>
+                  <Settings />
+                  AI 设置
+                </button>
+                {!user.guest && (
+                  <button onClick={() => run(async () => boot(await api('/logout', {})))}>
+                    <LogOut />
+                    退出登录
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      </header>
+      <main className={'shell' + (focus ? ' focused' : '')}>
+        {page === 'practice' &&
+          (practice ? (
+            <Practice
+              key={practice.item.id + ':' + practice.item.revision}
+              {...practice}
+              {...{ provider, configureAI, setup, resume, notify, beforeLeave, run, busy, focus, setFocus, followup, exam }}
+              blocking={busy || !!modal}
+              menuOpen={Boolean(menu)}
+              show={setPractice}
+              completeSession={completeSession}
+              report={() => navigate('dashboard')}
+            />
+          ) : (
+            <Setup key={spaceId} {...{ spaceId, materials, provider, start, configureAI }} blockNavigation={setBusy} />
+          ))}
+        {page === 'library' && (
+          <Library
+            key={spaceId}
+            {...{ user, space, register, configureAI, notify }}
+            ask={askMaterial}
+            spaces={account.spaces}
+            practice={practiceMaterial}
+            refresh={async (id) => load('library', id || spaceId, await api('/me'))}
+          />
+        )}
+        {page === 'assistant' && (
+          <Assistant
+            key={spaceId + (reference || '')}
+            {...{ space, materials, provider, configureAI, reference, openSetup, examTarget }}
+            showMap={() => navigate('dashboard')}
+          />
+        )}
+        {['dashboard', 'history'].includes(page) && (
+          <Report
+            key={user.id + spaceId + page}
+            places={mapPlaces.current}
+            placeKey={user.id + '/' + spaceId}
+            {...{ page, sessions, resume, setup, navigate, space, material, exam, openSetup }}
+            practice={(config, materialId) => run(() => start(config, materialId))}
+          />
+        )}
+      </main>
+      {modal === 'material' && (
+        <Preview item={preview} onClose={() => setModal('')} ask={askMaterial} practice={practiceMaterial} />
+      )}
+      {['setup', 'setupAI'].includes(modal) && (
+        <Setup
+          materials={materials}
+          initial={
+            suggestion ||
+            (page === 'practice' && !practice?.session.config.worksheet
+              ? { ...practice?.session.config, source: 'generate', materialIds: [], attachments: [] }
+              : undefined)
+          }
+          {...{ spaceId, provider, start }}
+          configureAI={() => setModal('setupAI')}
+          onClose={() => setModal('')}
+        />
+      )}
+      {['ai', 'setupAI'].includes(modal) && (
+        <Modal
+          title="AI 设置"
+          onClose={() => {
+            setModal(modal === 'setupAI' ? 'setup' : '')
+            refreshAI().catch((e) => notify(e.message))
+          }}
+        >
+          <AISettings initial={provider} user={user} onChange={setProvider} />
+        </Modal>
+      )}
+      {modal === 'account' && (
+        <Account
+          user={user}
+          onClose={() => setModal('')}
+          onDone={(info) => {
+            setModal('')
+            boot(info)
+          }}
+        />
+      )}
+      {modal === 'consent' && (
+        <Modal title="已启用 ChatGPT 套餐" onClose={() => setModal('')}>
+          <p>出题、批改和提问将使用你的 ChatGPT 额度，用量可在 ChatGPT 设置中管理。</p>
+          <button className="btn primary" onClick={() => setModal('')}>
+            知道了
+          </button>
+        </Modal>
+      )}
+      {notice && (
+        <div className="toast" role="status">
+          {notice}
+          <button aria-label="关闭通知" onClick={() => setNotice('')}>
+            <X size={16} />
+          </button>
+        </div>
+      )}
+    </>
+  )
+}
+
+function Account({ user, onClose, onDone }) {
+  const canSetPassword = user.username?.startsWith('@')
+  const [action, setAction] = useState(user.guest ? 'register' : 'password')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  async function submit(e) {
+    e.preventDefault()
+    setBusy(true)
+    try {
+      onDone(await api('/' + action, Object.fromEntries(new FormData(e.currentTarget))))
+    } catch (e) {
+      setError(e.message)
+      setBusy(false)
+    }
+  }
+  return (
+    <Modal title={user.guest ? 'LearnOS 账户' : '我的账户'} onClose={onClose}>
+      <div className="stack">
+        {user.guest ? (
+          <div className="segment">
+            {['register', 'login'].map((a, i) => (
+              <button
+                key={a}
+                className={a === action ? 'current' : ''}
+                onClick={() => {
+                  setAction(a)
+                  setError('')
+                }}
+              >
+                {['注册账户', '登录账户'][i]}
+              </button>
+            ))}
+          </div>
+        ) : (
+          <div>
+            <strong>{user.name}</strong>
+            <p className="muted wrap">
+              登录名 <span className="account-username">{user.username}</span>
+            </p>
+          </div>
+        )}
+        {(user.guest || canSetPassword) && (
+          <form className="stack" onSubmit={submit}>
+            <label className="field">
+              用户名
+              <input required minLength={2} maxLength={40} autoComplete="username" name="username" />
+            </label>
+            <label className="field">
+              密码
+              <input
+                required
+                placeholder="至少 8 个字符"
+                type="password"
+                minLength={8}
+                autoComplete={action === 'login' ? 'current-password' : 'new-password'}
+                name="password"
+              />
+            </label>
+            {user.guest && (
+              <small className="muted">注册可保存访客进度。登录已有账户会切换到该账户的学习记录。</small>
+            )}
+            {error && <span className="error">{error}</span>}
+            <button className="btn primary" disabled={busy}>
+              {busy
+                ? '请稍候…'
+                : { login: '登录', register: '注册并保留进度', password: '设置用户名和密码' }[action]}
+            </button>
+          </form>
+        )}
+        {user.guest && <ChatGPTSignIn user={user} />}
+      </div>
+    </Modal>
+  )
+}
+
+function Setup({ spaceId, materials, initial, provider, start, onClose, configureAI, blockNavigation }) {
+  const [config, setConfig] = useState({
+    subject: '',
+    topic: '',
+    level: '',
+    kind: '',
+    request: '',
+    count: 10,
+    target: 0,
+    source: 'generate',
+    ...initial,
+  })
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [proposal, setProposal] = useState(null)
+  const change = (patch) => setConfig((s) => ({ ...s, ...patch }))
+  const files = useAttachments(initial?.attachments, busy)
+  const refs = useMaterialRefs(materials, initial?.materialIds)
+  const generate = config.source === 'generate'
+  const worksheet = generate && !!config.worksheet
+  const planning = worksheet && config.planning
+  const adaptive = generate && !worksheet && !!config.adaptive
+  const [limit, setLimit] = useState(initial?.adaptive ? initial.count ?? defaultLimit : defaultLimit)
+  const needsAI = config.source !== 'bank' && !provider.ready
+  const warmCatalog =
+    config.source !== 'bank' && provider.ready && provider.provider === 'chatgpt' &&
+    (!provider.planModel || !!provider.planEffort)
+  useEffect(() => {
+    // Overlap model discovery with filling out the form. This never generates a question.
+    if (warmCatalog) api('/ai/models?warm=1').catch(() => {})
+  }, [warmCatalog])
+  const pool = generate ? materials : materials.filter((m) => m.question)
+  const subjects = pool.filter((m) => !config.subject || m.subject === config.subject)
+  const topicNames = useMemo(() => practiceTopics(materials), [materials])
+  const topics = subjects.filter((m) => !config.topic || topicNames(m).includes(config.topic))
+  const available = topics.filter(
+    (m) =>
+      m.question &&
+      (!config.kind || config.kind === m.question.kind) &&
+      (!config.level || config.level === m.question.level)
+  ).length
+  function switchSource(source) {
+    setError('')
+    change({ source })
+  }
+  function list(field, title, values, reset = {}) {
+    const free = generate && field !== 'level'
+    const choices = free ? values : [...values, config[field]]
+    const options = [...new Set(choices.filter(Boolean))].map((v) => (
+      <option value={v} key={v}>
+        {v}
+      </option>
+    ))
+    const props = {
+      value: config[field],
+      onChange: (e) => change({ [field]: e.target.value, ...(!free && reset) }),
+    }
+    return (
+      <label className="field">
+        {title}
+        {free ? (
+          <>
+            <input
+              list={field}
+              {...props}
+              required={adaptive && field === 'topic'}
+              placeholder={adaptive && field === 'topic' ? '填写一个主线知识点' : '自由输入'}
+            />
+            <datalist id={field}>{options}</datalist>
+          </>
+        ) : (
+          <select {...props}>
+            <option value="">不限</option>
+            {options}
+          </select>
+        )}
+      </label>
+    )
+  }
+  async function submit(e) {
+    e.preventDefault()
+    if (busy || files.uploading || needsAI || (!generate && !available)) return
+    setBusy(true)
+    setError('')
+    blockNavigation?.(true)
+    try {
+      const options = {
+        ...config,
+        worksheet,
+        adaptive,
+        prefetch: !worksheet && config.prefetch,
+        examRef: planning ? config.examRef : undefined,
+        followupOf: planning ? config.followupOf : undefined,
+        localGrading: !adaptive && config.localGrading,
+        attachments: config.source !== 'bank' ? files.attachments : [],
+        materialIds: config.source !== 'bank' ? refs.ids : [],
+        count: planning && !config.count ? null : adaptive ? limit : generate ? config.count : Math.min(config.count, available),
+      }
+      if (planning && !proposal) {
+        setProposal(await api('/planning/' + spaceId, options))
+        setBusy(false)
+      } else {
+        await start(proposal?.config || options)
+      }
+    } catch (e) {
+      setError(e.message)
+      setBusy(false)
+    } finally {
+      blockNavigation?.(false)
+    }
+  }
+  const form = proposal ? (
+    <PlanPreview {...{ proposal, setProposal, submit, busy, error, materials }}
+      back={() => { setProposal(null); setError('') }} />
+  ) : (
+    <form className="stack setup-form" onSubmit={submit} inert={busy}>
+      <div className="segment" role="group" aria-label="题目来源">
+        {Object.entries(sourceLabels).map(([key, name]) => (
+          <button
+            key={key}
+            type="button"
+            disabled={busy}
+            aria-pressed={key === config.source}
+            className={key === config.source ? 'current' : ''}
+            onClick={() => switchSource(key)}
+          >
+            {key === 'generate' ? <Sparkles /> : key === 'select' ? <ListChecks /> : <BookOpen />}
+            {name}
+          </button>
+        ))}
+      </div>
+      {generate ? <PlanningOptions {...{ config, spaceId }} change={patch => { change(patch); setError('') }} /> : (
+        <small className="muted source-help" role="status">
+          {!available
+            ? '当前题库暂无匹配题目，可调整条件或改用 AI 出题。'
+            : config.source === 'select'
+              ? 'AI 从当前题库的 ' + available + ' 道匹配题中选题。'
+              : '当前题库有 ' + available + ' 道符合条件的题目。'}
+        </small>
+      )}
+      <div className="pair">
+        {list(
+          'subject',
+          '学科',
+          pool.map((m) => m.subject),
+          { topic: '', kind: '' }
+        )}
+        {list(
+          'topic',
+          adaptive ? '主线知识点（必填）' : '知识点',
+          subjects.flatMap(topicNames),
+          { kind: '' }
+        )}
+        {list(
+          'kind',
+          '题型',
+          topics.map((m) => m.question?.kind)
+        )}
+        {list('level', '难度', ['基础', '中等', '进阶', ...topics.map((m) => m.question?.level)])}
+        <div className="field">
+          <div className="count-label">
+            <label htmlFor="question-count">{adaptive ? '题量上限' : planning ? '题量（可留空）' : '题量'}</label>
+            {generate && !worksheet && (
+              <label>
+                <input
+                  type="checkbox"
+                  aria-label="自动题量"
+                  checked={adaptive}
+                  onChange={(e) => change({ adaptive: e.target.checked })}
+                />
+                自动
+              </label>
+            )}
+          </div>
+          <input
+            id="question-count"
+            type="number"
+            required={!planning}
+            placeholder={planning ? '由 AI 建议' : undefined}
+            min={adaptive ? mainGoal : 1}
+            max={worksheet ? 20 : 100}
+            value={(adaptive ? limit : config.count) || ''}
+            onChange={(e) => (adaptive ? setLimit(+e.target.value) : change({ count: +e.target.value }))}
+          />
+        </div>
+        <label className="field">
+          每题目标（秒）
+          <input
+            type="number"
+            placeholder="不限时"
+            min="0"
+            max="86400"
+            value={config.target || ''}
+            onChange={(e) => change({ target: +e.target.value })}
+          />
+        </label>
+      </div>
+      {adaptive && (
+        <small className="source-help muted" role="status">
+          主线连续独立答对 {mainGoal} 题达标。疑似薄弱点补练连对 {repairGoal} 题或练满 {repairLimit} 题后回主线验证。补练计入上限。
+        </small>
+      )}
+      {config.source !== 'bank' && (
+        <div className="field">
+          <label htmlFor="requirements">练习要求</label>
+          <div
+            className="composer requirements"
+            onPaste={files.onPaste}
+            onDrop={files.onDrop}
+            onDragOver={(e) => e.preventDefault()}
+          >
+            <textarea
+              id="requirements"
+              value={config.request}
+              maxLength={4000}
+              rows="2"
+              placeholder={planning ? '如先按错因出两道基础题，再出一道综合回测题' : '输入练习要求。考卷错题和多考点组卷可选「深入规划」。'}
+              onChange={(e) => change({ request: e.target.value })}
+            />
+            {files.previews}
+            {refs.tags}
+            <div className="row">
+              {files.picker}
+              {refs.picker}
+            </div>
+          </div>
+        </div>
+      )}
+      {provider.ready && (
+        <div className="row spread wrap">
+          <label className="row">
+            <input
+              type="checkbox"
+              checked={adaptive || !config.localGrading}
+              disabled={adaptive}
+              onChange={(e) => change({ localGrading: !e.target.checked })}
+            />
+            {adaptive ? '自动题量使用 AI 综合批改' : '提交时使用 AI 综合批改'}
+          </label>
+          <button type="button" className="link" disabled={busy} onClick={configureAI}>
+            AI 设置
+          </button>
+        </div>
+      )}
+      {generate && !worksheet && (adaptive || config.count > 1) && (
+        <label className="row" title="作答时预备一题。确认掌握后使用，需巩固时按实际表现重新出题。">
+          <input
+            type="checkbox"
+            checked={!!config.prefetch}
+            onChange={(e) => change({ prefetch: e.target.checked })}
+          />
+          提前准备下一题
+          <small className="muted">可能多用额度</small>
+        </label>
+      )}
+      {error && <span className="error">{error}</span>}
+      <footer className="setup-foot">
+        {worksheet && <small className="muted">{planning
+          ? '按需检索当前空间，支持时提高思考等级。先核对方案，再组卷。'
+          : '首题就绪即可作答，其余题目后台生成。交卷后统一批改。'}</small>}
+        {!generate && !available ? (
+          <button key="switch" type="button" className="btn primary" onClick={() => switchSource('generate')}>
+            改用 AI 出题
+            <ArrowRight />
+          </button>
+        ) : needsAI ? (
+          <button type="button" className="btn primary" onClick={configureAI}>
+            连接 AI
+            <ArrowRight />
+          </button>
+        ) : (
+          <button className="btn primary" disabled={busy || files.uploading}>
+            {planning ? (busy ? '正在规划…' : '生成方案') : worksheet ? (busy ? '正在准备首题…' : '生成整份 · ' + config.count + ' 题') : busy
+              ? '准备题目中…'
+              : adaptive
+                ? '开始练习 · 最多 ' + limit + ' 题'
+                : '开始练习 · ' + (generate ? config.count : Math.min(config.count, available)) + ' 题'}
+            <ArrowRight />
+          </button>
+        )}
+      </footer>
+    </form>
+  )
+  const title = proposal ? '核对出题方案' : planning && config.followupOf ? '补偿练习' : '新建练习'
+  return onClose ? (
+    <Modal title={title} onClose={() => !busy && onClose()}>
+      {form}
+    </Modal>
+  ) : (
+    <section className="setup-page">
+      <h1>{title}</h1>
+      {form}
+    </section>
+  )
+}
+
+createRoot(document.getElementById('root')).render(<App />)
+if (import.meta.env.PROD && 'serviceWorker' in navigator)
+  navigator.serviceWorker.register('/sw.js').catch(console.warn)

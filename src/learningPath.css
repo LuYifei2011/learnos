@@ -1,0 +1,76 @@
+.learning-path {
+  margin: 14px 0;
+  color: var(--secondary);
+  overflow-wrap: anywhere;
+}
+.learning-path ol {
+  margin: 5px 0;
+  padding: 0;
+  list-style: none;
+}
+.learning-path > ol {
+  max-height: 48dvh;
+  overflow: auto;
+}
+.learning-path > ol > li {
+  position: relative;
+}
+.learning-path > ol > li:not(:last-child)::before {
+  content: '';
+  position: absolute;
+  left: 20px;
+  top: 21px;
+  bottom: -21px;
+  width: 1px;
+  background: var(--stroke);
+}
+.learning-path ol ol {
+  margin: 0 0 0 28px;
+}
+.path-label,
+.path-entry,
+.path-item-copy small {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.path-label {
+  color: var(--orange);
+  font-size: 13px;
+  margin-left: 39px;
+  padding: 6px 0;
+}
+.path-entry {
+  position: relative;
+  width: 100%;
+  min-height: 42px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  text-align: left;
+  font-size: 14px;
+}
+.path-entry:hover { background: var(--hover); }
+.path-entry:focus-visible { outline-offset: -2px; }
+.path-entry[aria-current] { background: var(--tint); color: var(--blue); }
+.path-index {
+  background: var(--surface);
+  border: 1px solid var(--stroke);
+  border-radius: 50%;
+  font-size: 12px;
+  text-align: center;
+  min-width: 25px;
+  line-height: 23px;
+}
+.path-entry[aria-current] .path-index { background: var(--action); border-color: var(--action); color: white; }
+.path-item-copy { flex: 1; min-width: 0; }
+.path-item-copy small { color: var(--blue); gap: 3px; }
+.learning-path svg { height: 15px; width: 15px; flex-shrink: 0; }
+.path-entry > small { white-space: nowrap; color: var(--muted); }
+.path-entry .passed { color: var(--green); }
+.path-entry .pending { color: var(--orange); }
+.path-stats {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+  line-height: 1.8;
+}
+.path-stats p { color: var(--secondary); font-size: 14px; }

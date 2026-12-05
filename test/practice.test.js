@@ -1,0 +1,318 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { setup, withBank } from '../fixtures/server.js'
+import { grade } from '../server/tutor.js'
+
+const picture = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
+
+test('a correct choice with invalid working feeds review into the next AI exercise', async t => {
+  const first = {
+    title: '平方', subject: '数学', tags: ['乘方'],
+    question: { kind: '单选题', mode: 'single', prompt: '$(-1)^2=$', options: ['-1', '1'], answer: 'B' },
+  }
+  const next = {
+    title: '辨析', subject: '数学', tags: ['乘方'],
+    question: { kind: '辨析题', mode: 'text', prompt: '区分 $-1^2$ 和 $(-1)^2$。', answer: '前者为 -1，后者为 1。' },
+  }
+  const replies = [
+    JSON.stringify(first), '先确定底数。',
+    JSON.stringify({
+      correct: true, reasoningValid: false, mastery: 'mastered', feedback: '草稿中弄错了符号。',
+      work: ['$(-1)^2=(-1)(-1)=1$', { type: 'graph', expression: 'x^2' }],
+    }),
+    '{}', JSON.stringify(next),
+  ]
+  const requests = []
+  const { client } = await setup(t, () => ({
+    ready: () => true,
+    ask: (id, input) => {
+      requests.push(input)
+      return replies.shift()
+    },
+  }))
+  const learner = client()
+  const { spaces } = await withBank(learner)
+  const { session, item } = await learner('/study/' + spaces[0].id, {
+    config: { source: 'generate', request: '练习负数乘方', count: 2, target: 60 },
+  })
+  const path = '/items/' + item.id
+  const stroke = {
+    type: 'stroke', layer: 'draft', tool: 'pen', page: 1, at: Date.now(),
+    width: 100, height: 50, size: 2, color: '#000000', points: [[0.2, 0.3, 0.7, 0]],
+  }
+  const save = {
+    revision: item.revision, saveId: 'one', events: [stroke],
+    state: { ...item.state, answer: 'B', elapsed: 72000, paused: true },
+  }
+  await assert.rejects(learner(path, {
+    ...save, timeline: [{ type: 'grade', at: Date.now(), result: { mastery: 'mastered' } }],
+  }, 'PUT'), { status: 400 })
+  await learner(path, save, 'PUT')
+  await learner(path, save, 'PUT')
+  const study = '/practice/' + session.id
+  const restored = (await learner(study)).item
+  assert.deepEqual(restored.events, [stroke])
+  assert.equal(restored.state.paused, true)
+  await learner(path + '/chat', { message: '先看什么？', requestId: 'hint' })
+  const graded = await learner(path + '/grade', {
+    revision: restored.revision, captures: [{ layer: 'draft', url: picture }],
+  })
+  assert.equal(graded.item.result.correct, true)
+  assert.equal(graded.item.result.mastery, 'review')
+  assert.equal(graded.item.canSelfAssess, false)
+  const review = (await learner(study)).item
+  assert.equal(review.result.work[0].text, '$(-1)^2=(-1)(-1)=1$')
+  assert.equal(review.result.work[1].expression, 'x^2')
+  assert.deepEqual(review.events, [stroke])
+  const evidence = JSON.parse(requests[2].prompt)
+  assert.equal(evidence.chat[0].reply, '先确定底数。')
+  assert.deepEqual(evidence.speed, { targetSeconds: 60, elapsedSeconds: 72 })
+  assert.ok(requests[2].images.includes(picture))
+
+  const advance = () => learner(study + '/open', { position: 1 })
+  await assert.rejects(advance(), { status: 502 })
+  assert.equal((await learner(study)).item.id, item.id)
+  assert.equal((await advance()).item.question.kind, '辨析题')
+  const context = JSON.parse(requests[4].prompt)
+  assert.equal(context.config.request, '练习负数乘方')
+  assert.equal(context.records[0].mastery, 'review')
+  assert.equal(context.records[0].feedback, '草稿中弄错了符号。')
+})
+
+test('a new topic outside the bank excludes unrelated drills and stays in scope on subsequent questions', async t => {
+  const config = { source: 'generate', subject: '英语', topic: '日常用语', kind: '中译英', count: 3 }
+  const question = { kind: '中译英', mode: 'text', prompt: '请翻译：能刷卡吗？', answer: 'Can I pay by card?' }
+  const first = { subject: '英语', tags: ['日常用语', '购物'], title: '付款', question }
+  const requests = []
+  const replies = [
+    first,
+    { ...first, tags: ['条件句', '汉译英'], question: { ...question, prompt: '请用 if 条件句翻译。' } },
+    { ...first, title: '问价', question: { ...question, prompt: '请翻译：这个多少钱？', answer: 'How much is this?' } },
+  ]
+  const { client } = await setup(t, () => ({
+    ask: (id, input) => {
+      requests.push(JSON.parse(input.prompt))
+      return JSON.stringify(replies.shift())
+    },
+  }))
+  const learner = client()
+  const space = (await withBank(learner)).spaces[0].id
+  const study = '/study/' + space
+  await learner(study, { config: { source: 'bank', subject: '英语', topic: '条件句' } })
+  const { session, item } = await learner(study, { config })
+  assert.deepEqual(requests[0].sources, [])
+  assert.deepEqual(requests[0].records, [])
+  assert.deepEqual(item.references, [])
+
+  const book = await learner('/spaces/' + space + '/materials', {
+    subject: '英语', title: '课本', body: '前面章节。'.repeat(1700) + '日常用语：问价与付款。',
+  })
+  const path = '/practice/' + session.id
+  const advance = () => learner(path + '/open', { position: 1 })
+  await assert.rejects(advance(), { status: 502 })
+  assert.equal((await learner(path)).item.id, item.id)
+  assert.equal((await advance()).item.title, '问价')
+  assert.deepEqual((await learner(path)).item.references, [{ id: book.id, title: '课本', manual: false }])
+  for (const { config, sources, records } of requests.slice(1)) {
+    assert.equal(config.topic, '日常用语')
+    assert.deepEqual(sources.map((s) => s.id), [book.id])
+    assert.match(sources[0].excerpt, /问价与付款/)
+    assert.deepEqual(records.map((r) => r.title), ['付款'])
+  }
+})
+
+test('older saved answers can be graded without an AI call and explicitly regraded', async t => {
+  let calls = 0
+  const { client, db } = await setup(t, () => ({
+    ask: () => {
+      calls++
+      return JSON.stringify({ correct: true, reasoningValid: null, mastery: 'mastered', feedback: '计算正确' })
+    },
+  }))
+  const learner = client()
+  const { spaces } = await withBank(learner)
+  const { item, session } = await learner('/study/' + spaces[0].id, { config: { kind: '填空题' } })
+  db.prepare("UPDATE attempts SET state=json_remove(state,'$.uncertain') WHERE id=?").run(item.id)
+  const restored = await learner('/practice/' + session.id)
+  assert.equal(restored.item.state.uncertain, false)
+  const path = '/items/' + item.id
+  const state = { ...item.state, answer: item.question.answer, flag: true }
+  delete state.uncertain
+  const { revision } = await learner(path, { state, saveId: 'initial', revision: item.revision }, 'PUT')
+  const first = await learner(path + '/grade', { revision })
+  assert.equal(first.item.result.mastery, 'mastered')
+  assert.equal(first.item.result.method, 'local')
+  assert.equal(calls, 0)
+  const second = await learner(path + '/grade', { regrade: true, revision: first.item.revision })
+  assert.equal(calls, 1)
+  assert.equal(second.item.result.method, 'ai')
+})
+
+test('uncertain answers stay in review until self-assessed and inform the next AI selection', async t => {
+  const requests = []
+  const { client } = await setup(t, () => ({
+    ask: (id, input) => {
+      const data = JSON.parse(input.prompt)
+      requests.push(data)
+      return JSON.stringify(data.choices ? { id: data.choices[0].id }
+        : { correct: true, reasoningValid: null, mastery: 'mastered', feedback: '用配方法判断最大值。' })
+    },
+  }))
+  const learner = client()
+  const { spaces } = await withBank(learner)
+  const bank = await learner('/spaces/' + spaces[0].id + '/materials')
+  const materialId = bank.find(m => m.question?.mode === 'multiple').id
+  const { item, session } = await learner('/study/' + spaces[0].id, {
+    config: { source: 'select', count: 2 }, materialId,
+  })
+  const path = '/items/' + item.id
+  const uncertain = { at: Date.now(), type: 'uncertain', patch: { uncertain: true } }
+  const save = {
+    state: { ...item.state, answer: item.question.answer, uncertain: true },
+    saveId: 'confidence', revision: item.revision, timeline: [uncertain],
+  }
+  await assert.rejects(learner(path, { ...save, state: item.state }, 'PUT'), { status: 400 })
+  const { revision } = await learner(path, save, 'PUT')
+  const graded = await learner(path + '/grade', { revision })
+  assert.equal(requests[0].uncertain, true)
+  assert.equal(graded.item.result.mastery, 'review')
+  assert.equal(graded.item.result.correct, true)
+  assert.equal(graded.item.canSelfAssess, true)
+  assert.deepEqual(graded.item.timeline.find(e => e.type === 'uncertain'), uncertain)
+  await learner('/practice/' + session.id + '/open', { position: 1 })
+  assert.equal(requests[1].records[0].uncertain, true)
+  const assessed = await learner(path + '/self', { revision: graded.item.revision, mastery: 'mastered' })
+  assert.equal(assessed.item.result.mastery, 'mastered')
+  assert.equal(assessed.session.items[0].uncertain, true)
+})
+
+test('quick grading requires a matching answer without extra evidence to evaluate', async () => {
+  const item = {
+    question: { mode: 'single', answer: 'B' }, state: { answer: 'B', elapsed: 25000 }, chat: [], events: [],
+  }
+  const ai = { ask: () => JSON.stringify({ correct: true, mastery: 'mastered', reasoningValid: true, feedback: '正确' }) }
+  const review = (extra, config = {}) => grade({ ai, item: { ...item, ...extra }, config })
+  const translation = { question: { mode: 'text', answer: 'Can I pay by card?' }, state: { answer: 'Can I pay by card?' } }
+  assert.equal((await review(translation)).method, 'local')
+  assert.equal((await review({ ...translation, state: { answer: 'Do you take cards?' } })).method, 'ai')
+  assert.equal((await review({ ...translation, state: { ...translation.state, uncertain: true } })).method, 'ai')
+  assert.equal((await review({ question: { mode: 'text', answer: '见解析' }, state: { answer: '见解析' } })).method, 'ai')
+  assert.equal((await review({}, { target: 30 })).method, 'local')
+  assert.equal((await review({}, { target: 20 })).method, 'ai')
+  assert.equal((await review({ chat: [{ message: '请提示第一步' }] })).method, 'ai')
+  assert.equal((await review({ state: { ...item.state, values: { graph: { x: [0, 4] } } } })).method, 'ai')
+  assert.equal((await review({ events: [{ layer: 'draft', page: 1, type: 'stroke', at: 1 }] })).mastery, 'unknown')
+  const explained = await review({ question: { ...item.question, prompt: '请选出正确答案并说明理由。' } })
+  assert.equal(explained.method, 'ai')
+  assert.equal(explained.mastery, 'unknown')
+  const local = await grade({ item: { ...item, state: { ...item.state, uncertain: true } }, local: true, config: {} })
+  assert.equal(local.mastery, 'review')
+})
+
+test('mastery needs the latest working from each annotated page', async () => {
+  const item = {
+    question: { mode: 'single', answer: 'B' }, state: { answer: '' }, chat: [],
+    events: [
+      { type: 'stroke', layer: 'question', page: 1, at: 1 },
+      { type: 'stroke', layer: 'draft', page: 2, at: 2 },
+      { type: 'undo', layer: 'draft', page: 2, at: 3 },
+    ],
+  }
+  const ai = { ask: () => JSON.stringify({ correct: true, mastery: 'mastered', reasoningValid: true, feedback: '推导正确' }) }
+  const captures = [
+    { layer: 'question', page: 1, url: picture, final: true, at: 1 },
+    { layer: 'draft', page: 2, url: picture, final: true, at: 2 },
+  ]
+  const review = () => grade({ ai, item, captures, config: {} })
+  assert.equal((await review()).mastery, 'unknown')
+  captures[1].at = 3
+  assert.equal((await review()).mastery, 'mastered')
+})
+
+test('mixed blanks preserve both inputs, but tutor and grader see only the active answers', async t => {
+  const requests = []
+  const { client } = await setup(t, () => ({
+    ask: (_, request) => {
+      requests.push(request)
+      return !JSON.parse(request.prompt).message
+        ? JSON.stringify({ correct: true, mastery: 'mastered', reasoningValid: null, feedback: '第 2 空写的是 $-5$。' })
+        : '检查第二个坐标。'
+    },
+  }))
+  const learner = client()
+  const space = (await withBank(learner)).spaces[0].id
+  const bank = await learner('/spaces/' + space + '/materials')
+  const materialId = bank.find(m => m.question?.mode === 'blanks' && m.question.answer.length === 2).id
+  const { item, session } = await learner('/study/' + space, { materialId })
+  const path = '/items/' + item.id
+  const events = [1, 2].map(page => ({
+    type: 'stroke', layer: 'blank', tool: 'pen', page, at: page,
+    width: 100, height: 50, size: 2, color: '#000000', points: [[0.2, 0.3, 0.7, 0]],
+  }))
+  const state = { ...item.state, answer: [item.question.answer[0], '先前的文字'], handwritten: [2] }
+  const mode = { at: 3, type: 'handwritten', patch: { handwritten: [2] } }
+  const save = { revision: item.revision, saveId: 'mixed', state, events, timeline: [mode] }
+  await assert.rejects(learner(path, { ...save, events: [{ ...events[0], page: 3 }] }, 'PUT'), { status: 400 })
+  await learner(path, save, 'PUT')
+  const restored = (await learner('/practice/' + session.id)).item
+  assert.deepEqual(restored.state, state)
+  assert.deepEqual(restored.events, events)
+  assert.deepEqual(restored.timeline.find(e => e.type === 'handwritten'), mode)
+  const captures = events.map(({ page, at }) => ({ layer: 'blank', page, at, final: true, url: picture }))
+  await learner(path + '/chat', { requestId: 'help', message: '第二空怎么检查？', captures })
+  const local = await learner(path + '/grade', { local: true, revision: restored.revision })
+  assert.equal(local.item.result.correct, null)
+  assert.equal(local.item.canSelfAssess, true)
+  const reviewed = await learner(path + '/grade', { revision: local.item.revision, regrade: true, captures })
+  assert.equal(reviewed.item.result.mastery, 'mastered')
+  for (const { prompt, images } of requests) {
+    const data = JSON.parse(prompt)
+    assert.deepEqual(data.answer, [state.answer[0], null])
+    assert.deepEqual(data.imageOrder, [{ layer: 'blank', page: 2, at: 2, final: true }])
+    assert.deepEqual(images, [picture])
+  }
+})
+
+test('a stale or cleared blank cannot confirm mastery; switching to text ignores that ink', async () => {
+  const item = {
+    question: { mode: 'blanks', answer: ['1'] }, state: { answer: ['1'], handwritten: [1] }, chat: [],
+    events: [{ type: 'stroke', layer: 'blank', page: 1, at: 2 }],
+  }
+  const ai = { ask: (_, input) => {
+    assert.deepEqual(input.images, [])
+    return JSON.stringify({ correct: true, mastery: 'mastered', reasoningValid: null, feedback: '正确' })
+  } }
+  const review = at => grade({ ai, item, config: {}, captures: [{ layer: 'blank', page: 1, at, final: true, url: picture }] })
+  assert.equal((await review(1)).mastery, 'unknown')
+  item.events.push({ type: 'clear', layer: 'blank', page: 1, at: 3 })
+  assert.equal((await review(3)).correct, null)
+  item.state.handwritten = []
+  assert.equal((await review(3)).method, 'local')
+})
+
+test('a late grade cannot overwrite a newer answer', { timeout: 5000 }, async t => {
+  const started = Promise.withResolvers()
+  const finish = Promise.withResolvers()
+  const { client } = await setup(t, () => ({
+    ready: () => true,
+    ask: () => {
+      started.resolve()
+      return finish.promise
+    },
+  }))
+  const learner = client()
+  const { spaces } = await withBank(learner)
+  const { session, item } = await learner('/study/' + spaces[0].id, { config: { kind: '单选题' } })
+  const path = '/items/' + item.id
+  const { revision } = await learner(path, {
+    revision: item.revision, saveId: 'initial', state: { ...item.state, answer: 'A' },
+  }, 'PUT')
+  const grading = learner(path + '/grade', { revision })
+  await started.promise
+  await learner(path, { revision, saveId: 'correction', state: { ...item.state, answer: 'B' } }, 'PUT')
+  finish.resolve(JSON.stringify({ correct: false, reasoningValid: false, mastery: 'review', feedback: '错' }))
+  await assert.rejects(grading, { status: 409 })
+  const saved = (await learner('/practice/' + session.id)).item
+  assert.equal(saved.state.answer, 'B')
+  assert.equal(saved.result, null)
+})

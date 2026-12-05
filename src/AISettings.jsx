@@ -1,0 +1,412 @@
+import { useEffect, useId, useState } from 'react'
+import { Check, ChevronDown, CircleCheck, ExternalLink, Image } from 'lucide-react'
+import { api } from './api'
+import { modelEfforts } from './reasoning'
+import './aiSettings.css'
+
+const effortLabels = {
+  none: '关闭',
+  minimal: '最低',
+  low: '低',
+  medium: '中',
+  high: '高',
+  xhigh: '极高',
+  max: '最高',
+}
+
+function EffortPicker({ levels, defaultLevel, value, onChange, disabled }) {
+  return (
+    <label className="ai-field">
+      思考等级
+      <select value={value} disabled={disabled || (!levels.length && !value)} onChange={onChange}>
+        <option value="">模型默认{defaultLevel && `（${effortLabels[defaultLevel]}）`}</option>
+        {value && !levels.includes(value) && (
+          <option value={value} disabled>
+            {effortLabels[value]}
+            {!disabled && ' · 请重新选择'}
+          </option>
+        )}
+        {levels.map((level) => (
+          <option key={level} value={level}>
+            {effortLabels[level]} · {level}
+          </option>
+        ))}
+      </select>
+    </label>
+  )
+}
+
+function SignInButton({ user, info, compact }) {
+  const [username, setUsername] = useState(info.recent)
+  const [returning, setReturning] = useState(Boolean(info.recent))
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const local = info.oauth === 'local'
+  const choose = local && user.guest
+
+  async function start() {
+    setBusy(true)
+    setError('')
+    try {
+      const { url } = await api('/ai/oauth', { username: choose && returning ? username.trim() : undefined })
+      location.assign(url)
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  if (info.oauth === 'unavailable') {
+    return (
+      <small className="muted">
+        ChatGPT 授权可在部署机器上通过 127.0.0.1 使用。网站登录需要管理员配置 OpenAI 客户端。
+      </small>
+    )
+  }
+  return (
+    <div className="ai-login">
+      {choose && (
+        <select
+          aria-label="ChatGPT 登录方式"
+          value={returning ? 'return' : 'new'}
+          onChange={(e) => setReturning(e.target.value === 'return')}
+        >
+          <option value="new">首次使用 ChatGPT · 保留访客进度</option>
+          <option value="return">登录已关联的 LearnOS 账号</option>
+        </select>
+      )}
+      {choose && returning && (
+        <input
+          aria-label="已关联的 LearnOS 用户名"
+          placeholder="已关联的 LearnOS 用户名"
+          value={username}
+          onChange={(e) => setUsername(e.target.value)}
+        />
+      )}
+      <div className={compact ? 'ai-inline' : 'ai-login'}>
+        {compact && <span>重新授权</span>}
+        <button
+          type="button"
+          data-oai-siwc-button=""
+          className="ai-signin"
+          disabled={busy || (choose && returning && !username.trim())}
+          onClick={start}
+        >
+          {busy ? '正在连接…' : 'Continue with ChatGPT'}
+        </button>
+        {!compact && (
+          <small className="muted">
+            {local
+              ? '授权后，出题、批改和提问可使用你的 ChatGPT 套餐额度。'
+              : 'ChatGPT 用于登录此网站，AI 学习功能使用你的 API Key。'}
+          </small>
+        )}
+      </div>
+      {error && (
+        <div className="error" role="alert">
+          {error}
+        </div>
+      )}
+    </div>
+  )
+}
+
+export function ChatGPTSignIn({ user }) {
+  const [info, setInfo] = useState()
+  const [error, setError] = useState('')
+  useEffect(() => {
+    api('/ai')
+      .then(setInfo)
+      .catch((err) => setError(err.message))
+  }, [])
+  if (error)
+    return (
+      <div className="error" role="alert">
+        {error}
+      </div>
+    )
+  return info && <SignInButton user={user} info={info} />
+}
+
+function ChatGPTAccount({ user, info, save }) {
+  const [manage, setManage] = useState(false)
+  const panelId = useId()
+  const canUnlink = !user.username?.startsWith('@')
+  const canManage = info.plan || canUnlink || info.oauth === 'website'
+  if (!info.linked) return <SignInButton info={info} user={user} />
+  return (
+    <div className="ai-account">
+      <div className="ai-inline">
+        <div className="ai-identity">
+          <strong>{info.email || user.username}</strong>
+          <small>
+            <span>
+              <CircleCheck size={14} />
+              已关联
+            </span>
+            {info.plan && (
+              <a href="https://chatgpt.com/settings/usage" rel="noreferrer" target="_blank">
+                管理用量 <ExternalLink size={13} />
+              </a>
+            )}
+          </small>
+        </div>
+        {canManage && (
+          <button
+            type="button"
+            className="quiet ai-manage"
+            aria-expanded={manage}
+            aria-controls={panelId}
+            onClick={() => setManage(!manage)}
+          >
+            管理 <ChevronDown />
+          </button>
+        )}
+      </div>
+      {manage && canManage && (
+        <div className="ai-actions" id={panelId}>
+          {(info.plan || info.oauth === 'website') && <SignInButton user={user} info={info} compact />}
+          {(info.plan || canUnlink) && (
+            <div className="row">
+              {info.plan && (
+                <button type="button" className="ai-remove" onClick={() => save('disconnect')}>
+                  停用套餐
+                </button>
+              )}
+              {canUnlink && (
+                <button type="button" className="ai-remove" onClick={() => save('unlink')}>
+                  解除登录关联
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+      {!info.plan && info.oauth !== 'website' && <SignInButton info={info} user={user} />}
+    </div>
+  )
+}
+
+function preferences({ provider, model, imageModel, planModel, effort, planEffort }) {
+  return { provider, model, imageModel, planModel, effort, planEffort, key: '' }
+}
+
+export function AISettings({ user, onChange, initial }) {
+  const keyId = useId()
+  const [info, setInfo] = useState(initial)
+  const [form, setForm] = useState(() => preferences(initial ?? {}))
+  const [models, setModels] = useState([])
+  const [catalogError, setCatalogError] = useState('')
+  const [attempt, setAttempt] = useState(0)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [busy, setBusy] = useState('loading')
+  const plan = form.provider === 'chatgpt'
+
+  function load(next) {
+    setInfo(next)
+    setForm(preferences(next))
+  }
+  useEffect(() => {
+    api('/ai')
+      .then(load)
+      .catch((err) => setError(err.message))
+      .finally(() => setBusy(''))
+  }, [])
+  useEffect(() => {
+    if (!plan || !info?.plan) return
+    let active = true
+    setCatalogError('')
+    api('/ai/models')
+      .then((list) => active && setModels(list))
+      .catch((err) => active && setCatalogError(err.message))
+    return () => {
+      active = false
+    }
+  }, [plan, info?.plan, attempt])
+
+  const update = (name) => (e) => {
+    const next = { ...form, [name]: e.target.value }
+    if (name === 'model') next.effort = ''
+    if (name === 'planModel') next.planEffort = ''
+    setForm(next)
+    setNotice('')
+    setError('')
+  }
+
+  async function save(action = 'save') {
+    setBusy(action)
+    setError('')
+    setNotice('')
+    try {
+      let next
+      if (action === 'disconnect' || action === 'unlink') {
+        const { revoked } = await api('/ai/disconnect', { unlink: action === 'unlink' })
+        next = await api('/ai')
+        if (!revoked) setError('本地凭据已移除。远端撤销状态未知，请到 ChatGPT 设置中断开连接。')
+        else setNotice(action === 'unlink' ? '已解除 ChatGPT 登录关联' : '已停用套餐，仍可使用 ChatGPT 登录')
+      } else {
+        next = await api('/ai', { ...form, key: form.key.trim(), removeKey: action === 'remove' })
+        setNotice(action === 'remove' ? '已移除密钥' : '已保存设置')
+      }
+      load(next)
+      await onChange?.(next)
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusy('')
+    }
+  }
+
+  if (!info) return <div className={error ? 'error' : 'muted'}>{error || '正在读取设置…'}</div>
+  const keyFields = (
+    <div className="field">
+      <div className="ai-inline">
+        <label htmlFor={keyId}>OpenAI API Key</label>
+        {info.hasKey && (
+          <button type="button" className="ai-remove" onClick={() => save('remove')}>
+            移除密钥
+          </button>
+        )}
+      </div>
+      <input
+        id={keyId}
+        type="password"
+        autoComplete="off"
+        spellCheck={false}
+        value={form.key}
+        onChange={update('key')}
+        placeholder={info.hasKey ? '已保存，输入新密钥可替换' : '输入密钥'}
+      />
+      <small className="muted">服务端加密保存{user.guest ? '，绑定此访客' : ''}，按 API 用量计费。</small>
+    </div>
+  )
+  const website = info.oauth === 'website' && !info.plan && !plan
+  const selected = form.planModel ? models.find((model) => model.id === form.planModel) : models[0]
+  const levels = plan ? (selected?.efforts ?? []) : form.model ? modelEfforts(form.model) : []
+  const canConfigure = !plan || info.plan
+
+  return (
+    <fieldset className="ai-settings" disabled={Boolean(busy)}>
+      {!website && (
+        <div className="segment" role="group" aria-label="出题、批改与提问">
+          <button
+            type="button"
+            aria-pressed={!plan}
+            className={!plan ? 'current' : ''}
+            value="key"
+            onClick={update('provider')}
+          >
+            API Key
+          </button>
+          <button
+            type="button"
+            aria-pressed={plan}
+            className={plan ? 'current' : ''}
+            value="chatgpt"
+            onClick={update('provider')}
+          >
+            ChatGPT 套餐
+          </button>
+        </div>
+      )}
+
+      {plan ? <ChatGPTAccount user={user} info={info} save={save} /> : keyFields}
+
+      {canConfigure && (
+        <>
+          <div className="ai-models">
+            <label className="ai-field">
+              学习模型
+              {plan ? (
+                <select value={form.planModel} onChange={update('planModel')} disabled={!models.length}>
+                  <option value="">{models.length ? `默认 · ${models[0].name}` : '默认模型'}</option>
+                  {form.planModel && !selected && (
+                    <option value={form.planModel} disabled>
+                      {form.planModel}
+                    </option>
+                  )}
+                  {models.map((model) => (
+                    <option key={model.id} value={model.id}>
+                      {model.name}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input value={form.model} onChange={update('model')} spellCheck={false} />
+              )}
+            </label>
+            <EffortPicker
+              disabled={plan && !selected}
+              levels={levels}
+              defaultLevel={plan ? selected?.defaultEffort : undefined}
+              value={plan ? form.planEffort : form.effort}
+              onChange={update(plan ? 'planEffort' : 'effort')}
+            />
+            {plan && catalogError ? (
+              <small className="error" role="alert">
+                {catalogError}{' '}
+                <button className="link" type="button" onClick={() => setAttempt(attempt + 1)}>
+                  重试
+                </button>
+              </small>
+            ) : plan && !selected ? (
+              <small className="muted" role="status">
+                {models.length ? '请选择当前账户可用的模型。' : '正在读取模型列表…'}
+              </small>
+            ) : (
+              <small className="muted">
+                {levels.length ? '等级因模型而异。提高等级通常增加耗时和用量。' : '使用模型默认设置。'}
+              </small>
+            )}
+          </div>
+          <details className="ai-disclosure" key={form.provider}>
+            <summary>
+              <Image size={17} />
+              生图设置
+              <small className="muted">{plan ? 'API Key 单独计费' : form.imageModel}</small>
+              <ChevronDown size={16} />
+            </summary>
+            <div className="ai-login">
+              {plan && keyFields}
+              <label className="ai-field">
+                生图模型
+                <input value={form.imageModel} onChange={update('imageModel')} spellCheck={false} />
+              </label>
+            </div>
+          </details>
+        </>
+      )}
+      {website && (
+        <details className="ai-disclosure">
+          <summary>
+            ChatGPT 登录 <small className="muted">{info.linked && '已关联'}</small>
+            <ChevronDown size={16} />
+          </summary>
+          <ChatGPTAccount user={user} info={info} save={save} />
+        </details>
+      )}
+      {error && (
+        <div className="error" role="alert">
+          {error}
+        </div>
+      )}
+      {(canConfigure || notice) && (
+        <footer className="ai-footer">
+          {notice && (
+            <small role="status">
+              <Check size={15} />
+              {notice}
+            </small>
+          )}
+          {canConfigure && (
+            <button className="btn primary" type="button" onClick={() => save()}>
+              {busy === 'save' ? '正在保存…' : '保存设置'}
+            </button>
+          )}
+        </footer>
+      )}
+    </fieldset>
+  )
+}

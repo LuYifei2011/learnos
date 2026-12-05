@@ -1,0 +1,97 @@
+const text = (value) => (typeof value === 'string' ? value.trim() : '')
+const list = (value) => (Array.isArray(value) ? value : [])
+const key = (subject, topic) => JSON.stringify([subject.normalize('NFKC'), topic.normalize('NFKC')])
+const primary = (meta) => text(meta?.roadmap?.topic) || text(meta?.知识点)
+
+export { key as topicKey }
+
+// A primary skill can be supplied separately from the library's free-form tags.
+export function topicsOf(item) {
+  const aliases = list(item.meta?.roadmap?.aliases).filter((t) => typeof t === 'string')
+  return [...new Set([primary(item.meta), ...(item.tags ?? []), ...aliases].filter(Boolean))]
+}
+
+export function skillOf({ subject, meta, tags }) {
+  const map = meta?.roadmap || {}
+  const topic = topicsOf({ meta, tags })[0]
+  const prerequisites = list(map.prerequisites)
+    .map((item) => ({
+      topic: text(item?.topic) || text(item),
+      stage: text(item?.stage),
+      aliases: list(item?.aliases),
+    }))
+    .filter((p) => p.topic)
+  return {
+    subject: text(subject),
+    topic: text(topic),
+    explicit: !!primary(meta),
+    aliases: list(map.aliases),
+    prerequisites,
+  }
+}
+
+// Resolve only declared, unambiguous aliases within a subject. Don't guess
+// dependencies from co-occurring tags, similar spelling, or book order.
+export function aliasResolver(materials) {
+  const canonical = new Set()
+  const aliases = new Map()
+  for (const m of materials) {
+    if (!m.topic) continue
+    for (const item of [m, ...m.prerequisites]) {
+      const id = key(m.subject, item.topic)
+      if (item.explicit || item.aliases.length) canonical.add(id)
+      for (const alias of item.aliases) {
+        if (!text(alias)) continue
+        const name = key(m.subject, text(alias))
+        if (!aliases.has(name)) aliases.set(name, { id, topic: item.topic })
+        else if (aliases.get(name)?.id !== id) aliases.set(name, null)
+      }
+    }
+  }
+  const names = new Map()
+  for (const [alias, target] of aliases) {
+    if (!target || canonical.has(alias)) continue
+    if (!names.has(target.id)) names.set(target.id, [])
+    names.get(target.id).push(JSON.parse(alias)[1])
+  }
+  function resolve(subject, topic) {
+    const id = key(subject, topic)
+    return canonical.has(id) ? topic : aliases.get(id)?.topic || topic
+  }
+  return { resolve, names }
+}
+
+// A guide may declare aliases once for a whole set of exercises. Share them
+// only across an explicit topic in the same subject, never via a loose tag.
+export function aliasesByTopic(items) {
+  const { names } = aliasResolver(items.map(skillOf))
+  return (item) => names.get(key(text(item.subject), primary(item.meta))) ?? []
+}
+
+export function practiceTopics(materials) {
+  const aliases = aliasesByTopic(materials)
+  return (item) => [...topicsOf(item), ...aliases(item)]
+}
+
+// CO₂, CO_2 and CO_{2} are all commonly entered as CO2.
+export const searchText = (text) => text.normalize('NFKC').replace(/([a-z])_(?:\{(\d+)\}|(\d+))/gi, '$1$2$3')
+
+export function searchMaterials(items, query) {
+  const key = searchText(query.trim()).toLowerCase()
+  if (!key) return items
+  const aliases = aliasesByTopic(items)
+  const includes = (value) => value && searchText(value).toLowerCase().includes(key)
+  return items.filter(
+    (item) =>
+      [
+        item.title,
+        item.subject,
+        item.type,
+        ...topicsOf(item),
+        ...aliases(item),
+        item.question?.kind,
+        item.question?.prompt,
+        item.body,
+      ].some(includes) || includes(JSON.stringify(item.meta ?? {}))
+  )
+}

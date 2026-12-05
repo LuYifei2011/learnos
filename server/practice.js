@@ -1,0 +1,889 @@
+import { createHash, randomUUID } from 'node:crypto'
+import { isDeepStrictEqual } from 'node:util'
+import { pickQuestion, generateWorksheet, grade, hint, validInkPage, worksheetFrames } from './tutor.js'
+import { gradingTopics } from './parents.js'
+import { paperFor } from './paperFor.js'
+import { adaptiveProgress, independentSuccess, mainGoal, defaultLimit } from '../shared/adaptive.js'
+import { hasAnswer, hasInk } from '../shared/worksheet.js'
+
+const encode = JSON.stringify
+const decode = JSON.parse
+function expect(condition, message, status = 400) {
+  if (!condition) throw Object.assign(new Error(message), { status })
+}
+const record = (value) => value != null && typeof value === 'object' && !Array.isArray(value)
+const timeValue = (value) => Number.isSafeInteger(value) && value >= 0
+const readState = (json) => ({ uncertain: false, handwritten: [], ...decode(json) })
+
+function canSelfAssess(result, state) {
+  if (!result || result.skipped || result.self || result.correct === false || result.reasoningValid === false) return false
+  return result.mastery === 'unknown' || (result.mastery === 'review' && state.uncertain)
+}
+
+function worksheetPlan(plan, count) {
+  expect(Array.isArray(plan) && plan.length > 0 && plan.length <= count, '请检查出题方案')
+  const groups = plan.map((group) => {
+    expect(record(group), '请检查出题方案')
+    const { topic, kind = '', level = '', goal = '', count, evidence = [] } = group
+    expect(
+      [topic, kind, level, goal].every((value) => typeof value === 'string' && value.length <= 4000) &&
+        topic.trim() && Number.isInteger(count) && count > 0 && count <= 20,
+      '每组题目都需要知识点和有效题量'
+    )
+    expect(Array.isArray(evidence) && evidence.length <= 100 &&
+      evidence.every((n) => typeof n === 'string' && n.length <= 120), '请检查来源题号')
+    return { topic: topic.trim(), kind: kind.trim(), level: level.trim(), goal: goal.trim(), count, evidence }
+  })
+  expect(groups.reduce((n, g) => n + g.count, 0) === count, '方案中的题量与总题量不一致')
+  return groups
+}
+
+export function practiceSettings(config = {}) {
+  expect(record(config), '请检查练习设置')
+  const adaptive = config.adaptive === true
+  const worksheet = config.worksheet === true
+  const {
+    subject = '',
+    topic = '',
+    level = '',
+    kind = '',
+    request = '',
+    source = 'bank',
+    count = adaptive ? defaultLimit : 10,
+    target = 0,
+  } = config
+  expect(
+    [subject, topic, level, kind, request].every((t) => typeof t === 'string' && t.length <= 4000) &&
+      ['bank', 'select', 'generate'].includes(source) &&
+      Number.isInteger(count) &&
+      count >= 1 &&
+      count <= 100 &&
+      Number.isInteger(target) &&
+      target >= 0 &&
+      target <= 86400,
+    '请检查练习设置'
+  )
+  if (adaptive) {
+    expect(source === 'generate' && topic.trim(), '自动题量需要 AI 出题和明确的主线知识点')
+    expect(count >= mainGoal, `自动题量的上限至少为 ${mainGoal} 题`)
+  }
+  if (worksheet) {
+    expect(source === 'generate' && !adaptive && count <= 20, '整份练习需要 AI 出题，题量为 1 至 20 题')
+  }
+  const { plan, followupOf, examRef } = config
+  expect(worksheet || !(plan || followupOf || examRef), '出题方案仅适用于整份练习')
+  if (followupOf) expect(typeof followupOf === 'string' && !examRef, '请检查补练来源')
+  if (examRef) expect(record(examRef) && typeof examRef.threadId === 'string' &&
+    typeof examRef.requestId === 'string' && Number.isInteger(examRef.revision), '请选择已确认的考卷')
+  return {
+    subject: subject.trim(),
+    topic: topic.trim(),
+    level: level.trim(),
+    kind: kind.trim(),
+    request: request.trim(),
+    source,
+    count,
+    target,
+    materialIds: config.materialIds ?? [],
+    attachments: config.attachments ?? [],
+    adaptive,
+    ...(worksheet && { worksheet: true }),
+    ...(plan && { plan: worksheetPlan(plan, count) }),
+    ...(followupOf && { followupOf }),
+    ...(examRef && { examRef: { threadId: examRef.threadId, requestId: examRef.requestId, revision: examRef.revision } }),
+    localGrading: !adaptive && config.localGrading === true,
+    prefetch: !worksheet && source === 'generate' && config.prefetch === true,
+  }
+}
+
+function validAnswer(q, value) {
+  const option = (key) =>
+    typeof key === 'string' && /^[A-Z]$/.test(key) && key.charCodeAt(0) - 65 < q.options.length
+  switch (q.mode) {
+    case 'single':
+      return value === '' || option(value)
+    case 'multiple':
+      return Array.isArray(value) && new Set(value).size === value.length && value.every(option)
+    case 'blanks':
+      return Array.isArray(value) && value.length === q.answer.length && value.every((v) => typeof v === 'string')
+    case 'text':
+    case 'ink':
+      return typeof value === 'string'
+    default:
+      return value != null
+  }
+}
+
+function validHandwritten(question, pages) {
+  return (
+    Array.isArray(pages) &&
+    pages.length <= 100 &&
+    new Set(pages).size === pages.length &&
+    pages.every((page) => validInkPage(question, 'blank', page))
+  )
+}
+
+function validateEvent(event, question) {
+  expect(
+    validInkPage(question, event?.layer, event?.page) &&
+      timeValue(event.at) &&
+      !('result' in event) &&
+      !('message' in event),
+    '无效的手写记录'
+  )
+  if (event.type !== 'stroke') {
+    expect(['undo', 'redo', 'clear', 'page'].includes(event.type) && !('points' in event), '无效的手写操作')
+    return
+  }
+  expect(
+    ['pen', 'marker', 'eraser'].includes(event.tool) &&
+      [event.width, event.height, event.size].every((n) => Number.isFinite(n) && n > 0) &&
+      typeof event.color === 'string' &&
+      /^#[0-9a-f]{6}$/i.test(event.color) &&
+      Array.isArray(event.points) &&
+      event.points.length &&
+      event.points.every(
+        (point) =>
+          Array.isArray(point) &&
+          point.length >= 4 &&
+          point.every(Number.isFinite) &&
+          point[2] >= 0 &&
+          point[2] <= 1 &&
+          point[3] >= 0
+      ),
+    '无效笔迹'
+  )
+}
+
+function validateSave(row, state, events, timeline) {
+  const { question } = decode(row.snapshot)
+  const prior = readState(row.state)
+  // A queued save from an older client may omit the confidence field.
+  if (record(state) && state.uncertain === undefined) state.uncertain = prior.uncertain
+  if (record(state) && state.handwritten === undefined) state.handwritten = []
+  expect(
+    record(state) &&
+      timeValue(state.elapsed) &&
+      state.elapsed >= prior.elapsed &&
+      validAnswer(question, state.answer) &&
+      validHandwritten(question, state.handwritten) &&
+      record(state.values) &&
+      typeof state.paused === 'boolean' &&
+      typeof state.flag === 'boolean' &&
+      typeof state.uncertain === 'boolean' &&
+      Array.isArray(events) &&
+      Array.isArray(timeline),
+    '无效的作答记录'
+  )
+  for (const event of events) validateEvent(event, question)
+  // Start, chat, grade and self-assessment entries belong to the server.
+  const latest = new Map()
+  for (const entry of timeline) {
+    expect(
+      record(entry) &&
+        timeValue(entry.at) &&
+        record(entry.patch) &&
+        Object.keys(entry).every((key) => ['at', 'type', 'patch'].includes(key)) &&
+        Object.keys(entry.patch).length === 1,
+      '无效的时间线'
+    )
+    const { type, patch } = entry
+    const key = type === 'pause' || type === 'resume' ? 'paused' : type
+    expect(
+      (type === 'answer' && validAnswer(question, patch.answer)) ||
+        (type === 'handwritten' && validHandwritten(question, patch.handwritten)) ||
+        (type === 'values' && record(patch.values)) ||
+        (type === 'flag' && typeof patch.flag === 'boolean') ||
+        (type === 'uncertain' && typeof patch.uncertain === 'boolean') ||
+        (type === 'pause' && patch.paused === true) ||
+        (type === 'resume' && patch.paused === false),
+      '无效的时间线操作'
+    )
+    latest.set(key, patch[key])
+  }
+  for (const key of ['answer', 'handwritten', 'values', 'flag', 'paused', 'uncertain']) {
+    if (latest.has(key)) expect(isDeepStrictEqual(latest.get(key), state[key]), '时间线与作答记录不一致')
+    else if (!isDeepStrictEqual(prior[key], state[key])) {
+      const type = key === 'paused' ? (state.paused ? 'pause' : 'resume') : key
+      timeline.push({ at: Date.now(), type, patch: { [key]: state[key] } })
+    }
+  }
+}
+
+export function initPractice(app, db, core, ai) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS practice (
+      id TEXT PRIMARY KEY, userId TEXT, spaceId TEXT, config TEXT, currentId TEXT, updatedAt INTEGER
+    );
+    CREATE INDEX IF NOT EXISTS learner ON practice(userId,spaceId);
+    CREATE TABLE IF NOT EXISTS attempts (
+      id TEXT PRIMARY KEY, practiceId TEXT REFERENCES practice(id), position INTEGER,
+      snapshot TEXT, state TEXT, revision INTEGER DEFAULT 0, saveId TEXT,
+      result TEXT, submittedAt INTEGER, UNIQUE(practiceId,position)
+    );
+    CREATE TABLE IF NOT EXISTS journal (
+      seq INTEGER PRIMARY KEY, itemId TEXT REFERENCES attempts(id), kind TEXT, entry TEXT
+    );
+    CREATE INDEX IF NOT EXISTS item_events ON journal(itemId);
+    CREATE TABLE IF NOT EXISTS worksheet_ink (
+      itemId TEXT PRIMARY KEY REFERENCES attempts(id) ON DELETE CASCADE,
+      visible INTEGER NOT NULL, frames TEXT
+    );
+    CREATE TABLE IF NOT EXISTS worksheet_generation (
+      practiceId TEXT PRIMARY KEY REFERENCES practice(id) ON DELETE CASCADE,
+      sourceKey TEXT NOT NULL, error TEXT
+    );
+  `)
+  const sql = (query) => db.prepare(query)
+  const generating = new Set()
+  function transaction(write) {
+    db.exec('BEGIN IMMEDIATE')
+    try {
+      const value = write()
+      db.exec('COMMIT')
+      return value
+    } catch (e) {
+      db.exec('ROLLBACK')
+      throw e
+    }
+  }
+  function log(id, kind, entry) {
+    sql('INSERT INTO journal(itemId,kind,entry) VALUES(?,?,?)').run(id, kind, encode(entry))
+  }
+  function summarize(row, config) {
+    const {
+      title,
+      tags,
+      subject,
+      materialId,
+      path,
+      questionKey,
+      question: { kind, level, prompt },
+    } = decode(row.snapshot)
+    const state = readState(row.state)
+    const { elapsed, flag, uncertain } = state
+    const grade = decode(row.result)
+    const answered = config.worksheet && (!!row.visible || hasAnswer(state))
+    return {
+      title,
+      tags,
+      subject,
+      materialId,
+      kind,
+      level,
+      prompt,
+      id: row.id,
+      ...((config.adaptive || config.worksheet) && {
+        path, questionKey, independent: independentSuccess(grade, state, config),
+      }),
+      ...(config.worksheet && {
+        answered, revision: row.revision,
+        needsCapture: !row.submittedAt && !config.localGrading && answered && !!row.missingFrames,
+      }),
+      elapsed,
+      flag,
+      uncertain,
+      // Keep diagrams and annotations in the single-question detail response.
+      result: grade && {
+        correct: grade.correct, mastery: grade.mastery, feedback: grade.feedback,
+        gap: grade.gap, skipped: grade.skipped, assisted: grade.assisted,
+      },
+      submittedAt: row.submittedAt,
+    }
+  }
+  function list(userId, spaceId) {
+    core.space(userId, spaceId)
+    return sql('SELECT * FROM practice WHERE userId=? AND spaceId=? ORDER BY updatedAt DESC')
+      .all(userId, spaceId)
+      .map(summary)
+  }
+  function generation(id, ready, count) {
+    if (ready === count) return { status: 'done' }
+    if (generating.has(id)) return { status: 'generating' }
+    // A partial sheet with no live job may have outlived the server process.
+    const error = sql('SELECT error FROM worksheet_generation WHERE practiceId=?').get(id)?.error
+    return { status: 'failed', error: error || '出题已中断，可以继续生成剩余题目。' }
+  }
+  function summary(row) {
+    const config = decode(row.config)
+    const items = sql(`SELECT a.*,w.visible,w.itemId IS NOT NULL AND w.frames IS NULL missingFrames
+        FROM attempts a LEFT JOIN worksheet_ink w ON a.id=w.itemId
+        WHERE practiceId=? ORDER BY position`).all(row.id)
+      .map((item) => summarize(item, config))
+    return {
+      ...row,
+      config,
+      items,
+      ...(config.worksheet && {
+        submittedAt: items[0].submittedAt,
+        generation: generation(row.id, items.length, config.count),
+      }),
+      ...(config.adaptive && { progress: adaptiveProgress(config, items) }),
+    }
+  }
+  function practice(userId, id) {
+    const row = sql('SELECT * FROM practice WHERE userId=? AND id=?').get(userId, id)
+    expect(row, '练习不存在', 404)
+    core.space(userId, row.spaceId)
+    return summary(row)
+  }
+  function attempt(userId, id) {
+    const row = sql(
+      'SELECT a.*,p.spaceId,p.config FROM attempts a JOIN practice p ON p.id=a.practiceId WHERE a.id=? AND p.userId=?'
+    ).get(id, userId)
+    expect(row, '题目不存在', 404)
+    core.space(userId, row.spaceId)
+    return row
+  }
+  function detail(row) {
+    const { snapshot, revision, submittedAt, saveId, id, position } = row
+    const state = readState(row.state)
+    const result = decode(row.result)
+    const item = {
+      id,
+      position,
+      revision,
+      saveId,
+      submittedAt,
+      state,
+      result,
+      canSelfAssess: canSelfAssess(result, state),
+      ...decode(snapshot),
+      events: [],
+      chat: [],
+      timeline: [],
+    }
+    for (const { kind, entry } of sql('SELECT kind,entry FROM journal WHERE itemId=? ORDER BY seq').iterate(id)) {
+      item[kind].push(decode(entry))
+    }
+    return item
+  }
+  function view(userId, practiceId, itemId) {
+    const session = practice(userId, practiceId)
+    const item = detail(attempt(userId, itemId || session.currentId))
+    if (session.config.worksheet && !item.result) {
+      delete item.question.answer
+      delete item.question.solution
+    }
+    return { session, item }
+  }
+  function focus(practiceId, id) {
+    sql('UPDATE practice SET currentId=?, updatedAt=? WHERE id=?').run(id, Date.now(), practiceId)
+  }
+  // Model calls happen outside transactions. Serialize costly calls and compare revisions on commit.
+  const pending = new Set()
+  async function exclusive(key, work) {
+    expect(!pending.has(key), '当前操作仍在进行，请稍后重试', 409)
+    pending.add(key)
+    try {
+      return await work()
+    } finally {
+      pending.delete(key)
+    }
+  }
+  async function pick(userId, spaceId, config, session, materialId, prediction) {
+    const path = config.adaptive ? (session?.progress || adaptiveProgress(config, [])).next : undefined
+    const original = session?.items[path?.origin]
+    const all = list(userId, spaceId)
+    const history = all
+      .flatMap((p) => p.items.toReversed())
+      .map((item) => (item.id === prediction?.id ? prediction : item))
+      .sort((a, b) => (b.submittedAt || 0) - (a.submittedAt || 0))
+    const materials = core.materials(userId, spaceId)
+    config.attachments = core.attachments(userId, config.attachments)
+    const snapshot = await pickQuestion({
+      core,
+      ai,
+      userId,
+      spaceId,
+      config,
+      materials,
+      history,
+      currentItems: session?.items || [],
+      materialId,
+      path: original ? { ...path, originalPrompt: original.prompt, evidence: original.result.gap.evidence } : path,
+    })
+    if (path) snapshot.path = path
+    return snapshot
+  }
+
+  // Speculation never creates an attempt. An entry is authorized for use only
+  // by the first successful grade, and bound to that exact attempt revision.
+  const prepared = new Map()
+  const preparing = new Set()
+  function forget(itemId) {
+    clearTimeout(prepared.get(itemId)?.timer)
+    prepared.delete(itemId)
+  }
+  const onTrack = (state, config) => !state.uncertain && (!config.target || state.elapsed <= config.target * 1000)
+
+  function contextVersion({ userId, spaceId, currentId }) {
+    // Edits, imports, removals, and results from another open practice can
+    // change which material or learning history a fresh generation would see.
+    const versions = sql(`
+      SELECT id, revision FROM materials WHERE spaceId=?
+      UNION ALL
+      SELECT a.id, a.revision FROM attempts a JOIN practice p ON p.id=a.practiceId
+      WHERE p.userId=? AND p.spaceId=? AND a.id<>? ORDER BY 1
+    `).iterate(spaceId, userId, spaceId, currentId)
+    const hash = createHash('sha256')
+    for (const row of versions) hash.update(encode(row))
+    return hash.digest('hex')
+  }
+
+  async function prepare(userId, id, itemId) {
+    const session = practice(userId, id)
+    const { currentId, spaceId, config, items } = session
+    const last = items.at(-1)
+    if (
+      config.source !== 'generate' ||
+      config.prefetch !== true ||
+      items.length >= config.count ||
+      itemId !== currentId ||
+      itemId !== last.id ||
+      last.result ||
+      !onTrack(last, config) ||
+      pending.has(id) ||
+      sql("SELECT 1 FROM journal WHERE itemId=? AND kind='chat' LIMIT 1").get(itemId)
+    )
+      return false
+
+    let entry = prepared.get(itemId)
+    if (!entry) {
+      if (preparing.size >= 4 || preparing.has(userId)) return false
+      const prediction = {
+        ...last,
+        submittedAt: Date.now(),
+        predicted: true,
+        independent: true,
+        result: { correct: true, mastery: 'mastered', feedback: '预备下一题，假定本题独立答对。' },
+      }
+      const projected = { ...session, items: items.with(-1, prediction) }
+      if (config.adaptive) {
+        projected.progress = adaptiveProgress(config, projected.items)
+        if (projected.progress.done) return false
+      }
+      if (prepared.size >= 32) forget(prepared.keys().next().value)
+      entry = { version: contextVersion(session) }
+      prepared.set(itemId, entry)
+      entry.timer = setTimeout(() => forget(itemId), 10 * 60 * 1000).unref()
+      preparing.add(userId)
+      entry.ready = pick(userId, spaceId, config, projected, undefined, prediction)
+        .then((snapshot) => (encode(snapshot).length <= 256 * 1024 ? snapshot : null))
+        .catch(() => null)
+        .finally(() => preparing.delete(userId))
+    }
+    const snapshot = await entry.ready
+    core.space(userId, spaceId)
+    return !!snapshot && prepared.get(itemId) === entry
+  }
+
+  async function add(userId, spaceId, config, session, materialId) {
+    const last = session?.items.at(-1)
+    if (config.adaptive) {
+      expect(!materialId, '自动题量需要 AI 出题')
+      expect(!session?.progress.done, '本轮练习已结束', 409)
+      expect(!last || last.result, '请先提交当前题或选择「还不会」', 409)
+    }
+    const entry = prepared.get(last?.id)
+    if (entry) {
+      // Skipping and corrections must use the real history immediately.
+      const snapshot = entry.revision && session.currentId === last.id ? await entry.ready : null
+      const current = prepared.get(last.id) === entry
+      if (snapshot && current) expect(!pending.has(last.id), '上一题正在更新，请稍后重试', 409)
+      forget(last.id)
+      // Awaiting a candidate may overlap a regrade in another window.
+      // Both reuse and fallback generation need the newly computed route.
+      if (config.adaptive) {
+        session = practice(userId, session.id)
+        expect(!session.items.some((item) => pending.has(item.id)), '批改正在更新，请稍后重试', 409)
+        expect(!session.progress.done, '本轮练习已结束', 409)
+      }
+      if (
+        snapshot &&
+        current &&
+        (!config.adaptive || isDeepStrictEqual(snapshot.path, session.progress.next)) &&
+        attempt(userId, last.id).revision === entry.revision &&
+        contextVersion(session) === entry.version
+      ) {
+        core.attachments(userId, config.attachments)
+        return createAttempt(userId, spaceId, config, snapshot, session)
+      }
+    }
+    const snapshot = await pick(userId, spaceId, config, session, materialId)
+    if (config.adaptive && session) {
+      const current = practice(userId, session.id)
+      expect(
+        !current.items.some((item) => pending.has(item.id)) && isDeepStrictEqual(current.items, session.items),
+        '作答或批改已变化，请重新打开下一题', 409
+      )
+    }
+    return createAttempt(userId, spaceId, config, snapshot, session)
+  }
+
+  function startWorksheet(userId, spaceId, config, session) {
+    core.space(userId, spaceId)
+    config.attachments = core.attachments(userId, config.attachments)
+    const source = () => paperFor(db, core, userId, spaceId, config)
+    const paper = source()
+    const evidence = new Set(config.plan?.flatMap((g) => g.evidence))
+    const numbers = new Set(paper?.items.map((item) => item.number))
+    expect(!paper || config.plan?.every((g) => g.evidence.length), '请先根据错题规划练习')
+    expect([...evidence].every((n) => numbers.has(n)), '来源题号或作答已变化，请重新规划', 409)
+    if (paper) config.subject ||= paper.items[0].subject
+    const pinned = () => sql(`SELECT id,revision FROM materials WHERE spaceId=?
+      AND id IN (SELECT value FROM json_each(?)) ORDER BY id`).all(spaceId, encode(config.materialIds))
+    const materials = pinned()
+    const sourceKey = createHash('sha256').update(encode([paper, materials])).digest('hex')
+    const practiceId = session?.id || randomUUID()
+    if (session) {
+      const saved = sql('SELECT sourceKey FROM worksheet_generation WHERE practiceId=?').get(practiceId)
+      expect(saved?.sourceKey === sourceKey, '作答依据或指定资料已变化，请重新规划', 409)
+    }
+
+    function checkSource() {
+      core.space(userId, spaceId)
+      expect(!paper || isDeepStrictEqual(paper, source()), '作答依据已变化，请重新规划', 409)
+      expect(!materials.length || isDeepStrictEqual(materials, pinned()), '指定资料已变化，请重新规划', 409)
+    }
+    const original = config.followupOf ? practice(userId, config.followupOf).items : []
+    const previous = original.concat(session?.items || [])
+    let ready = session?.items.length || 0
+    const first = session ? null : Promise.withResolvers()
+    function onItem(snapshot, position) {
+      expect(position === ready && position < config.count, '题目顺序有误，请重试', 502)
+      checkSource()
+      transaction(() => {
+        insertAttempt({ practiceId, userId, spaceId, config, snapshot, position })
+        if (position === 0 && config.count > 1)
+          sql('INSERT INTO worksheet_generation(practiceId,sourceKey) VALUES(?,?)').run(practiceId, sourceKey)
+        if (position + 1 === config.count)
+          sql('DELETE FROM worksheet_generation WHERE practiceId=?').run(practiceId)
+      })
+      ready++
+      if (ready === 1) first.resolve()
+    }
+
+    async function run() {
+      generating.add(practiceId)
+      try {
+        if (session) sql('UPDATE worksheet_generation SET error=NULL WHERE practiceId=?').run(practiceId)
+        await generateWorksheet({
+          core, ai, userId, spaceId, config, previous, mistakes: paper?.items,
+          offset: ready, onItem, checkSource,
+        })
+        expect(ready === config.count, '题目未出齐，请重试', 502)
+      } catch (e) {
+        if (!ready) first.reject(e)
+        else if (db.isOpen) {
+          const error = e.status ? e.message : '出题暂时中断，请稍后重试'
+          sql('UPDATE worksheet_generation SET error=? WHERE practiceId=?').run(error, practiceId)
+        }
+      } finally {
+        generating.delete(practiceId)
+      }
+    }
+    // The request only waits for the first commit. Disconnecting the client
+    // doesn't interrupt the job or lose answers entered during generation.
+    run().catch((e) => {
+      // If the database write failed, generation() still reports an interrupted job.
+      console.error('保存出题进度失败', e.code || e.name)
+    })
+    if (first) return first.promise.then(() => view(userId, practiceId))
+  }
+
+  function insertAttempt({ practiceId, userId, spaceId, config, snapshot, position, recovery }) {
+    core.checkAssets(spaceId, snapshot)
+    const id = randomUUID()
+    if (position === 0)
+      sql('INSERT INTO practice VALUES(?,?,?,?,?,?)').run(practiceId, userId, spaceId, encode(config), id, Date.now())
+    const { mode, blankCount, answer } = snapshot.question
+    const initial = mode === 'multiple' ? [] : mode === 'blanks' ? Array(blankCount || answer?.length || 1).fill('') : ''
+    const state = { answer: initial, elapsed: 0, flag: false, uncertain: false, paused: false, values: {} }
+    if (recovery)
+      validateSave({ snapshot: encode(snapshot), state: encode(state) }, recovery.state, recovery.events, recovery.timeline)
+    sql('INSERT INTO attempts(id,practiceId,position,snapshot,state) VALUES (?,?,?,?,?)').run(
+      id, practiceId, position, encode(snapshot), encode(recovery?.state || state)
+    )
+    log(id, 'timeline', { type: recovery ? 'recover' : 'start', at: Date.now() })
+    if (recovery)
+      for (const key of ['events', 'timeline', 'chat']) {
+        for (const entry of recovery[key]) log(id, key, entry)
+      }
+    return id
+  }
+
+  function createAttempt(userId, spaceId, config, snapshot, session, recovery) {
+    core.space(userId, spaceId)
+    const practiceId = session?.id || randomUUID()
+    const position = session?.items.length || 0
+    const id = transaction(() => {
+      const id = insertAttempt({ practiceId, userId, spaceId, config, snapshot, position, recovery })
+      if (session) focus(practiceId, id)
+      return id
+    })
+    return view(userId, practiceId, id)
+  }
+  const { auth } = core
+  app.post('/api/items/:id/retry', auth, (req, res) => {
+    const userId = req.user.id
+    const row = attempt(userId, req.params.id)
+    const snapshot = decode(row.snapshot)
+    delete snapshot.path
+    delete snapshot.questionKey
+    const config = { ...decode(row.config), adaptive: false, count: 1, subject: snapshot.subject, topic: snapshot.tags[0] || '' }
+    if (config.worksheet) {
+      expect(row.result || req.body.recovery, '交卷批改后才能重练')
+      for (const key of ['worksheet', 'plan', 'examRef', 'followupOf']) delete config[key]
+    }
+    let recovery
+    if (req.body.recovery) {
+      const { state, events, timeline } = req.body.recovery
+      recovery = { state, events, timeline, chat: detail(row).chat.filter((c) => !c.after) }
+    }
+    res.json(createAttempt(userId, row.spaceId, config, snapshot, null, recovery))
+  })
+  app.get('/api/study/:spaceId', auth, (req, res) => res.json(list(req.user.id, req.params.spaceId)))
+  app.post('/api/study/:spaceId', auth, async (req, res) => {
+    const { spaceId } = req.params
+    const userId = req.user.id
+    const config = practiceSettings(req.body.config)
+    res.json(await exclusive(userId + spaceId, () => config.worksheet
+      ? startWorksheet(userId, spaceId, config)
+      : add(userId, spaceId, config, null, req.body.materialId)))
+  })
+  app.get('/api/practice/:id', auth, (req, res) => {
+    const { id } = req.params
+    res.json(req.query.summary === '1' ? { session: practice(req.user.id, id) } : view(req.user.id, id))
+  })
+  app.post('/api/practice/:id/generate', auth, (req, res) => {
+    const userId = req.user.id
+    const session = practice(userId, req.params.id)
+    expect(session.config.worksheet, '该练习按题生成')
+    if (session.generation.status !== 'failed') return res.json({ session })
+    startWorksheet(userId, session.spaceId, session.config, session)
+    res.json({ session: practice(userId, session.id) })
+  })
+  app.post('/api/practice/:id/prepare', auth, async (req, res) => {
+    res.json({ prepared: await prepare(req.user.id, req.params.id, req.body?.itemId) })
+  })
+  app.post('/api/practice/:id/open', auth, async (req, res) => {
+    const { id } = req.params,
+      userId = req.user.id
+    res.json(
+      await exclusive(id, () => {
+        const session = practice(userId, id)
+        const { position } = req.body
+        expect(
+          Number.isInteger(position) &&
+            position >= 0 &&
+            position < session.config.count &&
+            position <= session.items.length,
+          '请选择已开启的题目或下一题'
+        )
+        const existing = session.items[position]
+        if (existing) {
+          focus(id, existing.id)
+          return view(userId, id, existing.id)
+        }
+        expect(!session.config.worksheet, '这道题还没准备好', 409)
+        return add(userId, session.spaceId, session.config, session)
+      })
+    )
+  })
+  function verify(row, revision) {
+    expect(row.revision === revision, '另一页面已修改这道题，请重新加载进度。', 409)
+  }
+  function updateWorksheetInk(row, state, events) {
+    const prior = readState(row.state)
+    const last = events.findLast((e) => e.type !== 'page')
+    if (last || !isDeepStrictEqual(state.handwritten, prior.handwritten)) {
+      // Appending a visible stroke is enough. Only reconstruct the page history
+      // on erasure, undo or an input-mode change instead of on every pen lift.
+      const ink = last?.type === 'stroke' && hasInk(state, [last])
+        ? [last]
+        : sql(`SELECT entry ->> 'type' type, entry ->> 'layer' layer, entry ->> 'page' page, entry ->> 'tool' tool
+               FROM journal WHERE itemId=? AND kind='events' ORDER BY seq`).all(row.id)
+      const visible = hasInk(state, ink)
+      if (visible || ink.some((e) => e.layer !== 'blank' && e.type === 'stroke'))
+        sql('INSERT OR REPLACE INTO worksheet_ink(itemId,visible) VALUES(?,?)').run(row.id, Number(visible))
+      else sql('DELETE FROM worksheet_ink WHERE itemId=?').run(row.id)
+    } else if (!isDeepStrictEqual(state.answer, prior.answer) || !isDeepStrictEqual(state.values, prior.values)) {
+      sql('UPDATE worksheet_ink SET frames=NULL WHERE itemId=?').run(row.id)
+    }
+  }
+
+  app.put('/api/items/:id/captures', auth, (req, res) => {
+    const row = attempt(req.user.id, req.params.id)
+    verify(row, req.body.revision)
+    expect(decode(row.config).worksheet && !row.submittedAt, '当前无法保存交卷快照', 409)
+    const frames = worksheetFrames(detail(row), req.body.captures)
+    sql('UPDATE worksheet_ink SET frames=? WHERE itemId=?').run(encode(frames), row.id)
+    res.json({ revision: row.revision })
+  })
+
+  app.put('/api/items/:id', auth, (req, res) => {
+    const { id } = req.params
+    const { revision, saveId, state, events = [], timeline = [] } = req.body
+    const row = attempt(req.user.id, id)
+    expect(typeof saveId === 'string' && saveId.length && saveId.length <= 80, '保存请求无效')
+    if (row.saveId === saveId) return res.json({ revision: row.revision })
+    verify(row, revision)
+    expect(!row.result && !row.submittedAt, '已提交的答案不可更改', 409)
+    validateSave(row, state, events, timeline)
+    transaction(() => {
+      sql('UPDATE attempts SET revision=revision+1,saveId=?,state=? WHERE id=?').run(saveId, encode(state), id)
+      for (const event of events) log(id, 'events', event)
+      for (const event of timeline) log(id, 'timeline', event)
+      if (decode(row.config).worksheet) updateWorksheetInk(row, state, events)
+    })
+    res.json({ revision: revision + 1 })
+  })
+  app.post('/api/items/:id/chat', auth, async (req, res) => {
+    const { id } = req.params,
+      userId = req.user.id
+    res.json(
+      await exclusive(id, async () => {
+        const row = attempt(userId, id)
+        expect(!row.submittedAt || row.result, '本题已交卷，请等批改完成后再追问', 409)
+        const { message: text = '', captures = [], requestId, includeDraft, draftPage } = req.body
+        const attachments = core.attachments(userId, req.body.attachments)
+        expect(
+          typeof requestId === 'string' && requestId && requestId !== 'grade' && requestId.length <= 120,
+          '无效的提问 ID'
+        )
+        expect(
+          typeof text === 'string' && (text.trim() || attachments.length) && text.length <= 8000,
+          '请输入问题或添加附件'
+        )
+        const message = text.trim() ? text : '请结合附件回答。'
+        const item = detail(row)
+        if (item.chat.some((c) => c.requestId === requestId)) return item.chat
+        const at = Date.now()
+        const response = await hint({
+          item,
+          core,
+          ai,
+          userId,
+          message,
+          captures,
+          attachments,
+          includeDraft,
+          draftPage,
+        })
+        core.space(userId, row.spaceId)
+        const pair = { message, ...response, attachments, at, after: !!item.result, requestId }
+        log(id, 'chat', pair)
+        return [...item.chat, pair]
+      })
+    )
+  })
+  function saveGrade(userId, item, result) {
+    if (item.chat.some((c) => !c.after)) result.assisted = true
+    transaction(() => {
+      verify(attempt(userId, item.id), item.revision)
+      sql('UPDATE attempts SET revision=revision+1,result=?,submittedAt=COALESCE(submittedAt,?) WHERE id=?')
+        .run(encode(result), Date.now(), item.id)
+      log(item.id, 'timeline', { at: Date.now(), type: 'grade', result })
+      sql('UPDATE worksheet_ink SET frames=NULL WHERE itemId=?').run(item.id)
+    })
+  }
+
+  // Freeze the complete worksheet before the first network call. Each result is
+  // durable independently, so a restart or a retry only grades missing items.
+  async function submitWorksheet(userId, id, { revisions, local }) {
+    const session = practice(userId, id)
+    const { config, items } = session
+    expect(config.worksheet, '该练习按题提交')
+    expect(items.length === config.count, '整份题目出齐后才能交卷', 409)
+    expect(!items.some((i) => pending.has(i.id)), '题目正在更新，请稍后重试', 409)
+    local = config.localGrading || local === true
+    if (!session.submittedAt) {
+      expect(isDeepStrictEqual(revisions, items.map((i) => i.revision)),
+        '另一页面已修改作答，请重新加载再交卷', 409)
+      const missing = items.findIndex((i) => i.needsCapture)
+      expect(local || missing < 0, '请先打开第 ' + (missing + 1) + ' 题同步笔迹，再交卷。', 409)
+      transaction(() => {
+        const at = Date.now()
+        sql('UPDATE attempts SET submittedAt=?,revision=revision+1 WHERE practiceId=?').run(at, id)
+        sql('UPDATE practice SET updatedAt=? WHERE id=?').run(at, id)
+        for (const item of items) log(item.id, 'timeline', { at, type: 'submit' })
+      })
+    }
+    const queue = items.filter((i) => !i.result)
+    const topics = gradingTopics(db, userId, session.spaceId)
+    let error
+    async function run() {
+      while (!error && queue.length) {
+        const next = queue.shift()
+        try {
+          await exclusive(next.id, async () => {
+            const item = detail(attempt(userId, next.id))
+            const frames = sql('SELECT frames FROM worksheet_ink WHERE itemId=?').get(item.id)?.frames
+            const result = next.answered
+              ? await grade({ ai, core, userId, item, config, topics, captures: frames ? decode(frames) : [], local })
+              : { method: 'local', correct: null, mastery: 'unknown', skipped: true, feedback: '本题未作答。' }
+            saveGrade(userId, item, result)
+          })
+        } catch (e) {
+          error ||= e.status ? e.message : '批改暂时中断，请重试'
+        }
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(3, queue.length) }, run))
+    return { ...view(userId, id), ...(error && { error }) }
+  }
+
+  app.post('/api/practice/:id/submit', auth, async (req, res) => {
+    const { id } = req.params
+    res.json(await exclusive(id, () => submitWorksheet(req.user.id, id, req.body || {})))
+  })
+  app.post('/api/items/:id/grade', auth, async (req, res) => {
+    const { id } = req.params,
+      userId = req.user.id
+    res.json(
+      await exclusive(id, async () => {
+        const row = attempt(userId, id)
+        const { revision, captures = [], local, regrade, skip } = req.body
+        if (row.result && !regrade) return view(userId, row.practiceId, id)
+        verify(row, revision)
+        const item = detail(row)
+        const config = decode(row.config)
+        if (config.worksheet) expect(row.result && !pending.has(row.practiceId), '请先整份交卷并完成批改', 409)
+        expect(!item.result?.skipped, '本题已标记还不会，可重练本题')
+        expect(!skip || (config.adaptive && !row.result), '不能跳过这道题')
+        const result = skip
+          ? {
+              method: 'local',
+              correct: null,
+              mastery: 'review',
+              skipped: true,
+              feedback: '你标记了「还不会」。可先看解析，再用新题检验。',
+            }
+          : await grade({ ai, core, userId, item, config, captures, local, regrade, topics: gradingTopics(db, userId, row.spaceId) })
+        saveGrade(userId, item, result)
+        const entry = prepared.get(id)
+        if (entry) {
+          if (!row.result && !item.chat.length && independentSuccess(result, item.state, config))
+            entry.revision = revision + 1
+          else forget(id)
+        }
+        return view(userId, row.practiceId, id)
+      })
+    )
+  })
+  app.post('/api/items/:id/self', auth, (req, res) => {
+    const row = attempt(req.user.id, req.params.id)
+    verify(row, req.body.revision)
+    const result = decode(row.result)
+    expect(canSelfAssess(result, readState(row.state)), '当前批改结果不可自评')
+    expect(['mastered', 'review'].includes(req.body.mastery), '请选择自评结果')
+    result.mastery = req.body.mastery
+    result.self = true
+    transaction(() => {
+      sql('UPDATE attempts SET revision=revision+1,result=? WHERE id=?').run(encode(result), row.id)
+      log(row.id, 'timeline', { at: Date.now(), type: 'self', result })
+    })
+    res.json(view(req.user.id, row.practiceId, row.id))
+  })
+}

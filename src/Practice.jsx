@@ -1,0 +1,1432 @@
+import { useState, useRef, useEffect, useLayoutEffect, memo } from 'react'
+import { flushSync } from 'react-dom'
+import {
+  Timer,
+  Pause,
+  Play,
+  SlidersHorizontal,
+  ChevronRight,
+  ChevronLeft,
+  ChevronDown,
+  ArrowRight,
+  ArrowUp,
+  Check,
+  CircleCheck,
+  CornerDownLeft,
+  CloudCheck,
+  CloudOff,
+  RefreshCw,
+  Grid3X3,
+  Bookmark,
+  PencilLine,
+  Sparkles,
+  Lightbulb,
+  BookOpen,
+  Route,
+  History,
+  NotebookPen,
+  Maximize2,
+  Minimize2,
+  Download,
+  Scan,
+  FileText,
+} from 'lucide-react'
+import { Rich } from './Rich'
+import { Ink } from './Ink'
+import { Blanks } from './Blanks'
+import { OptionNote } from './OptionNote'
+import { Modal, time, sourceLabels, masteryLabels, adaptiveEndLabel, phaseLabels } from './ui'
+import { LearningPath } from './LearningPath'
+import { useWorksheetGeneration, Worksheet, WorksheetWait } from './Worksheet'
+import { mainGoal, repairGoal } from '../shared/adaptive'
+import { hasInk } from '../shared/worksheet'
+import { api, requestId } from './api'
+import { Attachments, useAttachments } from './Attachments'
+import { useDraft } from './useDraft'
+import { usePracticeKeys, primaryShortcut, primaryModifier, primaryAriaShortcut } from './usePracticeKeys'
+
+const Content = memo(Rich)
+const modes = new Map()
+export function registerAnswer(mode, component) {
+  modes.set(mode, component)
+}
+const answerText = (value) => (typeof value === 'string' ? value : JSON.stringify(value))
+
+function Choices({ q, value, onChange, onSubmit, submitTitle, readOnly, result, showNotes = true }) {
+  const multi = q.mode === 'multiple'
+  const list = useRef(null)
+  useLayoutEffect(() => {
+    const options = list.current
+    options.style.removeProperty('--choice-width')
+    if (
+      q.options.some((label) => label.trim().includes('\n')) ||
+      options.querySelector('.option > .rich :is(img, table, pre, ul, ol, blockquote, .katex-display)')
+    )
+      return
+
+    // Measure the rendered labels, including the letter and reserved checkmark
+    // space. CSS can then reflow the grid as the divider moves.
+    function measure() {
+      if (!options.offsetWidth) return
+      options.classList.add('measure-choices')
+      const width = Math.max(...Array.from(options.children, (choice) => choice.offsetWidth))
+      options.classList.remove('measure-choices')
+      options.style.setProperty('--choice-width', width + 2 + 'px')
+    }
+    // Set the grid before the first paint. A column change inside the
+    // observer callback would also resize the parent handwriting surface.
+    measure()
+    let frame
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(measure)
+    })
+    observer.observe(options.querySelector('.option-letter'))
+    document.fonts.addEventListener('loadingdone', measure)
+    return () => {
+      observer.disconnect()
+      cancelAnimationFrame(frame)
+      document.fonts.removeEventListener('loadingdone', measure)
+    }
+  }, [q.options])
+  return (
+    <div className="options" ref={list}>
+      {q.options.map((label, index) => {
+        const code = String.fromCharCode(65 + index)
+        const selected = value.includes(code)
+        const correct = result && q.answer?.includes(code)
+        const note = showNotes && !correct && result?.optionNotes?.find((n) => n.code === code)
+        function select() {
+          if (multi) onChange(selected ? value.filter((s) => s !== code) : [...value, code])
+          else if (!selected) onChange(code)
+        }
+        return (
+          <button
+            key={code}
+            type="button"
+            disabled={readOnly}
+            aria-pressed={selected}
+            className={
+              'option' +
+              (note ? ' has-note' : '') +
+              (selected ? ' selected' : '') +
+              (correct ? ' correct' : selected && result?.correct === false ? ' wrong' : '')
+            }
+            onClick={select}
+            onDoubleClick={q.mode === 'single' && !readOnly ? onSubmit : undefined}
+            title={q.mode === 'single' && !readOnly ? submitTitle || '双击提交' : undefined}
+          >
+            <span className={'option-letter' + (multi ? ' square' : '')}>{code}</span>
+            <Content text={label} />
+            {selected && <Check className="answer-check" size={17} />}
+            {note && <OptionNote note={note} label={label} />}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+registerAnswer('single', Choices)
+registerAnswer('multiple', Choices)
+registerAnswer('blanks', Blanks)
+registerAnswer('ink', ({ openDraft }) => (
+  <button className="btn" onClick={openDraft}>
+    <NotebookPen />
+    在草稿纸上作答
+  </button>
+))
+function TextAnswer({ value, onChange, readOnly }) {
+  return (
+    <div className="stack">
+      <textarea
+        aria-label="作答"
+        readOnly={readOnly}
+        rows="6"
+        placeholder="写下你的答案，也可以在草稿纸上作答…"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+      />
+      {value && (
+        <details>
+          <summary>查看排版</summary>
+          <Content text={value} />
+        </details>
+      )}
+    </div>
+  )
+}
+
+function QuestionSources({ item }) {
+  const { references, position } = item
+  if (!Array.isArray(references)) return null
+  if (!references.length)
+    return <small className="muted question-sources">第 {position + 1} 题出题时未提供知识库资料。</small>
+  return (
+    <details className="question-sources">
+      <summary>第 {position + 1} 题的出题资料 · {references.length} 份</summary>
+      <small className="muted">出题时向 AI 提供了以下知识库资料，实际引用情况未知。</small>
+      <ul>
+        {references.map(({ id, title, manual }) => (
+          <li key={id}>
+            <span>{title}</span>
+            <small className="muted">{manual ? '手动指定' : '自动匹配'}</small>
+          </li>
+        ))}
+      </ul>
+    </details>
+  )
+}
+
+function BoardLinks({ board, open }) {
+  if (!board?.length) return null
+  const pages = [...new Set(board.map((mark) => mark.page))].sort((a, b) => a - b)
+  return (
+    <div className="row wrap board-links">
+      {pages.map((page) => (
+        <button className="link" key={page} onClick={() => open(page)}>
+          <NotebookPen size={15} />
+          查看第 {page} 页板书
+        </button>
+      ))}
+    </div>
+  )
+}
+
+function DraftToggle({ attach, setAttach, disabled }) {
+  const [tip, setTip] = useState('')
+  const wrap = useRef()
+  const touch = useRef(false)
+  useEffect(() => {
+    if (!tip) return
+    if (disabled) return setTip('')
+    const hide = () => setTip('')
+    const outside = e => { if (!wrap.current.contains(e.target)) hide() }
+    function dismiss(e) {
+      if (e.key !== 'Escape') return
+      e.stopPropagation()
+      hide()
+    }
+    const timer = tip === 'touch' ? setTimeout(hide, 4200) : undefined
+    document.addEventListener('pointerdown', outside)
+    document.addEventListener('keydown', dismiss)
+    return () => {
+      clearTimeout(timer)
+      document.removeEventListener('pointerdown', outside)
+      document.removeEventListener('keydown', dismiss)
+    }
+  }, [tip, disabled])
+  return (
+    <span ref={wrap}
+      onPointerEnter={e => { if (e.pointerType === 'mouse') setTip('hover') }}
+      onPointerLeave={() => { if (tip === 'hover') setTip('') }}
+    >
+      <button
+        type="button"
+        className={'attach' + (attach ? ' attached' : '')}
+        aria-pressed={attach}
+        aria-describedby="share-draft"
+        disabled={disabled}
+        onFocus={e => { if (e.target.matches(':focus-visible')) setTip('focus') }}
+        onBlur={() => setTip('')}
+        onPointerDown={e => { touch.current = e.pointerType !== 'mouse' }}
+        onClick={() => {
+          if (touch.current) setTip(attach ? '' : 'touch')
+          touch.current = false
+          setAttach(!attach)
+        }}
+      >
+        {attach ? <Check /> : <NotebookPen />}
+        附带草稿
+      </button>
+      <small id="share-draft" role="tooltip" className="share-draft" data-mode={tip} hidden={!tip}>
+        提问时发送各页草稿的最新全图、题面圈画和手写答案，AI 可在草稿上板书。
+      </small>
+    </span>
+  )
+}
+
+function Tutor({ item, active, send, sending, busy, attach, setAttach, inputRef, openBoard }) {
+  const [message, setMessage] = useState('')
+  const files = useAttachments([], sending)
+  const locked = busy || sending || files.uploading
+  const bottom = useRef()
+  const lastShown = useRef()
+  const prompts = [
+    [Lightbulb, '给我一点提示'],
+    [BookOpen, '这道题考查哪些知识点？'],
+    [Route, attach ? '在草稿上讲解思路' : '这道题还有哪些解法？'],
+  ]
+  useLayoutEffect(() => {
+    const latest = sending || item.chat.at(-1)?.requestId
+    if (!active || latest === lastShown.current) return
+    bottom.current.scrollTop = bottom.current.scrollHeight
+    lastShown.current = latest
+  }, [item.chat, sending, active])
+  function ask(text = message) {
+    if (locked) return
+    if (!text.trim()) {
+      if (!files.attachments.length) return
+      text = '请结合附件回答。'
+    }
+    setMessage(text)
+    send(text, attach, files.attachments, () => {
+      setMessage('')
+      files.setAttachments([])
+    })
+  }
+  return (
+    <>
+      <div className="chat-scroll" ref={bottom}>
+        {!item.chat.length && !sending && (
+          <div className="welcome">
+            <img src="/tutor.webp" alt="" />
+            <h2>你好，我是 AI 助教</h2>
+            <p>遇到难题，我们一起想想。</p>
+            <div className="suggestions">
+              {prompts.map(([Icon, label]) => (
+                <button key={label} disabled={locked} onClick={() => ask(label)}>
+                  <Icon />
+                  {label}
+                  <ChevronRight />
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+        {item.chat.map((pair) => (
+          <div className="message-pair" key={pair.requestId}>
+            <div className="message">
+              {pair.message}
+              <Attachments attachments={pair.attachments} />
+            </div>
+            <Content text={pair.reply} />
+            <BoardLinks board={pair.board} open={(page) => openBoard(pair.requestId, page)} />
+          </div>
+        ))}
+        {sending && (
+          <div className="message-pair">
+            <div className="message">
+              {message}
+              <Attachments attachments={files.attachments} />
+            </div>
+            <small className="muted">助教正在思考…</small>
+          </div>
+        )}
+      </div>
+      <form
+        className="composer"
+        onPaste={files.onPaste}
+        onDrop={files.onDrop}
+        onDragOver={(e) => e.preventDefault()}
+        onSubmit={(e) => {
+          e.preventDefault()
+          ask()
+        }}
+      >
+        {!sending && files.previews}
+        <textarea
+          ref={inputRef}
+          value={sending ? '' : message}
+          disabled={sending}
+          rows="2"
+          placeholder="问问 AI 助教…"
+          aria-label="提问"
+          maxLength={8000}
+          onChange={(e) => setMessage(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+              e.preventDefault()
+              ask()
+            }
+          }}
+        />
+        <div className="row spread tutor-actions">
+          <div className="row">
+            {files.picker}
+            <DraftToggle {...{ attach, setAttach }} disabled={sending || !active} />
+          </div>
+          <button
+            className="send"
+            aria-label="发送问题"
+            disabled={locked || (!message.trim() && !files.attachments.length)}
+          >
+            <ArrowUp />
+          </button>
+        </div>
+      </form>
+    </>
+  )
+}
+
+function PathFeedback({ item, session }) {
+  const { progress, items } = session
+  const { gap } = item.result
+  const current = item.position + 1 === items.length
+  if (!current && !gap) return null
+  const next = progress.next
+  return (
+    <div className="path-feedback">
+      {gap && (
+        <>
+          <strong>待验证 · {gap.focus}</strong>
+          <Content text={gap.evidence} />
+        </>
+      )}
+      {current && (
+        <div>
+          {progress.done ? (
+            <>
+              <strong>{adaptiveEndLabel(session)}</strong> · 共 {items.length} 题
+              {progress.reason === 'limit' && (
+                <p>
+                  {progress.unresolved.length
+                    ? '还需回主线验证 ' + progress.unresolved.map((g) => g.focus).join('、')
+                    : '主线尚未连续独立答对 ' + mainGoal + ' 题。'}
+                </p>
+              )}
+            </>
+          ) : next.phase === 'repair' ? (
+            <>接下来补练{gap?.focus === next.focus ? '这个知识点' : '「' + next.focus + '」'}，再回主线验证。</>
+          ) : next.phase === 'return' ? (
+            <>回到「{session.config.topic}」，换一道题检验能否用上「{next.focus}」。</>
+          ) : (
+            <>继续主线 · 连续独立答对 {progress.streak} / {mainGoal} 题</>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function Feedback({ item, session, review, self, retry, openBoard, openAnnotations }) {
+  const { question: q, result: r } = item
+  const pages = [...new Set(r.annotations?.map((a) => a.page))].sort((a, b) => a - b)
+  return (
+    <section className="feedback">
+      <div className="row wrap">
+        <strong className={r.mastery}>{masteryLabels[r.mastery]}</strong>
+        <small>
+          {r.skipped ? (session.config.worksheet ? '未作答' : '还不会') : r.correct === null ? '待核对答案' : r.correct ? '答案正确' : '答案有误'}
+          {!r.skipped && (r.method === 'ai' ? ' · AI 批改' : ' · 参考答案核对')}
+          {item.state.uncertain && ' · 提交时不确定'}
+          {r.self && ' · 自评'}
+          {r.assisted && ' · 用过助教'}
+          {session.progress && !session.items[item.position].independent && r.mastery === 'mastered' && ' · 未计入连对'}
+        </small>
+        <button className="link ml" onClick={retry}>
+          <RefreshCw />
+          重练本题
+        </button>
+        {!r.skipped && (
+          <button className="link" onClick={review}>
+            <Sparkles />
+            AI 复评
+          </button>
+        )}
+      </div>
+      <Content text={r.feedback} />
+      {session.progress && <PathFeedback item={item} session={session} />}
+      <BoardLinks board={r.board} open={(page) => openBoard('grade', page)} />
+      {!r.board?.length && (pages.length > 0 || !!r.work?.length) && (
+        <div className="row wrap">
+          {!!r.work?.length && (
+            <button className="link" onClick={() => openAnnotations()}>
+              查看解题步骤
+            </button>
+          )}
+          {pages.map((page) => (
+            <button className="link" key={page} onClick={() => openAnnotations(page)}>
+              第 {page} 页 · {r.annotations.filter((a) => a.page === page).length} 条批注
+            </button>
+          ))}
+        </div>
+      )}
+      {!!q.answer?.length && (
+        <div className={q.options?.length ? 'row' : ''}>
+          <strong>参考答案</strong>
+          <Content text={Array.isArray(q.answer) ? q.answer.join('、') : q.answer} />
+        </div>
+      )}
+      {q.solution && (
+        <details open={r.method !== 'ai'}>
+          <summary>参考解析</summary>
+          <Content text={q.solution} />
+        </details>
+      )}
+      {item.canSelfAssess && (
+        <div className="row wrap">
+          <span>我的自评</span>
+          <button className="btn" onClick={() => self('mastered')}>
+            已掌握
+          </button>
+          <button className="btn" onClick={() => self('review')}>
+            待巩固
+          </button>
+        </div>
+      )}
+    </section>
+  )
+}
+
+function Timeline({ item }) {
+  const names = {
+    start: '开始作答',
+    recover: '恢复本机进度',
+    submit: '整份交卷',
+    grade: '批改',
+    self: '自评',
+    answer: '作答',
+    handwritten: '切换填空方式',
+    values: '操作组件',
+    pause: '暂停',
+    resume: '继续练习',
+    flag: '调整标记',
+    stroke: '笔迹',
+    undo: '撤销',
+    redo: '重做',
+    clear: '清空',
+    page: '换页',
+  }
+  const list = [...item.timeline, ...item.chat, ...item.events].sort((a, b) => a.at - b.at)
+  const [limit, setLimit] = useState(120)
+  return (
+    <div className="timeline">
+      {list.slice(0, limit).map((entry, i) => (
+        <div key={i}>
+          <time>{new Date(entry.at).toLocaleString('zh-CN', { hour12: false })}</time>
+          {entry.layer === 'question' && '题面 · '}
+          {entry.layer === 'draft' && '草稿第 ' + entry.page + ' 页 · '}
+          {entry.layer === 'blank' && '第 ' + entry.page + ' 空 · '}
+          {entry.message ? '助教提问' : names[entry.type]} {entry.result && masteryLabels[entry.result.mastery]}
+          {entry.type === 'answer' && <small>{answerText(entry.patch.answer)}</small>}
+          {entry.type === 'handwritten' && (
+            <small>
+              {entry.patch.handwritten.length
+                ? '第 ' + entry.patch.handwritten.join('、') + ' 空手写'
+                : '全部键入'}
+            </small>
+          )}
+          {entry.type === 'uncertain' && (entry.patch.uncertain ? '勾选不确定' : '取消不确定')}
+          {entry.message && <small>{entry.message}</small>}
+          {entry.message && <Attachments attachments={entry.attachments} />}
+        </div>
+      ))}
+      {list.length > limit && (
+        <button className="btn" onClick={() => setLimit(limit + 120)}>
+          更多记录
+        </button>
+      )}
+    </div>
+  )
+}
+
+function Divider() {
+  const [ratio, setRatio] = useState(() => Number(localStorage.getItem('divider')) || 58)
+  const ref = useRef()
+  useLayoutEffect(() => {
+    ref.current.parentElement.style.setProperty('--left', ratio + '%')
+  }, [ratio])
+  function resize(value) {
+    const next = Math.max(32, Math.min(68, Math.round(value)))
+    localStorage.setItem('divider', next)
+    setRatio(next)
+  }
+  return (
+    <div
+      className="divider"
+      ref={ref}
+      role="separator"
+      tabIndex={0}
+      aria-label="调整题目与草稿纸宽度"
+      aria-valuenow={ratio}
+      aria-valuemin={32}
+      aria-valuemax={68}
+      aria-orientation="vertical"
+      title="拖动调整宽度，双击恢复"
+      onPointerDown={(e) => {
+        if (!e.isPrimary || e.button !== 0) return
+        e.preventDefault()
+        e.currentTarget.focus({ preventScroll: true })
+        e.currentTarget.setPointerCapture(e.pointerId)
+      }}
+      onPointerMove={(e) => {
+        if (!e.currentTarget.hasPointerCapture(e.pointerId)) return
+        const rect = e.currentTarget.parentElement.getBoundingClientRect()
+        resize((100 * (e.clientX - rect.left)) / rect.width)
+      }}
+      onDoubleClick={() => resize(58)}
+      onKeyDown={(e) => {
+        if (e.key === 'ArrowLeft') resize(ratio - 2)
+        if (e.key === 'ArrowRight') resize(ratio + 2)
+      }}
+    />
+  )
+}
+
+function Clock({ duration, target }) {
+  const [, tick] = useState(0)
+  useEffect(() => {
+    const id = setInterval(() => tick((v) => v + 1), 500)
+    return () => clearInterval(id)
+  }, [])
+  const elapsed = duration()
+  return (
+    <div className={'clock' + (target && elapsed > target * 1000 ? ' overtime' : '')}>
+      <Timer />
+      {time(elapsed)}
+      {target > 0 && ' / ' + time(target * 1000)}
+    </div>
+  )
+}
+
+// Advance past completed items, creating a new one only after grading.
+// Once every question has been opened, revisit any that were skipped.
+function nextUnanswered(session, position) {
+  const { items, config } = session
+  if (session.progress) {
+    if (session.progress.done) return -1
+    return items.at(-1).result ? items.length : items.length - 1
+  }
+  for (let i = 1; i < config.count; i++) {
+    const index = (position + i) % config.count
+    if (!items[index]?.result) return index
+  }
+  return -1
+}
+
+export function Practice({
+  item,
+  session,
+  show,
+  provider,
+  configureAI,
+  setup,
+  resume,
+  report,
+  followup,
+  exam,
+  showWorksheet,
+  worksheetError,
+  completeSession,
+  justSubmitted,
+  previousCorrect,
+  busy,
+  notify,
+  beforeLeave,
+  run,
+  blocking,
+  menuOpen,
+  focus,
+  setFocus,
+}) {
+  const { position, question: q, result } = item
+  const { config, items, progress } = session
+  const worksheet = config.worksheet
+  const submitted = worksheet && !!session.submittedAt
+  const pendingGrade = submitted && items.some(row => !row.result)
+  const repairing = item.path?.phase === 'repair'
+  const [modal, setModal] = useState(showWorksheet ? 'sheet' : '')
+  const [target, setTarget] = useState(null)
+  const waiting = modal === 'wait'
+  const generation = useWorksheetGeneration({ session, show, waiting })
+  const [submitError, setSubmitError] = useState(worksheetError)
+  const [tab, setTab] = useState('draft')
+  const [mobileSide, setMobileSide] = useState(false)
+  useEffect(() => {
+    const media = matchMedia('(max-width:739px)')
+    const reset = () => {
+      setMobileSide(false)
+      setExpanded(false)
+    }
+    media.addEventListener('change', reset)
+    return () => media.removeEventListener('change', reset)
+  }, [])
+  const [drawing, setDrawing] = useState(false)
+  const [showNotes, setShowNotes] = useState(true)
+  const [questionReplay, setQuestionReplay] = useState(false)
+  const [inkSlot, setInkSlot] = useState(null)
+  const [expanded, setExpanded] = useState(false)
+  const [operation, setOperation] = useState('')
+  const [asking, setAsking] = useState(false)
+  const [attach, setAttach] = useState(false)
+  const tutorInput = useRef()
+  const [failed, setFailed] = useState(false)
+  const [recoveryError, setRecoveryError] = useState('')
+  const draft = useDraft(item, blocking || !!modal, submitted)
+  const { state, status, events, update } = draft
+  const draftRef = useRef()
+  const questionRef = useRef()
+  const boards = useRef([])
+  const handwritten = state.handwritten ?? []
+  const sheet = useRef()
+  const request = useRef()
+  const readOnly = !!result || submitted
+  const localGrading = config.localGrading || !provider.ready
+  const inkProps = { events, onEvent: (e) => update({}, e), readOnly }
+  const latest = position + 1 === items.length
+  const last = position + 1 === config.count || (latest && progress?.done)
+  const nextIndex = justSubmitted || last ? nextUnanswered(session, position) : position + 1
+  const [recentSuccess, setRecentSuccess] = useState(previousCorrect)
+  useEffect(() => {
+    if (!recentSuccess) return
+    const timer = setTimeout(() => setRecentSuccess(false), 1800)
+    return () => clearTimeout(timer)
+  }, [recentSuccess])
+  const Answer = modes.get(q.mode) || TextAnswer
+  const split =
+    (Answer === Choices || q.mode === 'blanks') &&
+    q.blocks?.length === 1 &&
+    ['graph', 'image', 'svg'].includes(q.blocks[0].type)
+  const answer = (
+    <Answer
+      showNotes={showNotes && !questionReplay}
+      q={q}
+      result={result}
+      value={state.answer}
+      onChange={(answer) => update({ answer })}
+      onSubmit={() => worksheet ? next() : submit()}
+      submitTitle={worksheet ? (last ? '双击查看答题卡' : '双击保存并进入下一题') : undefined}
+      readOnly={readOnly}
+      {...(q.mode === 'blanks' && {
+        ...inkProps,
+        boards,
+        handwritten,
+        local: localGrading,
+        onMode: (handwritten) => update({ handwritten }),
+      })}
+      openDraft={() => openTab('draft')}
+    />
+  )
+  function openTab(name) {
+    setTab(name)
+    if (matchMedia('(max-width: 739px)').matches) setMobileSide(true)
+  }
+  function openBoard(source, page) {
+    openTab('draft')
+    draftRef.current.showBoard(source, page)
+  }
+  function askFromDraft() {
+    // Focus while the tap still has permission to open a mobile keyboard.
+    flushSync(() => {
+      setAttach(true)
+      openTab('chat')
+    })
+    tutorInput.current?.focus()
+  }
+  const savedFrames = useRef(items[position].needsCapture ? null : item)
+  const latestDraft = useRef()
+  useLayoutEffect(() => {
+    latestDraft.current = draft
+    beforeLeave.current = async () => {
+      draftRef.current.flush()
+      questionRef.current.flush()
+      boards.current.forEach((board) => board?.flush())
+      draft.stop()
+      const revision = await draft.flush()
+      if (worksheet && !readOnly && !config.localGrading && !draft.recovery) {
+        const { state, events } = latestDraft.current
+        const saved = savedFrames.current
+        const changed = !saved || saved.events !== events ||
+          ['answer', 'values', 'handwritten'].some(field => saved.state[field] !== state[field])
+        if (changed && (hasInk(state, events) || events.some(e => e.type === 'stroke' && e.layer !== 'blank'))) {
+          const captures = await capture()
+          await api('/items/' + item.id + '/captures', { revision, captures }, 'PUT')
+          savedFrames.current = { state, events }
+        }
+      }
+      return revision
+    }
+    return () => {
+      beforeLeave.current = null
+    }
+  })
+  useEffect(() => {
+    if (!result) return
+    const target =
+      sheet.current.querySelector('.option.selected.has-note, .option.wrong') ??
+      sheet.current.querySelector('.feedback > .row')
+    target.scrollIntoView({ block: 'nearest' })
+  }, [result])
+  const ready =
+    draft.ready && !state.paused && !draft.recovery && !blocking && !modal && !menuOpen && !mobileSide && !expanded
+  const prepared = useRef(false)
+  const prepareNext = config.prefetch && config.source === 'generate' && provider.ready &&
+    draft.ready && !draft.recovery && !blocking && !state.paused && !state.uncertain &&
+    !readOnly && !last && position + 1 === items.length
+  useEffect(() => {
+    if (!prepareNext || prepared.current) return
+    function prepare() {
+      if (prepared.current || document.hidden || !navigator.onLine) return
+      prepared.current = true
+      // Best effort only. Opening the next question also works without a prepared candidate.
+      api('/practice/' + session.id + '/prepare', { itemId: item.id }).catch(() => {})
+    }
+    const timer = setTimeout(prepare, 750)
+    document.addEventListener('visibilitychange', prepare)
+    window.addEventListener('online', prepare)
+    return () => {
+      clearTimeout(timer)
+      document.removeEventListener('visibilitychange', prepare)
+      window.removeEventListener('online', prepare)
+    }
+  }, [prepareNext, session.id, item.id])
+  const focusedOnce = useRef(false)
+  useEffect(() => {
+    if (!ready || readOnly || focusedOnce.current) return
+    focusedOnce.current = true
+    if (matchMedia('(pointer: fine)').matches) {
+      const first = Array.from(sheet.current.querySelectorAll('.blank-answer')).find((el) => !el.value)
+      first?.focus({ preventScroll: true })
+    }
+  }, [ready, readOnly])
+  useEffect(() => {
+    const close = (e) => {
+      if (e.key !== 'Escape' || document.querySelector('dialog[open]')) return
+      if (expanded) setExpanded(false)
+      else if (drawing) setDrawing(false)
+      else if (mobileSide) setMobileSide(false)
+      else setFocus(false)
+    }
+    window.addEventListener('keydown', close)
+    return () => window.removeEventListener('keydown', close)
+  }, [expanded, drawing, mobileSide])
+  async function capture(includePaper = true, options) {
+    const photos = []
+    for (const board of boards.current.filter(Boolean)) {
+      for (const frame of await board.capture()) photos.push({ layer: 'blank', ...frame })
+    }
+    if (!includePaper) return photos
+    for (const [layer, ref] of [
+      ['question', questionRef],
+      ['draft', draftRef],
+    ]) {
+      for (const frame of await ref.current.capture(options)) photos.push({ layer, ...frame })
+    }
+    return photos
+  }
+  function act(type, fn) {
+    if (busy) return
+    setOperation(type)
+    run(fn).finally(() => setOperation(''))
+  }
+  async function send(message, includeDraft, attachments, done) {
+    if (!provider.ready) return configureAI()
+    if (asking || busy) return
+    setAsking(true)
+    let response
+    await run(async () => {
+      const draftPage = includeDraft ? draftRef.current.page : undefined
+      // run() flushes the current buffers and saves the attempt before calling us.
+      const captures = includeDraft ? await capture(true, { finalOnly: true }) : []
+      const key = JSON.stringify([
+        message,
+        includeDraft,
+        draftPage,
+        attachments.map((file) => file.id),
+        captures.map(({ layer, page, at }) => [layer, page, at]),
+      ])
+      if (request.current?.key !== key) request.current = { key, id: requestId() }
+      // Freeze the evidence only for capture. The learner can keep writing while the tutor replies.
+      response = api('/items/' + item.id + '/chat', {
+        requestId: request.current.id,
+        message,
+        attachments,
+        includeDraft,
+        draftPage,
+        captures,
+      })
+    })
+    try {
+      if (!response) return
+      const chat = await response
+      request.current = null
+      show((view) => (view?.item.id === item.id ? { ...view, item: { ...view.item, chat } } : view))
+      done()
+    } catch (e) {
+      notify(e.message)
+    } finally {
+      setAsking(false)
+    }
+  }
+  function submit(local = localGrading) {
+    if (asking) return notify('助教还在回答，稍后即可提交批改。')
+    if (result && !provider.ready) return configureAI()
+    const answered = Array.isArray(state.answer)
+      ? state.answer.some((s, i) => !handwritten.includes(i + 1) && answerText(s)?.trim())
+      : answerText(state.answer)?.trim()
+    if (
+      !answered &&
+      !handwritten.length &&
+      !events.some((e) => e.type === 'stroke' && e.layer !== 'blank') &&
+      !Object.keys(state.values).length
+    )
+      return notify('请先作答，或在草稿纸上写下答案。')
+    act('grade', async () => {
+      let graded
+      try {
+        const revision = await draft.flush()
+        const captures = await capture(!local)
+        const empty = handwritten.find((n) => !captures.some((c) => c.layer === 'blank' && c.page === n))
+        if (empty) return notify('第 ' + empty + ' 空没有笔迹，请写下答案或切回键盘。')
+        graded = await api('/items/' + item.id + '/grade', {
+          local,
+          revision,
+          regrade: !!result,
+          captures: local ? [] : captures,
+        })
+      } catch (e) {
+        setFailed(true)
+        throw e
+      }
+      const { correct, mastery } = graded.item.result
+      if (
+        result || !correct || mastery !== 'mastered' || graded.item.state.uncertain ||
+        graded.session.progress?.reason === 'limit' || graded.session.items[position].independent === false
+      ) {
+        show({ ...graded, justSubmitted: !result || justSubmitted })
+        return
+      }
+      const index = nextUnanswered(graded.session, position)
+      setOperation(index < 0 ? 'complete' : 'advance')
+      try {
+        if (index < 0) await completeSession(graded.session)
+        else {
+          const next = await api('/practice/' + session.id + '/open', { position: index })
+          show({ ...next, previousCorrect: true })
+        }
+      } catch (e) {
+        // The grade already committed. Retry opening the next item, never grading again.
+        show({ ...graded, justSubmitted: true })
+        notify('本题已保存。' + e.message)
+      }
+    })
+  }
+  function skipAdaptive() {
+    act('skip', async () => {
+      const revision = await draft.flush()
+      show({ ...(await api('/items/' + item.id + '/grade', { revision, skip: true })), justSubmitted: true })
+    })
+  }
+  function self(mastery) {
+    run(async () =>
+      show({ ...(await api('/items/' + item.id + '/self', { mastery, revision: item.revision })), justSubmitted })
+    )
+  }
+  function retry() {
+    run(async () => {
+      try {
+        const view = await api('/items/' + item.id + '/retry', { recovery: draft.recovery })
+        if (draft.recovery) await draft.acceptServer()
+        show(view)
+      } catch (e) {
+        if (draft.recovery) setRecoveryError(e.message)
+        else throw e
+      }
+    })
+  }
+  function open(position) {
+    if (worksheet && !items[position]) {
+      setTarget(position)
+      setModal('wait')
+      return
+    }
+    setModal('')
+    resume(session, position)
+  }
+  const move = waiting && !!items[target] && !blocking && !draft.recovery
+  useEffect(() => {
+    if (move) open(target)
+  }, [move, target])
+  async function submitWorksheet(local) {
+    if (busy || asking || generation.missing) return
+    setSubmitError('')
+    let started = false
+    const path = '/practice/' + session.id
+    await run(async () => {
+      started = true
+      const revision = await draft.flush()
+      const revisions = items.map((row, i) => i === position ? revision : row.revision)
+      let response
+      try {
+        response = await api(path + '/submit', { local, revisions })
+      } catch (e) {
+        // If the connection dropped after the server locked the sheet, resume
+        // from the committed state rather than allowing edits to a submitted copy.
+        setSubmitError(e.message)
+        const latest = await api(path).catch(() => null)
+        if (!latest) return
+        response = { ...latest, error: e.message }
+      }
+      show({ ...response, showWorksheet: true, worksheetError: response.error })
+      setSubmitError(response.error)
+    })
+    if (!started) setModal('')
+  }
+  function next() {
+    if (worksheet && (pendingGrade || last)) setModal('sheet')
+    else if (nextIndex >= 0) open(nextIndex)
+    else report()
+  }
+  const onPrimary = worksheet || result ? next : () => submit()
+  usePracticeKeys({ sheet, enabled: ready && !asking, onPrimary, readOnly })
+  const nextPhase = items[nextIndex]?.path?.phase ?? progress?.next?.phase
+  const worksheetEnd = pendingGrade ? '继续批改' : submitted ? '整卷报告' : '交卷'
+  function primaryLabel() {
+    if (worksheet) return last || pendingGrade ? worksheetEnd : '下一题'
+    if (!result) return failed ? '重试提交' : '提交答案'
+    if (nextIndex < 0) return '查看概览'
+    if (nextIndex !== position + 1) return '继续未答题'
+    if (nextPhase === 'repair') return repairing ? '继续补练' : '开始补练'
+    return nextPhase === 'return' ? '回主线验证' : '下一题'
+  }
+  const actionLabel = primaryLabel()
+  const plainEnter = readOnly || q.mode === 'blanks'
+  const showSuccess = (recentSuccess && status !== 'pending') || ['advance', 'complete'].includes(operation)
+  const progressLabel = { grade: '批改中…', advance: '准备下题…', complete: '已完成' }[operation]
+  return (
+    <>
+      <div className="practice-head" inert={busy}>
+        <button className={'topic' + (repairing ? ' repair-topic' : '')} onClick={setup} title={repairing ? item.path.focus : config.topic}>
+          <span>{repairing ? config.topic : item.subject || '综合'}</span>
+          <ChevronRight size={16} />
+          <h1>{(repairing && item.path.focus) || (worksheet && item.tags[0]) || config.topic || item.tags[0] || item.title}</h1>
+          <ChevronDown size={17} />
+        </button>
+        <div className="study-tools">
+          <button
+            className={'save ' + status}
+            onClick={() => (draft.problem ? setModal('save') : draft.background())}
+            title={draft.problem || '自动同步练习进度'}
+          >
+            {showSuccess ? (
+              <CircleCheck aria-label="回答正确" />
+            ) : status === 'pending' ? (
+              <CloudOff />
+            ) : (
+              <CloudCheck />
+            )}
+            <span className={showSuccess ? 'mastered' : ''}>
+              {showSuccess ? '答对了' : status === 'pending' ? '待同步' : status === 'saved' ? '已保存' : '保存中'}
+            </span>
+          </button>
+          <div className="sep" />
+          <Clock duration={draft.duration} target={config.target} />
+          {!readOnly && (
+            <button className="pause" aria-label="暂停练习" onClick={() => update({ paused: true })}>
+              <Pause size={15} fill="currentColor" />
+            </button>
+          )}
+          <button className="quiet settings" aria-label="练习设置" onClick={setup}>
+            <SlidersHorizontal />
+            <span>练习设置</span>
+          </button>
+          <button
+            className="quiet settings"
+            title={focus ? '退出专注模式' : '进入专注模式'}
+            aria-pressed={focus}
+            onClick={() => setFocus(!focus)}
+          >
+            <Scan />
+            <span>{focus ? '退出专注' : '专注'}</span>
+          </button>
+        </div>
+      </div>
+      <div className={'workspace' + (mobileSide ? ' mobile-side' : '')} inert={busy || !draft.ready}>
+        <section className="exercise" inert={mobileSide || expanded}>
+          <header className="progress-head">
+            <button
+              className="counter"
+              onClick={() => setModal('sheet')}
+              title={progress ? '查看学习路线与连续独立答对题数' : item.references ? '答题卡与出题资料' : '答题卡'}
+              aria-label="答题卡"
+            >
+              {progress ? <Route size={17} /> : <Grid3X3 size={17} />}
+              <strong>{position + 1}</strong>
+              {progress ? (
+                <span className="muted">
+                  {phaseLabels[item.path.phase]}
+                  {latest && !result && (
+                    <span className="path-streak">
+                      {' · 连对 '}
+                      {repairing ? progress.repairStreak + '/' + repairGoal : progress.streak + '/' + mainGoal}
+                    </span>
+                  )}
+                </span>
+              ) : (
+                <span className="muted">/ {config.count}</span>
+              )}
+              <ChevronDown size={14} />
+            </button>
+            <div className="sep" />
+            <span className="kind">{q.kind}</span>
+            {q.level && (
+              <span
+                title={q.level}
+                className={'level ' + (q.level === '进阶' ? 'advanced' : q.level === '基础' ? 'basic' : '')}
+              >
+                <i>
+                  <b />
+                  <b />
+                  <b />
+                </i>
+                <span>{q.level}</span>
+              </span>
+            )}
+            <div className="question-ink-slot" ref={setInkSlot} />
+            <div className="ml row">
+              {!!result?.optionNotes?.length && !questionReplay && (
+                <button
+                  className="quiet option-toggle"
+                  title="选项订正"
+                  aria-label="选项订正"
+                  aria-pressed={showNotes}
+                  onClick={() => setShowNotes(!showNotes)}
+                >
+                  <PencilLine />
+                  <span>订正</span>
+                </button>
+              )}
+              {(!readOnly || state.flag) && (
+                <button
+                  className={'quiet flag-toggle ' + (state.flag ? 'blue' : '')}
+                  title={state.flag ? '已标记' : '标记'}
+                  aria-label="标记"
+                  aria-pressed={Boolean(state.flag)}
+                  onClick={() => update({ flag: !state.flag })}
+                  disabled={readOnly}
+                >
+                  <Bookmark fill={state.flag ? 'currentColor' : 'none'} />
+                  <span>标记</span>
+                </button>
+              )}
+              {readOnly ? (
+                <button className="quiet" title="时间线" onClick={() => setModal('timeline')}>
+                  <History />
+                  <span>时间线</span>
+                </button>
+              ) : (
+                <button
+                  className="quiet draw-toggle"
+                  title={drawing ? '完成圈画' : '圈画'}
+                  aria-label={drawing ? '完成圈画' : '圈画'}
+                  aria-pressed={drawing}
+                  onClick={() => setDrawing(!drawing)}
+                >
+                  {drawing ? <Check /> : <PencilLine />}
+                  <span>{drawing ? '完成' : '圈画'}</span>
+                </button>
+              )}
+            </div>
+          </header>
+          <div className="question-scroll" ref={sheet}>
+            <Ink
+              ref={questionRef}
+              layer="question"
+              onReplay={setQuestionReplay}
+              toolbarSlot={inkSlot}
+              active={drawing}
+              {...inkProps}
+            >
+              <div className={'question-body' + (!readOnly ? ' working' : '')}>
+                <div className="stem">
+                  <Content text={q.prompt} />
+                </div>
+                <div className={split ? 'split' : 'stack'}>
+                  {!!q.blocks?.length && (
+                    <div className="illustration">
+                      <Content
+                        blocks={q.blocks}
+                        values={state.values}
+                        onChange={readOnly ? undefined : (values) => update({ values })}
+                      />
+                    </div>
+                  )}
+                  {answer}
+                </div>
+              </div>
+            </Ink>
+            {result && (
+              <Feedback
+                item={item}
+                session={session}
+                review={() => submit(false)}
+                self={self}
+                retry={retry}
+                openBoard={openBoard}
+                openAnnotations={(page) => {
+                  openTab('draft')
+                  draftRef.current.showAnnotations(page)
+                }}
+              />
+            )}
+            {failed && !result && (
+              <button className="link" onClick={() => submit(true)}>
+                改用参考答案核对
+              </button>
+            )}
+          </div>
+          <footer className="exercise-footer">
+            <button
+              className="btn previous"
+              aria-label="上一题"
+              disabled={!position}
+              onClick={() => open(position - 1)}
+            >
+              <ChevronLeft />
+              <span>上一题</span>
+            </button>
+            {!result && progress && (
+              <button className="quiet skip" disabled={asking} onClick={() => setModal('skip')}>
+                还不会
+              </button>
+            )}
+            {worksheet && !last && !pendingGrade && (
+              <button
+                className="quiet skip worksheet-action"
+                title={generation.error || (generation.missing ? '已就绪 ' + items.length + ' / ' + config.count + ' 题' : worksheetEnd)}
+                onClick={() => setModal('sheet')}
+              >
+                {generation.error ? <span className="review">已中断</span> : generation.missing ? '出题中' : worksheetEnd}
+              </button>
+            )}
+            {!readOnly && !progress && !worksheet && !last && (
+              <button className="quiet skip" aria-label="跳过此题" onClick={next}>
+                跳过
+              </button>
+            )}
+            {!readOnly && (
+              <label className="uncertain ml" title={worksheet ? '在整卷报告里标记这道题' : '答对也停下来查看解析，并记为待巩固'}>
+                <input
+                  type="checkbox"
+                  checked={Boolean(state.uncertain)}
+                  onChange={(e) => update({ uncertain: e.target.checked })}
+                />
+                不确定
+              </label>
+            )}
+            <button
+              className={'btn primary submit' + (readOnly ? ' ml' : '')}
+              onClick={onPrimary}
+              aria-keyshortcuts={(plainEnter ? 'Enter ' : '') + primaryAriaShortcut}
+              title={
+                actionLabel +
+                '（' +
+                primaryShortcut +
+                '）' +
+                (!readOnly && q.mode === 'blanks' ? '，Enter 换空，最后一空' + actionLabel : '')
+              }
+            >
+              {progressLabel || (busy ? '请稍候…' : actionLabel)}
+              <kbd aria-hidden="true">
+                {!plainEnter && primaryModifier}
+                <CornerDownLeft />
+              </kbd>
+              <ArrowRight className="next-arrow" />
+            </button>
+          </footer>
+        </section>
+        <Divider />
+        <aside className={'side' + (expanded ? ' expanded' : '')}>
+          <div className="side-tabs">
+            <button className={tab === 'draft' ? 'current' : ''} onClick={() => openTab('draft')}>
+              <NotebookPen />
+              草稿纸{events.some((e) => e.layer === 'draft') && <span className="dot" />}
+            </button>
+            <button className={tab === 'chat' ? 'current' : ''} onClick={() => openTab('chat')}>
+              <Sparkles />
+              AI 助教{item.chat.length > 0 && <span className="dot" />}
+            </button>
+            <button
+              className="iconBtn ml"
+              aria-label={expanded ? '收起面板' : '展开面板'}
+              onClick={() => setExpanded(!expanded)}
+            >
+              {expanded ? <Minimize2 /> : <Maximize2 />}
+            </button>
+          </div>
+          <div className="side-content" hidden={tab !== 'chat'}>
+            <Tutor
+              {...{ item, send, busy, attach, setAttach, openBoard }}
+              active={tab === 'chat'}
+              sending={asking}
+              inputRef={tutorInput}
+            />
+          </div>
+          <div className="side-content" hidden={tab !== 'draft'}>
+            <Ink
+              layer="draft"
+              annotations={result?.annotations}
+              work={result?.work}
+              result={result}
+              chat={item.chat}
+              timeline={item.timeline}
+              onAsk={askFromDraft}
+              ref={draftRef}
+              active={tab === 'draft'}
+              {...inkProps}
+            />
+          </div>
+        </aside>
+        <div className="mobile-switch">
+          <button className={!mobileSide ? 'current' : ''} onClick={() => setMobileSide(false)}>
+            <FileText />
+            题目
+          </button>
+          <button className={mobileSide && tab === 'draft' ? 'current' : ''} onClick={() => openTab('draft')}>
+            <NotebookPen />
+            草稿纸
+          </button>
+          <button className={mobileSide && tab === 'chat' ? 'current' : ''} onClick={() => openTab('chat')}>
+            <Sparkles />
+            AI 助教
+          </button>
+        </div>
+      </div>
+      {draft.recovery && (
+        <Modal title="发现两份进度">
+          <div className="stack">
+            <p>另一页面已同步新的作答。本机还有待同步的记录，可以另存为一道练习。</p>
+            <button className="btn primary" disabled={busy} onClick={retry}>
+              另存并继续本机练习
+            </button>
+            <a
+              className="btn"
+              download="draft.json"
+              href={'data:application/json;charset=utf-8,' + encodeURIComponent(draft.exportDraft())}
+            >
+              下载本机记录
+            </a>
+            <button
+              className="btn"
+              disabled={busy}
+              onClick={() => draft.acceptServer().catch((e) => setRecoveryError(e.message))}
+            >
+              放弃本机修改并使用服务器进度
+            </button>
+            {recoveryError && <p className="error">{recoveryError}</p>}
+          </div>
+        </Modal>
+      )}
+      {state.paused && !readOnly && !draft.recovery && (
+        <Modal title="练习已暂停" onClose={() => update({ paused: false })}>
+          <div className="stack">
+            <p>
+              第 {position + 1} 题 · 用时 {time(draft.duration())}
+            </p>
+            <button className="btn primary" onClick={() => update({ paused: false })}>
+              <Play />
+              继续作答
+            </button>
+            <button className="btn" onClick={report}>
+              保存并返回学习概览
+            </button>
+          </div>
+        </Modal>
+      )}
+      {modal === 'skip' && (
+        <Modal title="这题还不会？" onClose={() => setModal('')}>
+          <div className="stack">
+            <p>查看解析后会记为待巩固，并计入题量上限。作答和草稿会保留。</p>
+            <div className="row">
+              <button className="btn ml" disabled={busy} onClick={() => setModal('')}>继续作答</button>
+              <button className="btn primary" disabled={busy} onClick={skipAdaptive}>查看解析</button>
+            </div>
+          </div>
+        </Modal>
+      )}
+      {modal === 'sheet' && progress && (
+        <Modal title="学习路线" onClose={() => setModal('')}>
+          <p>
+            {adaptiveEndLabel(session) || '自动题量'} · 已提交 {items.filter((i) => i.result).length} 题，最多 {config.count} 题
+          </p>
+          <small className="muted">
+            主线连续独立答对 {progress.streak} / {mainGoal} 题
+            {progress.next?.phase === 'repair' && ` · 补练 ${progress.repairStreak} / ${repairGoal} 题`}
+          </small>
+          <LearningPath
+            session={session}
+            position={position}
+            flag={state.flag}
+            open={(i) => (i === position ? setModal('') : open(i))}
+          />
+          <QuestionSources item={item} />
+        </Modal>
+      )}
+      {waiting && (
+        <WorksheetWait {...{ session, generation, target }} close={() => setModal('')} />
+      )}
+      {modal === 'sheet' && worksheet && (
+        <Worksheet
+          {...{ session, generation, state, events, position, busy, asking, report }}
+          close={() => setModal('')}
+          open={i => i === position ? setModal('') : open(i)}
+          error={submitError}
+          submit={submitWorksheet}
+          followup={() => { setModal(''); followup(session) }}
+          original={config.followupOf || config.examRef ? () => {
+            setModal('')
+            if (config.followupOf) resume({ id: config.followupOf }, 0)
+            else exam(config.examRef)
+          } : undefined}
+        >
+          {!!item.references?.length && <QuestionSources item={item} />}
+        </Worksheet>
+      )}
+      {modal === 'sheet' && !progress && !worksheet && (
+        <Modal title="答题卡" onClose={() => setModal('')}>
+          <p>
+            {sourceLabels[config.source]} · 已提交 {items.filter((i) => i.result).length} / {config.count} 题
+          </p>
+          <QuestionSources item={item} />
+          <div className="sheet-grid">
+            {Array.from({ length: config.count }, (_, i) => (
+              <button
+                className={'btn ' + (items[i]?.result?.mastery || '') + (i === position ? ' selected' : '')}
+                key={i}
+                disabled={i > items.length}
+                onClick={() => (i === position ? setModal('') : open(i))}
+              >
+                {i + 1}
+                {(position === i ? state.flag : items[i]?.flag) && <Bookmark />}
+              </button>
+            ))}
+          </div>
+          <small className="muted">题目会按练习进度逐道开启。</small>
+        </Modal>
+      )}
+      {modal === 'timeline' && (
+        <Modal title="作答时间线" onClose={() => setModal('')}>
+          <Timeline item={item} />
+        </Modal>
+      )}
+      {modal === 'save' && (
+        <Modal title="同步进度" onClose={() => setModal('')}>
+          <div className="stack">
+            <p>{draft.problem}</p>
+            <button
+              className="btn"
+              onClick={() => {
+                draft.background()
+                setModal('')
+              }}
+            >
+              <RefreshCw />
+              重试同步
+            </button>
+            <a
+              className="btn"
+              download="draft.json"
+              href={'data:application/json;charset=utf-8,' + encodeURIComponent(draft.exportDraft())}
+            >
+              <Download />
+              导出本页进度
+            </a>
+            <button className="btn" onClick={() => location.reload()}>
+              重新载入服务器进度
+            </button>
+          </div>
+        </Modal>
+      )}
+    </>
+  )
+}

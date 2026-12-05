@@ -1,0 +1,159 @@
+.rich {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.rich > :first-child {
+  margin-top: 0;
+}
+.rich > :last-child {
+  margin-bottom: 0;
+}
+.rich p {
+  margin: 0.6em 0;
+  white-space: pre-line;
+}
+.rich h1,
+.rich h2,
+.rich h3 {
+  font-size: 1.15em;
+  margin: 1em 0 0.6em;
+}
+.rich ul,
+.rich ol {
+  padding-left: 1.5em;
+}
+.rich blockquote {
+  border-left: 3px solid var(--line);
+  margin-inline: 0;
+  padding-left: 0.9em;
+  color: var(--muted);
+}
+.rich img {
+  max-width: 100%;
+  height: auto;
+  vertical-align: middle;
+}
+/* Diagrams and scans can have black lines on transparent backgrounds. */
+:root[data-theme='dark'] .rich img {
+  background: #f8f9fb;
+  border-radius: 3px;
+}
+.rich > img {
+  display: block;
+  margin: 12px auto;
+}
+.rich pre {
+  padding: 0.7em;
+  background: var(--soft);
+  border-radius: 6px;
+  overflow: auto;
+  font-size: 0.88em;
+}
+.rich .katex {
+  font-size: 1.12em;
+  overflow-wrap: normal;
+}
+.rich .katex-display {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-block: 3px;
+}
+.rich table {
+  display: block;
+  max-width: 100%;
+  overflow: auto;
+  overflow-wrap: normal;
+  border-collapse: collapse;
+}
+.question-body .rich {
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.rich td,
+.rich th {
+  border: 1px solid var(--line);
+  padding: 0.35em 0.65em;
+}
+.rich summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+.rich a {
+  color: var(--blue);
+}
+.rich-graph {
+  position: relative;
+  max-width: 380px;
+  margin: 1em auto;
+  background: var(--surface);
+  overflow: hidden;
+  color: var(--text);
+  line-height: 1.4;
+  user-select: none;
+}
+.rich-graph > svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  fill: currentColor;
+}
+.rich-graph > svg.graph-interactive {
+  cursor: crosshair;
+  touch-action: none;
+}
+.rich-graph > svg.graph-interactive:active {
+  cursor: grabbing;
+}
+.graph-tools,
+.graph-readout {
+  display: flex;
+  position: absolute;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: 0 2px 5px #1823451a;
+}
+.graph-tools {
+  right: 4px;
+  top: 4px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s;
+}
+.rich-graph:is(:hover, :focus-within) .graph-tools {
+  opacity: 1;
+  pointer-events: auto;
+}
+@media (hover: none) {
+  .rich-graph .graph-tools {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+.graph-tools button {
+  padding: 0;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.graph-tools button:hover {
+  color: var(--blue);
+}
+[inert] .rich-graph [data-snapshot-ignore] {
+  display: none;
+}
+.graph-readout {
+  pointer-events: none;
+  bottom: 3px;
+  left: 3px;
+  font-size: 12px;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  padding: 3px 7px;
+  font-variant-numeric: tabular-nums;
+}

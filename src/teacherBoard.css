@@ -1,0 +1,53 @@
+.teacher-board,
+.teacher-item,
+.teacher-item > svg,
+.teacher-text {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+.teacher-board {
+  width: 100%;
+  z-index: 2;
+  pointer-events: none;
+  font-size: clamp(14px, calc(12px + var(--teacher-width) / 190), 17px);
+  line-height: 1.45;
+  color: var(--blue);
+}
+.teacher-item[data-tone='green'] {
+  color: var(--green);
+}
+.teacher-item[data-tone='red'] {
+  color: var(--red);
+}
+.teacher-item > svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.8;
+  overflow: visible;
+}
+.teacher-text {
+  pointer-events: auto;
+  width: max-content;
+  max-width: min(320px, var(--teacher-width) - 16px);
+  overflow-x: auto;
+  scrollbar-width: thin;
+  background: var(--surface);
+  z-index: 1;
+}
+.teacher-item[data-type='write'] .teacher-text {
+  max-width: min(720px, var(--teacher-width) - 24px);
+  line-height: 1.58;
+}
+.teacher-item:is([data-type='diagram'], [data-type='graph']) .teacher-text {
+  width: min(380px, var(--teacher-width) - 24px);
+  max-width: none;
+}
+.teacher-text .rich > :is(img, .rich-graph) {
+  margin: 0 auto;
+}
+.teacher-text .rich > img {
+  max-height: 340px;
+}

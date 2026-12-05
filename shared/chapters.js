@@ -1,0 +1,66 @@
+const digits = '零一二三四五六七八九'
+const units = { 十: 10, 百: 100, 千: 1000 }
+
+function numeral(text) {
+  let total = 0
+  let n = 0
+  for (const char of text.replaceAll('两', '二').replaceAll('〇', '零')) {
+    if (units[char]) {
+      total += (n || 1) * units[char]
+      n = 0
+    } else n = n * 10 + (digits.includes(char) ? digits.indexOf(char) : Number(char))
+  }
+  return total + n
+}
+
+function chapterNumber(title) {
+  const text = title.normalize('NFKC').trim()
+  const parts = [
+    ...text.matchAll(/第\s*([\d零〇一二三四五六七八九十百千两]+)\s*(?:章|节|课|讲|单元|专题|模块|篇)/gu),
+  ]
+  if (parts[0]?.index === 0) return parts.map((p) => numeral(p[1]))
+  // Numbered outlines like "2.10 函数" and "一、力学"; "三角函数" is a title.
+  const prefix = text.match(
+    /^(?:(?:chapter|unit|lesson|section|单元|专题|模块)\s*)?(\d+(?:\.\d+)*|[零〇一二三四五六七八九十百千两]+(?=$|[.、:\s-]))/iu
+  )
+  return prefix ? prefix[1].split('.').map(numeral) : [Infinity]
+}
+
+function compareChapters(a, b) {
+  for (let i = 0; i < Math.min(a.sequence.length, b.sequence.length); i++) {
+    if (a.sequence[i] !== b.sequence[i]) return a.sequence[i] - b.sequence[i]
+  }
+  return a.sequence.length - b.sequence.length
+}
+
+// Reassemble the material order after the map grouped materials by skill.
+// A chapter links to those same nodes; no new evidence or dependencies.
+export function chapterRoutes(nodes) {
+  const rows = []
+  for (const node of nodes) {
+    for (const material of node.materials ?? []) {
+      if (material.chapter) rows.push({ node, material })
+    }
+  }
+  rows.sort((a, b) => (a.material.position ?? 0) - (b.material.position ?? 0))
+  const books = new Map()
+  for (const { node, material } of rows) {
+    const subject = node.subject
+    const { book = '', chapter: title, chapterOrder } = material
+    const key = JSON.stringify([subject, book])
+    if (!books.has(key)) books.set(key, { subject, book, chapters: new Map() })
+    const { chapters } = books.get(key)
+    if (!chapters.has(title)) chapters.set(title, { title, nodes: new Set() })
+    const chapter = chapters.get(title)
+    chapter.nodes.add(node)
+    if (Number.isFinite(chapterOrder)) chapter.order = Math.min(chapter.order ?? Infinity, chapterOrder)
+  }
+  return [...books.values()].map(({ subject, book, chapters }) => ({
+    subject,
+    book,
+    chapters: [...chapters.values()]
+      .map((c) => ({ ...c, sequence: c.order == null ? chapterNumber(c.title) : [c.order] }))
+      .sort(compareChapters)
+      .map(({ title, nodes }) => ({ title, nodes: [...nodes] })),
+  }))
+}
