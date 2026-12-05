@@ -14,7 +14,7 @@ const inWorksheet = session => session.config.worksheet && !session.submittedAt
 const progressCount = session => inWorksheet(session) ? session.items.filter(i => i.answered).length : submitted(session)
 const ongoing = (session) => session.progress ? !session.progress.done : submitted(session) < session.config.count
 const dateFormat = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short', hour12: false })
-const sourceName = config => config.followupOf ? '补偿练习' : config.examRef ? '考卷错题练习' :
+const sourceName = config => config.example ? '例题练习' : config.followupOf ? '补偿练习' : config.examRef ? '考卷错题练习' :
   config.worksheet ? '整份练习' : sourceLabels[config.source]
 
 function topicGroups(materials) {
@@ -29,7 +29,7 @@ function topicGroups(materials) {
   return [...groups.values()]
 }
 
-function FirstPractice({ space, practice, navigate }) {
+function FirstPractice({ space, practice, example, navigate }) {
   const [groups, setGroups] = useState(null)
   const [selected, setSelected] = useState(0)
   const [error, setError] = useState('')
@@ -52,13 +52,14 @@ function FirstPractice({ space, practice, navigate }) {
         <BookOpen />
         <div>
           <h2>当前空间还没有练习题</h2>
-          <p>新建练习，可按你的要求让 AI 出题。</p>
+          <p>先试一道二次函数例题，无需连接 AI。作答会保存到你的学习记录。</p>
+          <div className="row wrap example-actions">
+            <button className="btn" onClick={example}>试做一道例题<ArrowRight /></button>
+            {space.role !== 'viewer' && (
+              <button className="link" onClick={() => navigate('library')}>去知识库添加题目</button>
+            )}
+          </div>
         </div>
-        {space.role !== 'viewer' && (
-          <button className="btn" onClick={() => navigate('library')}>
-            去知识库添加题目
-          </button>
-        )}
       </section>
     )
 
@@ -307,7 +308,7 @@ function History({ records, sessions, resume }) {
   )
 }
 
-export function Report({ page, space, sessions, practice, resume, setup, navigate, openSetup, exam, material, places, placeKey }) {
+export function Report({ page, space, sessions, practice, example, resume, setup, navigate, openSetup, exam, material, places, placeKey }) {
   const overview = page === 'dashboard'
   const active = overview && sessions.find(ongoing)
   const recent = sessions.filter((s) => s !== active)
@@ -326,7 +327,7 @@ export function Report({ page, space, sessions, practice, resume, setup, navigat
       {!overview && <History records={records} sessions={sessions} resume={resume} />}
       {active && <ContinuePractice session={active} resume={resume} />}
       {overview && <Roadmap {...{ space, sessions, openSetup, resume, exam, material, places, placeKey }} />}
-      {overview && !sessions.length && <FirstPractice space={space} practice={practice} navigate={navigate} />}
+      {overview && !sessions.length && <FirstPractice {...{ space, practice, example, navigate }} />}
       {overview && records.length > 0 && <Statistics records={records} sessions={sessions} />}
       {overview && recent.length > 0 && (
         <div>

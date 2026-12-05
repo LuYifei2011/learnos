@@ -1,0 +1,47 @@
+.practice-announcement {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.feedback-summary {
+  /* Keep the first lines of the explanation visible after grading. */
+  scroll-margin-block-end: min(10rem, 32dvh);
+}
+.feedback-summary .row {
+  justify-content: flex-start;
+}
+.feedback-summary small {
+  color: var(--muted);
+}
+.choice-comparison {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 1.3rem;
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+.sheet-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(5.4rem, 100%), 1fr));
+  gap: 10px;
+  margin: 18px 0;
+}
+.sheet-grid .btn {
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 6px;
+}
+.sheet-grid b {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.sheet-grid svg {
+  width: 14px;
+}
+.sheet-grid .btn > span {
+  font-size: var(--type-13);
+}

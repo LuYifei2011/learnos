@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useState } from 'react'
 import mapExample from '../docs/examples/roadmap.json?raw'
 import { bankExample } from '../shared/bankExample.js'
 import { searchMaterials, topicsOf } from '../shared/topics'
@@ -335,21 +335,38 @@ export function Preview({ item, onClose, practice, edit, remove, ask }) {
   )
 }
 
-export function Library({ space, spaces, user, refresh, practice, register, notify, ask }) {
+export function Library({ space, spaces, user, places, refresh, practice, register, notify, ask }) {
+  const placeKey = user.id + '/' + space.id
+  const [place] = useState(() => places.get(placeKey) || {})
   const [entries, setEntries] = useState(null)
-  const [search, setSearch] = useState('')
-  const [subject, setSubject] = useState('')
-  const [type, setType] = useState('')
+  const [search, setSearch] = useState(place.search || '')
+  const [subject, setSubject] = useState(place.subject || '')
+  const [type, setType] = useState(place.type || '')
   const [dialog, setDialog] = useState('')
   const [selected, setSelected] = useState(null)
   const [error, setError] = useState('')
-  const [limit, setLimit] = useState(60)
+  const [limit, setLimit] = useState(place.limit || 60)
   const base = '/spaces/' + space.id
   const canWrite = space.role !== 'viewer'
+  const loaded = !!entries
+  useLayoutEffect(() => {
+    if (!loaded) return
+    window.scrollTo(0, place.scrollY || 0)
+    const remember = () => { place.scrollY = window.scrollY }
+    window.addEventListener('scroll', remember)
+    return () => window.removeEventListener('scroll', remember)
+  }, [loaded, place])
+  useEffect(() => {
+    Object.assign(place, { search, subject, type, limit })
+    places.set(placeKey, place)
+  }, [places, placeKey, place, search, subject, type, limit])
 
   async function load() {
     try {
-      setEntries(await api(base + '/materials'))
+      const list = await api(base + '/materials')
+      setSubject(value => list.some(m => m.subject === value) ? value : '')
+      setType(value => list.some(m => m.type === value) ? value : '')
+      setEntries(list)
       setError('')
     } catch (e) {
       setError(e.message)

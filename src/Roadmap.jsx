@@ -97,7 +97,7 @@ const rowHeight = 74
 function Connectors({ left, right, height, index }) {
   const y = (group, i) => height / 2 + (i - (group.length - 1) / 2) * rowHeight
   return (
-    <svg viewBox={`0 0 50 ${height}`} height={height} preserveAspectRatio="none" aria-hidden="true">
+    <svg viewBox={`0 0 50 ${height}`} preserveAspectRatio="none" aria-hidden="true">
       {left.map((from, i) =>
         right.map((to, j) => {
           const kind = index.get(from).to.get(to)
@@ -135,7 +135,7 @@ function Diagram({ index, scope, active, choose }) {
         <span>资料前置</span>
         <span>作答关联</span>
       </div>
-      <nav className="road-lanes" aria-label="知识点关系">
+      <nav className="road-lanes" aria-label="知识点关系" style={{ '--lanes-height': height / 15 + 'rem' }}>
         {visible.map((ids, i) => {
           const page = pages[i] || 0
           const total = Math.ceil(lanes[i].length / laneSize)
@@ -144,7 +144,7 @@ function Diagram({ index, scope, active, choose }) {
           return (
             <div className="road-lane" key={i}>
               {i > 0 && <Connectors left={visible[i - 1]} right={ids} index={index} height={height} />}
-              <div className="road-column" style={{ height }}>
+              <div className="road-column">
                 {ids.map((id) => {
                   const { node } = index.get(id)
                   return (

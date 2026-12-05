@@ -3,6 +3,22 @@ import assert from 'node:assert/strict'
 import { setup, withBank } from '../fixtures/server.js'
 import { grade } from '../server/tutor.js'
 
+test('a first example keeps personal progress without importing material or needing AI', async t => {
+  const { client } = await setup(t)
+  const learner = client()
+  const { spaces } = await learner('/me')
+  const space = spaces[0].id
+  const { item, session } = await learner('/study/' + space + '/example', {})
+  const path = '/items/' + item.id
+  const saved = await learner(path, {
+    revision: item.revision, saveId: 'sample', events: [],
+    state: { ...item.state, answer: 'A' },
+  }, 'PUT')
+  await learner(path + '/grade', { revision: saved.revision, local: session.config.localGrading })
+  assert.equal((await learner('/practice/' + session.id)).item.result.correct, false)
+  assert.deepEqual(await learner('/spaces/' + space + '/materials'), [])
+})
+
 const picture = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
 
 test('a correct choice with invalid working feeds review into the next AI exercise', async t => {

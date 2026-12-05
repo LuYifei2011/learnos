@@ -20,7 +20,7 @@
 }
 .org-scope button, .org-result > small, .org-preview {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--type-13);
   line-height: 1.55;
 }
 .org-scope [role=tooltip] {
@@ -34,7 +34,7 @@
   box-shadow: 0 4px 18px #11192224;
   border: 1px solid var(--stroke);
   border-radius: 8px;
-  font-size: 13px;
+  font-size: var(--type-13);
   line-height: 1.6;
 }
 .modal:has(.org-preview) {
@@ -58,14 +58,14 @@
   flex: 1;
   min-width: 0;
   text-align: left;
-  font-size: 15px;
+  font-size: var(--type-15);
   font-weight: 600;
   color: var(--text);
   overflow-wrap: anywhere;
 }
 .org-item button:hover { color: var(--blue); text-decoration: underline; }
 .org-preview li p { margin: 5px 0; }
-.org-diff { margin: 6px 0 0; font-size: 14px; }
+.org-diff { margin: 6px 0 0; font-size: var(--type-14); }
 .org-diff > div { display: grid; grid-template-columns: 5em 1fr; padding-block: 3px; }
 .org-diff dd {
   display: grid;
@@ -88,10 +88,10 @@
   border-top: 1px solid var(--line);
 }
 .assistant-head .ref-button { flex-shrink: 0; }
-@media (max-width: 540px) {
+@media (max-width: 33.75em) {
   .assistant-head strong { display: none; }
-  .assistant-head .ref-button { padding-inline: 5px; font-size: 13px; }
+  .assistant-head .ref-button { padding-inline: 5px; font-size: var(--type-13); }
   .org-preview .org-head span { order: 1; width: 100%; }
   .org-diff > div { grid-template-columns: 1fr; }
-  .org-diff dt { font-size: 12px; }
+  .org-diff dt { font-size: var(--type-12); }
 }

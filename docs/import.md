@@ -122,7 +122,7 @@ console.log(JSON.stringify({dataUrl:"data:image/png;base64," + data.toString("ba
 Markdown 支持 `$...$` 和 `$$...$$`。常用内容块有 `markdown`（`text`）、`math`（`latex`）、`graph`（`expression` 或 `expressions`）、`image` 和 `svg`（`svg` 图形源码）。
 
 - `graph` 用 `x` 作为自变量。支持 `pi`、`π`、`e`、四则运算、`^`、圆括号和函数 `sin cos tan asin acos atan sqrt cbrt abs ln log exp floor ceil round`。三角函数使用弧度，`log` 为常用对数。
-- 函数图默认固定视口。用 `"x":[-6,6],"y":[-5,5]` 指定坐标范围，用 `"points":[{"label":"A","x":1,"y":2}]` 标注点。探究题可设置 `"interactive":true` 开启平移、缩放和取值。
+- 函数图默认固定视口。用 `"x":[-6,6],"y":[-5,5]` 指定坐标范围，用 `"points":[{"label":"A","x":1,"y":2}]` 标注点。请在 `alt` 中描述解题所需的可见特征，避免写出待求结论。多条曲线按 `expressions` 的顺序从 1 编号。探究题可设置 `"interactive":true` 开启平移、缩放和取值。聚焦图像后可用方向键平移，也可输入横坐标并用上下键微调。
 - `svg` 使用独立图形源码。渲染器保留形状、路径、分组、文字等元素，以及显式设置的填充、描边、变换等属性。外部引用、嵌入 HTML 和脚本会被移除。
 
 自定义 `mode`、`question` 的额外字段以及带新 `type` 的内容块都可以导入。自定义交互块可提供稳定的 `id` 保存交互状态。控件与渲染器的注册方式见 [组件扩展](extensions.md)。

@@ -18,6 +18,7 @@ export const bankExample = [
     blocks: [
       {
         type: 'graph',
+        alt: '开口向上的抛物线穿过 x 轴上的 A 和 B 两点，顶点位于第四象限',
         expression: '(x-1)^2-4',
         x: [-5, 7],
         y: [-5, 5],

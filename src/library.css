@@ -23,7 +23,7 @@
 }
 .lib-head h1 {
   margin: 0;
-  font-size: 24px;
+  font-size: var(--type-24);
 }
 .lib-actions {
   flex-wrap: wrap;
@@ -69,7 +69,7 @@
   gap: 14px;
   align-items: center;
   padding: 4px 10px;
-  font-size: 14px;
+  font-size: var(--type-14);
 }
 .lib-result + .lib-result {
   border-top: 1px solid var(--line);
@@ -86,7 +86,7 @@
 .lib-member small,
 .lib-member > span,
 .lib-item small {
-  font-size: 13px;
+  font-size: var(--type-13);
   color: var(--muted);
   overflow: hidden;
   white-space: nowrap;
@@ -152,7 +152,7 @@
 }
 .lib-manage p {
   color: var(--muted);
-  font-size: 14px;
+  font-size: var(--type-14);
   margin: 0;
 }
 .lib-inline > input:not([type='checkbox']),
@@ -205,7 +205,7 @@
 }
 .lib-tags .lib-inline {
   min-height: 38px;
-  font-size: 14px;
+  font-size: var(--type-14);
   gap: 4px;
   cursor: pointer;
 }
@@ -250,7 +250,7 @@ details > .lib-content-tools {
 }
 .lib-content-tools summary {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--type-13);
 }
 .lib-block-preview {
   display: grid;
@@ -271,7 +271,7 @@ details > .lib-content-tools {
   display: grid;
   gap: 8px;
   min-width: 0;
-  font-size: 14px;
+  font-size: var(--type-14);
 }
 .lib-graph-controls .lib-inline {
   gap: 6px;
@@ -327,12 +327,12 @@ details > .lib-content-tools {
   padding-bottom: 6px;
 }
 
-@media (max-width: 720px) {
+@media (max-width: 45em) {
   .lib-root {
     padding: 18px 0 26px;
   }
   .lib-head h1 {
-    font-size: 20px;
+    font-size: var(--type-20);
   }
   .lib-head,
   .lib-filters {
@@ -351,7 +351,7 @@ details > .lib-content-tools {
     flex: 1;
   }
   .lib-result {
-    grid-template-columns: minmax(0, 1fr) 52px;
+    grid-template-columns: minmax(0, 1fr) max(52px, 2.8rem);
     padding: 3px 6px;
   }
   .lib-result > span,
@@ -390,6 +390,14 @@ details > .lib-content-tools {
   .lib-root input,
   .lib-root select,
   .lib-root textarea {
-    font-size: 16px;
+    font-size: var(--type-16);
   }
+}
+@media (width < 20em) {
+  .lib-item svg { display: none; }
+  .lib-head .lib-actions, .lib-content-tools .lib-actions,
+  .lib-identity, .lib-pair { grid-template-columns: minmax(0, 1fr); }
+  .lib-tags, .lib-save { flex-wrap: wrap; }
+  .lib-filters select { flex-basis: 100%; }
+  .lib-save { position: static; }
 }

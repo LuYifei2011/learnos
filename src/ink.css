@@ -12,6 +12,7 @@
 .ink-draft .ink-tools {
   grid-area: 1 / 1 / 2 / 3;
   height: 40px;
+  min-height: 1.8em;
   padding: 0 7px;
   background: var(--bar);
   border-bottom: 1px solid var(--line);
@@ -93,7 +94,7 @@
   align-items: center;
   min-width: 0;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--type-13);
   font-variant-numeric: tabular-nums;
   gap: 2px;
 }
@@ -153,7 +154,7 @@
   padding: 5px 8px;
   color: var(--muted);
   background: var(--bar);
-  font-size: 13px;
+  font-size: var(--type-13);
 }
 .ink-history-notice + .ink-board [data-source] {
   scroll-margin-top: 42px;
@@ -192,10 +193,10 @@
 }
 .ink-note-pin span,
 .draft-corrections button > span {
-  font-size: 13px;
+  font-size: var(--type-13);
   font-weight: 700;
-  line-height: 19px;
-  width: 21px;
+  line-height: 1.46;
+  width: calc(1.46em + 2px);
   border-radius: 50%;
   border: 1px solid var(--red);
   background: var(--surface);
@@ -238,7 +239,7 @@
   padding: 4px 0;
   opacity: 1;
   line-height: 1.6;
-  font-size: 14px;
+  font-size: var(--type-14);
 }
 .draft-corrections button > span {
   flex-shrink: 0;
@@ -253,11 +254,11 @@
 }
 .draft-example h3 {
   margin: 0 0 8px;
-  font-size: 14px;
+  font-size: var(--type-14);
   color: var(--muted);
 }
 .draft-example .rich {
-  font-size: 16px;
+  font-size: var(--type-16);
   line-height: 1.75;
   margin: 8px 0;
   overflow-x: auto;
@@ -305,6 +306,8 @@
   display: grid;
   gap: 12px;
   padding: 14px;
+  max-height: 50dvh;
+  overflow: auto;
 }
 .ink-palette label {
   display: flex;
@@ -319,7 +322,7 @@
   .question-ink-slot .ink-touch-tip {
     display: block;
     margin-top: -6px;
-    font-size: 12px;
+    font-size: var(--type-12);
   }
 }
 .ink-tools input {
@@ -341,12 +344,18 @@
   display: grid;
   min-width: 96px;
   text-align: center;
-  font-size: 12px;
+  font-size: var(--type-12);
   line-height: 1.35;
   white-space: nowrap;
 }
+.ink-draft .ink-tools:has(.ink-step),
+.progress-head:has(.ink-step) {
+  min-height: 2.25rem;
+}
 .ink-step small {
-  font-size: 11px;
+  font-size: var(--type-11);
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .ink-step span {
   color: var(--text);
@@ -357,8 +366,8 @@
   gap: 9px;
 }
 .ink-swatches button {
-  width: 22px;
-  height: 22px;
+  width: 28px;
+  height: 28px;
   border-radius: 50%;
 }
 .ink-swatches button svg {
@@ -369,12 +378,34 @@
 }
 .ink-sizes button {
   flex: 1;
-  min-width: 46px;
+  min-width: max(46px, 2.25em);
+  min-height: 1.6em;
 }
 .ink-sizes i {
   width: 19px;
   background: currentColor;
   border-radius: 6px;
+}
+@media (any-pointer: coarse) {
+  .ink-palette {
+    gap: 4px;
+    padding: 8px 12px;
+  }
+  .ink-swatches {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    justify-items: center;
+    gap: 0;
+  }
+  .ink-swatches button {
+    width: 44px;
+    height: 44px;
+    border: 8px solid var(--surface);
+  }
+  .ink-sizes button,
+  .ink-palette label {
+    min-height: 44px;
+  }
 }
 @media (pointer: coarse) {
   .ink-draft .ink-tools {
@@ -386,7 +417,7 @@
     height: 40px;
   }
 }
-@container ink-panel (min-width: 456px) {
+@container ink-panel (min-width: max(456px, 26em)) {
   .ink-draft .ink-tools {
     grid-column: 1;
   }
@@ -396,7 +427,7 @@
     border-bottom: 1px solid var(--line);
   }
 }
-@container ink-panel (max-width: 590px) {
+@container ink-panel (max-width: max(590px, 30em)) {
   .ink-tools.ink-expanded :is(.ink-ask, .ink-note-toggle) span {
     display: none;
   }
@@ -406,6 +437,11 @@
   }
   .ink-tools.ink-expanded .ink-separator {
     margin-inline: 3px;
+  }
+}
+@container ink-panel (max-width: 16em) {
+  .ink-draft .ink-replay span {
+    display: none;
   }
 }
 .question-ink-slot {

@@ -2,6 +2,7 @@ import { useEffect, useId, useState } from 'react'
 import { Check, ChevronDown, CircleCheck, ExternalLink, Image } from 'lucide-react'
 import { api } from './api'
 import { modelEfforts } from './reasoning'
+import { Modal } from './ui'
 import './aiSettings.css'
 
 const effortLabels = {
@@ -12,6 +13,12 @@ const effortLabels = {
   high: '高',
   xhigh: '极高',
   max: '最高',
+}
+
+const actions = {
+  remove: ['移除密钥', '将从 LearnOS 移除已保存的 API Key。再次使用时需要重新填写。此操作不会撤销 OpenAI 平台上的密钥。'],
+  disconnect: ['撤销套餐授权', 'LearnOS 将停止使用你的 ChatGPT 套餐额度。ChatGPT 订阅和登录关联不受影响。'],
+  unlink: ['解除登录关联', '将解除 ChatGPT 登录关联及套餐授权。请确保你可以用 LearnOS 用户名和密码登录。'],
 }
 
 function EffortPicker({ levels, defaultLevel, value, onChange, disabled }) {
@@ -129,7 +136,7 @@ export function ChatGPTSignIn({ user }) {
   return info && <SignInButton user={user} info={info} />
 }
 
-function ChatGPTAccount({ user, info, save }) {
+function ChatGPTAccount({ user, info, confirm }) {
   const [manage, setManage] = useState(false)
   const panelId = useId()
   const canUnlink = !user.username?.startsWith('@')
@@ -168,15 +175,15 @@ function ChatGPTAccount({ user, info, save }) {
         <div className="ai-actions" id={panelId}>
           {(info.plan || info.oauth === 'website') && <SignInButton user={user} info={info} compact />}
           {(info.plan || canUnlink) && (
-            <div className="row">
+            <div className="row wrap">
               {info.plan && (
-                <button type="button" className="ai-remove" onClick={() => save('disconnect')}>
-                  停用套餐
+                <button type="button" className="ai-remove" onClick={() => confirm('disconnect')}>
+                  {actions.disconnect[0]}
                 </button>
               )}
               {canUnlink && (
-                <button type="button" className="ai-remove" onClick={() => save('unlink')}>
-                  解除登录关联
+                <button type="button" className="ai-remove" onClick={() => confirm('unlink')}>
+                  {actions.unlink[0]}
                 </button>
               )}
             </div>
@@ -202,6 +209,7 @@ export function AISettings({ user, onChange, initial }) {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState('loading')
+  const [confirming, setConfirming] = useState('')
   const plan = form.provider === 'chatgpt'
 
   function load(next) {
@@ -236,6 +244,7 @@ export function AISettings({ user, onChange, initial }) {
   }
 
   async function save(action = 'save') {
+    setConfirming('')
     setBusy(action)
     setError('')
     setNotice('')
@@ -245,12 +254,19 @@ export function AISettings({ user, onChange, initial }) {
         const { revoked } = await api('/ai/disconnect', { unlink: action === 'unlink' })
         next = await api('/ai')
         if (!revoked) setError('本地凭据已移除。远端撤销状态未知，请到 ChatGPT 设置中断开连接。')
-        else setNotice(action === 'unlink' ? '已解除 ChatGPT 登录关联' : '已停用套餐，仍可使用 ChatGPT 登录')
+        else setNotice(action === 'unlink' ? '已解除 ChatGPT 登录关联' : '已撤销套餐授权，仍可使用 ChatGPT 登录')
+      } else if (action === 'remove') {
+        next = await api('/ai', { removeKey: true })
+        setNotice('已移除密钥')
       } else {
-        next = await api('/ai', { ...form, key: form.key.trim(), removeKey: action === 'remove' })
-        setNotice(action === 'remove' ? '已移除密钥' : '已保存设置')
+        next = await api('/ai', { ...form, key: form.key.trim() })
+        setNotice('已保存设置')
       }
-      load(next)
+      if (action === 'save') load(next)
+      else {
+        setInfo(next)
+        if (action === 'unlink') setForm({ ...form, planModel: next.planModel, planEffort: next.planEffort })
+      }
       await onChange?.(next)
     } catch (err) {
       setError(err.message)
@@ -265,8 +281,8 @@ export function AISettings({ user, onChange, initial }) {
       <div className="ai-inline">
         <label htmlFor={keyId}>OpenAI API Key</label>
         {info.hasKey && (
-          <button type="button" className="ai-remove" onClick={() => save('remove')}>
-            移除密钥
+          <button type="button" className="ai-remove" onClick={() => setConfirming('remove')}>
+            {actions.remove[0]}
           </button>
         )}
       </div>
@@ -312,7 +328,7 @@ export function AISettings({ user, onChange, initial }) {
         </div>
       )}
 
-      {plan ? <ChatGPTAccount user={user} info={info} save={save} /> : keyFields}
+      {plan ? <ChatGPTAccount user={user} info={info} confirm={setConfirming} /> : keyFields}
 
       {canConfigure && (
         <>
@@ -384,7 +400,7 @@ export function AISettings({ user, onChange, initial }) {
             ChatGPT 登录 <small className="muted">{info.linked && '已关联'}</small>
             <ChevronDown size={16} />
           </summary>
-          <ChatGPTAccount user={user} info={info} save={save} />
+          <ChatGPTAccount user={user} info={info} confirm={setConfirming} />
         </details>
       )}
       {error && (
@@ -406,6 +422,17 @@ export function AISettings({ user, onChange, initial }) {
             </button>
           )}
         </footer>
+      )}
+      {confirming && (
+        <Modal title={actions[confirming][0] + '？'} onClose={() => setConfirming('')}>
+          <div className="stack">
+            <p>{actions[confirming][1]}</p>
+            <div className="row wrap">
+              <button className="btn" type="button" onClick={() => setConfirming('')}>取消</button>
+              <button className="btn error" type="button" onClick={() => save(confirming)}>{actions[confirming][0]}</button>
+            </div>
+          </div>
+        </Modal>
       )}
     </fieldset>
   )

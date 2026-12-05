@@ -11,7 +11,7 @@ export const boardTask =
   'side=above/below/left/right，tone=red 订正、blue 讲解、green 肯定。标签通常 4–14 字，公式用 $...$。' +
   '例如标出同一行中对应的词语、几何量、移项或化合价，再用带标签的连线演示关系。双线桥先在反应前后各对应元素上方标价，再从反应物元素指向产物的同种元素，一条在上、一条在下，注明得失和电子数。' +
   '没有可定位的笔迹时也可在纸上写讲解。用 write 的 text 写一个清晰的推理或运算步骤（Markdown 和公式），通常 1–4 步。' +
-  'graph 用 block:{expression:"x^2",x:[-3,3],y:[-1,9],points:[{x:0,y:0,label:"顶点"}]}，也可用 expressions 数组画多条曲线。' +
+  'graph 用 block:{expression:"x^2",x:[-3,3],y:[-1,9],points:[{x:0,y:0,label:"顶点"}],alt}，也可用 expressions 数组画多条曲线。alt 只描述图上给定的信息，不透露待求结论。' +
   'diagram 用 block:{svg:"带 viewBox 的简短 SVG，仅基本图形、线和文字",alt:"图意、标注及其关系"}。' +
   '步骤或配图与学生某一行相关时，用 anchor 和 side 指定它附近的空白。write/graph/diagram 可无 anchor，其余必须有。不要猜测模糊笔迹或填写整页坐标。不要向学生提及内部的 R 编号。' +
   '如果学生已经写出式子或画了图，优先在原稿上标出需要澄清或修改的部分。草稿有改动时，重读新图，按需重新定位仍然有用的讲解。' +
@@ -62,6 +62,7 @@ function visual(type, b) {
       type,
       ...(curves.length === 1 ? { expression: curves[0] } : { expressions: curves }),
       ...(points.length > 0 && { points }),
+      ...(typeof b.alt === 'string' && { alt: b.alt.slice(0, 160) }),
       x: interval(b.x) ? b.x : undefined,
       y: interval(b.y) ? b.y : undefined,
     }

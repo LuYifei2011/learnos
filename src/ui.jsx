@@ -1,4 +1,4 @@
-import { useEffect, useRef, useId } from 'react'
+import { useEffect, useEffectEvent, useRef, useId, useState } from 'react'
 import { X } from 'lucide-react'
 
 export function Modal({ title, onClose, children, wide }) {
@@ -37,6 +37,47 @@ export function Modal({ title, onClose, children, wide }) {
         {children}
       </div>
     </dialog>
+  )
+}
+
+export function DiscardChanges({ cancel, discard, children }) {
+  return (
+    <Modal title="放弃更改？" onClose={cancel}>
+      <div className="stack">
+        <p>{children}</p>
+        <div className="row wrap">
+          <button type="button" className="btn primary" onClick={cancel}>继续编辑</button>
+          <button type="button" className="btn error" onClick={discard}>放弃更改</button>
+        </div>
+      </div>
+    </Modal>
+  )
+}
+
+export function EditorModal({ hasChanges, onClose, ...props }) {
+  const [confirming, setConfirming] = useState(false)
+  const beforeUnload = useEffectEvent(event => {
+    if (!hasChanges()) return
+    event.preventDefault()
+    event.returnValue = true
+  })
+  useEffect(() => {
+    window.addEventListener('beforeunload', beforeUnload)
+    return () => window.removeEventListener('beforeunload', beforeUnload)
+  }, [])
+  function close() {
+    if (hasChanges()) setConfirming(true)
+    else onClose()
+  }
+  return (
+    <>
+      <Modal {...props} onClose={onClose && close} />
+      {confirming && (
+        <DiscardChanges cancel={() => setConfirming(false)} discard={onClose}>
+          关闭后，未保存的更改将会丢失。
+        </DiscardChanges>
+      )}
+    </>
   )
 }
 

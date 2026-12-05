@@ -2,7 +2,7 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 12px;
-  font-size: 14px;
+  font-size: var(--type-14);
 }
 .worksheet-report > .link { justify-self: start; }
 .worksheet-report > .question-sources { margin: 0; }
@@ -37,17 +37,17 @@
 .worksheet-report li small {
   display: block;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--type-12);
 }
 .worksheet-report li strong {
-  font-size: 13px;
+  font-size: var(--type-13);
   font-weight: 550;
   white-space: nowrap;
 }
 .worksheet-report li span svg { margin-right: 4px; }
 .worksheet-report li button > svg { color: var(--muted); }
 .worksheet-action { min-width: 3em; }
-.worksheet-generation { font-size: 14px; line-height: 1.6; }
+.worksheet-generation { font-size: var(--type-14); line-height: 1.6; }
 .worksheet-generation p { overflow-wrap: anywhere; }
 /* A refresh on Next often finds the question ready. Avoid flashing a
    dialog and backdrop while still blocking accidental repeat input. */

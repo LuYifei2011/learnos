@@ -5,6 +5,7 @@ import { gradingTopics } from './parents.js'
 import { paperFor } from './paperFor.js'
 import { adaptiveProgress, independentSuccess, mainGoal, defaultLimit } from '../shared/adaptive.js'
 import { hasAnswer, hasInk } from '../shared/worksheet.js'
+import { bankExample } from '../shared/bankExample.js'
 
 const encode = JSON.stringify
 const decode = JSON.parse
@@ -644,6 +645,12 @@ export function initPractice(app, db, core, ai) {
     res.json(createAttempt(userId, row.spaceId, config, snapshot, null, recovery))
   })
   app.get('/api/study/:spaceId', auth, (req, res) => res.json(list(req.user.id, req.params.spaceId)))
+  app.post('/api/study/:spaceId/example', auth, (req, res) => {
+    const { title, subject, tags, question } = bankExample[0]
+    const config = practiceSettings({ subject, topic: tags[0], count: 1, localGrading: true })
+    res.json(createAttempt(req.user.id, req.params.spaceId, { ...config, example: true },
+      { title, subject, tags, question, source: 'bank' }))
+  })
   app.post('/api/study/:spaceId', auth, async (req, res) => {
     const { spaceId } = req.params
     const userId = req.user.id

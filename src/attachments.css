@@ -47,7 +47,7 @@
 }
 .attachment-open span {
   margin-right: 15px;
-  font-size: 13px;
+  font-size: var(--type-13);
   text-overflow: ellipsis;
   white-space: nowrap;
   overflow: hidden;

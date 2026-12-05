@@ -207,6 +207,10 @@ export function initAI(app, db, dataDir, core) {
     const id = req.user.id
     const row = settings(id)
     const { provider, key, removeKey, imageModel: image } = req.body
+    if (removeKey === true) {
+      db.prepare('UPDATE ai_settings SET api_key=NULL WHERE user_id=?').run(id)
+      return res.json(status(req))
+    }
     if (!['key', 'chatgpt'].includes(provider)) throw error('请选择有效的 AI 服务')
     if (provider === 'chatgpt' && !oauth.enabled(id)) throw error('请先授权使用 ChatGPT 套餐额度。')
     if (key && (typeof key !== 'string' || !/^[!-~]{8,1024}$/.test(key))) throw error('请检查密钥格式')
@@ -223,7 +227,7 @@ export function initAI(app, db, dataDir, core) {
     ).run(
       id,
       provider,
-      removeKey ? null : (encrypted ?? null),
+      encrypted ?? null,
       model,
       modelName(image ?? row.image_model, imageModel),
       planModel,

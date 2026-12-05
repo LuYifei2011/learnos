@@ -310,7 +310,7 @@ export function initAssistant(app, db, core, ai) {
     if (organizing && analyzing) throw fail('请分别进行考卷分析和知识库整理')
     const space = core.space(userId, spaceId, organizing)
     const writable = !analyzing && space.role !== 'viewer'
-    const scope = analyzing || organizing ? 'none' : body.scope ?? 'all'
+    const scope = analyzing || organizing ? 'none' : body.scope ?? 'none'
     if (!['none', 'space', 'all'].includes(scope) || typeof search !== 'boolean')
       throw fail('请检查资料与学习记录范围')
     const count = sql('SELECT COUNT(*) AS n FROM turns WHERE threadId=?').get(id).n

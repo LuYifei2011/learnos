@@ -37,6 +37,7 @@ import { Practice } from './Practice'
 import { Report } from './Report'
 import { PlanPreview, PlanningOptions } from './Planning'
 import { needsReview } from '../shared/worksheet'
+import { usePageHistory } from './usePageHistory'
 
 const pages = [
   ['dashboard', LayoutGrid, '学习概览'],
@@ -67,6 +68,7 @@ function App() {
   const lock = useRef(false)
   const beforeLeave = useRef(null)
   const mapPlaces = useRef(new Map())
+  const libraryPlaces = useRef(new Map())
   const timeout = useRef()
   const actions = useRef()
   useEffect(() => {
@@ -82,6 +84,13 @@ function App() {
   }, [menu])
   const user = account?.user
   const space = account?.spaces.find((s) => s.id === spaceId)
+  usePageHistory({
+    page, spaceId, userId: user?.id, spaces: account?.spaces, practice, busy,
+    restore: (target) => run(async () => {
+      await load(target.page, target.spaceId, account, target)
+      setFocus(false)
+    }),
+  })
   function notify(text) {
     setNotice(text)
     clearTimeout(timeout.current)
@@ -95,6 +104,7 @@ function App() {
     try {
       await beforeLeave.current?.()
       await fn()
+      return true
     } catch (e) {
       notify(e.message)
     } finally {
@@ -102,7 +112,7 @@ function App() {
       setBusy(false)
     }
   }
-  async function load(next, id, info = account) {
+  async function load(next, id, info = account, target) {
     if (next === 'assistant') {
       setMaterials(await api('/spaces/' + id + '/materials'))
       setReference(null)
@@ -112,7 +122,12 @@ function App() {
       setSessions(list)
       if (next === 'practice') {
         if (!list.length) setMaterials(await api('/spaces/' + id + '/materials'))
-        setPractice(list.length ? await api('/practice/' + list[0].id) : null)
+        const session = list.find(s => s.id === target?.session) || list[0]
+        const item = target?.session && session?.id === target.session && session.items[target.position]
+        // Never request an unopened position during navigation. Doing so could generate a new question.
+        setPractice(!session ? null : item && item.id !== session.currentId
+          ? await api('/practice/' + session.id + '/open', { position: target.position })
+          : await api('/practice/' + session.id))
       }
     }
     localStorage.setItem('space/' + info.user.id, id)
@@ -125,16 +140,19 @@ function App() {
   }
   async function boot(info) {
     try {
+      const initial = !info
       info ||= await api('/me')
       identify(info.user.id)
-      const selected = localStorage.getItem('space/' + info.user.id)
-      await refreshAI()
-      await load('dashboard', info.spaces.find((s) => s.id === selected)?.id || info.spaces[0].id, info)
-      setError('')
+      const saved = initial && history.state?.userId === info.user.id &&
+        info.spaces.some(s => s.id === history.state.spaceId) ? history.state : null
+      const selected = saved?.spaceId ?? localStorage.getItem('space/' + info.user.id)
+      const route = initial && pages.find(([key]) => key === location.hash.slice(1))?.[0]
       const query = new URLSearchParams(location.search)
+      await refreshAI()
+      await load(route || 'dashboard', info.spaces.find((s) => s.id === selected)?.id || info.spaces[0].id, info, saved)
+      setError('')
       if (query.has('oauth_error')) notify(query.get('oauth_error'))
       if (query.has('oauth_plan')) setModal('consent')
-      if (location.search) history.replaceState(null, '', '/')
     } catch (e) {
       setError(e.message)
     }
@@ -184,7 +202,6 @@ function App() {
     setPractice(view)
     setPage('practice')
     setModal('')
-    window.scrollTo({ top: 0 })
   }
   function start(config, materialId) {
     return api('/study/' + spaceId, { config, materialId }).then(openExercise)
@@ -250,7 +267,7 @@ function App() {
               aria-expanded={menu === 'pages'}
               onClick={() => setMenu(menu === 'pages' ? '' : 'pages')}
             >
-              智能练习
+              {pages.find(([key]) => key === page)[2]}
               <ChevronDown size={14} />
             </button>
             {menu === 'pages' && (
@@ -267,6 +284,7 @@ function App() {
             <button
               className="space-select"
               title={space.name}
+              aria-label={'切换空间 · ' + space.name}
               aria-expanded={menu === 'space'}
               onClick={() => setMenu(menu === 'space' ? '' : 'space')}
             >
@@ -349,7 +367,7 @@ function App() {
           </div>
         </div>
       </header>
-      <main className={'shell' + (focus ? ' focused' : '')}>
+      <main tabIndex={-1} className={'shell' + (focus ? ' focused' : '')}>
         {page === 'practice' &&
           (practice ? (
             <Practice
@@ -367,7 +385,8 @@ function App() {
           ))}
         {page === 'library' && (
           <Library
-            key={spaceId}
+            key={user.id + spaceId}
+            places={libraryPlaces.current}
             {...{ user, space, register, configureAI, notify }}
             ask={askMaterial}
             spaces={account.spaces}
@@ -389,6 +408,7 @@ function App() {
             placeKey={user.id + '/' + spaceId}
             {...{ page, sessions, resume, setup, navigate, space, material, exam, openSetup }}
             practice={(config, materialId) => run(() => start(config, materialId))}
+            example={() => run(async () => openExercise(await api('/study/' + spaceId + '/example', {})))}
           />
         )}
       </main>

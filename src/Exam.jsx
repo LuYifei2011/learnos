@@ -1,7 +1,7 @@
 import { useId, useMemo, useState } from 'react'
 import { ArrowUpRight, ChevronDown, ClipboardCheck, Pencil, Plus, Trash2 } from 'lucide-react'
 import { api } from './api'
-import { Modal } from './ui'
+import { EditorModal } from './ui'
 import { Rich } from './Rich'
 import { Attachments } from './Attachments'
 import { topicsOf } from '../shared/topics'
@@ -102,7 +102,8 @@ function ExamEditor({ pair, path, materials, finish, close }) {
   }
 
   return (
-    <Modal wide title="核对考卷" onClose={busy ? undefined : close}>
+    <EditorModal wide title="核对考卷" onClose={busy ? undefined : close}
+      hasChanges={() => title !== exam.title || day !== date(exam.at) || JSON.stringify(items) !== JSON.stringify(exam.items)}>
       <form className="exam-editor" inert={busy} onSubmit={e => { e.preventDefault(); save(true) }}>
         <div className="exam-fields two">
           <label className="field">试卷名称
@@ -151,7 +152,7 @@ function ExamEditor({ pair, path, materials, finish, close }) {
           </div>
         </footer>
       </form>
-    </Modal>
+    </EditorModal>
   )
 }
 

@@ -1,7 +1,7 @@
-import { useMemo, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ChartSpline, ImagePlus, Images, Plus, Sparkles, Trash2, X } from 'lucide-react'
 import { api } from './api'
-import { Modal } from './ui'
+import { EditorModal } from './ui'
 import { Rich } from './Rich'
 import { defaultRange, domain } from './Graph'
 import { skillOf, topicsOf } from '../shared/topics'
@@ -129,6 +129,15 @@ function GraphControls({ block, update }) {
           onChange={(e) => update({ ...block, interactive: e.target.checked })}
         />
         允许平移、缩放和取值
+      </label>
+      <label className="field">
+        图像描述（供读屏）
+        <textarea
+          rows={2}
+          placeholder="描述图上可见的特征，避免透露答案"
+          value={typeof block.alt === 'string' ? block.alt : ''}
+          onChange={(e) => update({ ...block, alt: e.target.value })}
+        />
       </label>
     </div>
   )
@@ -365,6 +374,14 @@ export function MaterialEditor({ item, entries, spaceId, types, subjects, onClos
   const answer = Array.isArray(q?.answer) ? q.answer.join('\n') : q?.answer
   const choice = mode === 'single' || mode === 'multiple'
   const originalOptions = q?.options?.join('\n')
+  const form = useRef()
+  const initial = useRef()
+  function draft() {
+    // Include temporarily disabled question fields and edits made by the block tools.
+    const fields = Array.from(form.current.elements).filter(el => el.name).map(el => el.value)
+    return JSON.stringify([fields, exercise, kind, mode, blocks, questionBlocks])
+  }
+  useLayoutEffect(() => { initial.current = draft() }, [])
 
   async function run(message, action) {
     setError('')
@@ -428,8 +445,9 @@ export function MaterialEditor({ item, entries, spaceId, types, subjects, onClos
   }
 
   return (
-    <Modal wide title={item ? '编辑资料' : '添加资料'} onClose={() => !busy && onClose()}>
-      <form className="lib-editor" onSubmit={submit}>
+    <EditorModal wide title={item ? '编辑资料' : '添加资料'} onClose={busy ? undefined : onClose}
+      hasChanges={() => draft() !== initial.current}>
+      <form className="lib-editor" ref={form} onSubmit={submit}>
         <fieldset disabled={!!busy}>
           <div className="lib-identity">
             <label className="field">
@@ -570,6 +588,6 @@ export function MaterialEditor({ item, entries, spaceId, types, subjects, onClos
           </button>
         </div>
       </form>
-    </Modal>
+    </EditorModal>
   )
 }

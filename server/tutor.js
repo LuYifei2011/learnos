@@ -264,7 +264,7 @@ const generationTask =
     '只在选择题中加 options:string[]，省略空数组和非必要标签。solution 只写关键依据，简单题一句话，多步题保留必要推导和得分点。' +
     '其余标签可写具体考点。未指定的字段自行确定，默认难度选基础、中等或进阶。选项无需字母。单选答案为大写字母，多选及填空为字符串数组，其他为字符串。' +
     '对学生标记不确定（uncertain=true）且待巩固的知识点，可用变式题检验掌握情况。若题目要求说明理由或展示推导过程，在题干中写明并设 question.requiresReasoning=true。' +
-    '可加 blocks 如 {type:"graph",expression:"x^2",x:[-4,4],y:[-1,6]} 或 {type:"image",url,alt}。函数图按试卷固定视口，设定 x、y 范围确保题目所需的点和曲线在图内。仅当用户明确要求交互探究时设 interactive:true。图片只能选取附图 urls 内地址，与附图顺序一致。'
+    '可加 blocks 如 {type:"graph",expression:"x^2",x:[-4,4],y:[-1,6],alt} 或 {type:"image",url,alt}。alt 供读屏，只描述图上给定的信息，不透露待求结论。函数图按试卷固定视口，设定 x、y 范围确保题目所需的点和曲线在图内。仅当用户明确要求交互探究时设 interactive:true。图片只能选取附图 urls 内地址，与附图顺序一致。'
 
 // A malformed JSON escape can replace an entire formula with a control character.
 function brokenText(value) {
@@ -644,7 +644,7 @@ export async function grade({ item, config, core, ai, userId, topics, captures: 
   const teaching =
     (captures.some((c) => c.layer === 'draft') || data.previousBoard?.length
       ? boardTask
-      : '需要示范时可在空白草稿上加 board:[{type:"write",text:"关键推导，支持公式"}]。也可用 graph 的 block:{expression,x,y} 或 diagram 的 block:{svg,alt} 画图。') +
+      : '需要示范时可在空白草稿上加 board:[{type:"write",text:"关键推导，支持公式"}]。也可用 graph 的 block:{expression,x,y,alt} 或 diagram 的 block:{svg,alt} 画图。alt 只描述图上给定的信息，不透露待求结论。') +
     (choice && exact !== true ? optionTask : '') +
     '输出紧凑 JSON。已掌握时只用一句 feedback 写判断依据，省略板书和选项批注。需纠错时简述错因，在 board 演示关键步骤，勿重复解析。previousBoard 和 previousTeaching 是助教演示，不能算作学生独立完成。'
   const diagnosisTask = diagnose ? gapTask + (parents ? parentTask : '') + (data.returnFocus ? returnGapTask : '') : ''

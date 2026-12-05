@@ -10,7 +10,7 @@
   width: 100%;
   z-index: 2;
   pointer-events: none;
-  font-size: clamp(14px, calc(12px + var(--teacher-width) / 190), 17px);
+  font-size: clamp(var(--type-14), calc(var(--type-12) + var(--teacher-width) / 190), var(--type-17));
   line-height: 1.45;
   color: var(--blue);
 }

@@ -135,4 +135,8 @@ test('reasoning settings follow the learning model and omit overrides on a model
   await ai.ask(user.id, { prompt: 'plan', deep: true })
   await ask()
   assert.deepEqual(requests.slice(2).map(r => r.reasoning.effort), ['high', 'low'])
+  const removed = await learner('/ai', { removeKey: true, model: 'gpt-4.1' })
+  assert.equal(removed.hasKey, false)
+  assert.equal(removed.model, 'gpt-6.2-sol')
+  assert.equal(removed.effort, 'low')
 })

@@ -36,7 +36,7 @@
 }
 .path-label {
   color: var(--orange);
-  font-size: 13px;
+  font-size: var(--type-13);
   margin-left: 39px;
   padding: 6px 0;
 }
@@ -47,7 +47,7 @@
   padding: 6px 8px;
   border-radius: 6px;
   text-align: left;
-  font-size: 14px;
+  font-size: var(--type-14);
 }
 .path-entry:hover { background: var(--hover); }
 .path-entry:focus-visible { outline-offset: -2px; }
@@ -56,7 +56,7 @@
   background: var(--surface);
   border: 1px solid var(--stroke);
   border-radius: 50%;
-  font-size: 12px;
+  font-size: var(--type-12);
   text-align: center;
   min-width: 25px;
   line-height: 23px;
@@ -73,4 +73,4 @@
   padding-top: 14px;
   line-height: 1.8;
 }
-.path-stats p { color: var(--secondary); font-size: 14px; }
+.path-stats p { color: var(--secondary); font-size: var(--type-14); }

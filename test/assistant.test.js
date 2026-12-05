@@ -219,7 +219,7 @@ test(
     await answer(reader, material, 'B')
     await answer(owner, material, 'A')
     const room = '/assistant/' + shared
-    const { id } = await reader(room, { message: '复习什么？', requestId: 'all' })
+    const { id } = await reader(room, { message: '复习什么？', requestId: 'all', scope: 'all' })
     const learning = calls.at(-1).learning
     assert.equal(learning.totals.submitted, 2)
     assert.equal(learning.roadmap[0].status, 'review')
@@ -231,10 +231,11 @@ test(
     await reader(room, { id, requestId: 'space', scope: 'space', message: '最近的错题？' })
     assert.equal(calls.at(-1).learning.totals.submitted, 1)
     assert.equal(calls.at(-1).history.length, 0)
-    await reader(room, { id, requestId: 'none', scope: 'none', message: '解释概念' })
+    // Omitting scope on a follow-up must not reattach records or earlier replies based on them.
+    await reader(room, { id, requestId: 'none', message: '解释概念' })
     assert.equal(calls.at(-1).learning, null)
     assert.equal(calls.at(-1).history.length, 0)
-    const delayed = reader(room, { id, requestId: 'slow', search: true, message: '慢请求' })
+    const delayed = reader(room, { id, requestId: 'slow', scope: 'all', search: true, message: '慢请求' })
     await started.promise
     const beforeRevocation = calls.length
     await assert.rejects(reader(room, { id, requestId: 'another', message: '追问' }), { status: 409 })
@@ -243,7 +244,7 @@ test(
     await assert.rejects(delayed, { status: 404 })
     assert.equal(calls.length, beforeRevocation)
     await assert.rejects(reader(room + '/' + id), { status: 404 })
-    await reader('/assistant/' + spaces[0].id, { message: '复习什么？', requestId: 'all' })
+    await reader('/assistant/' + spaces[0].id, { message: '复习什么？', requestId: 'all', scope: 'all' })
     assert.deepEqual(
       calls.at(-1).learning.recent.map((r) => r.title),
       ['个人题']

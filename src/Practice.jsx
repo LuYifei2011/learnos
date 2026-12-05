@@ -11,6 +11,7 @@ import {
   ArrowRight,
   ArrowUp,
   Check,
+  X,
   CircleCheck,
   CornerDownLeft,
   CloudCheck,
@@ -44,8 +45,10 @@ import { api, requestId } from './api'
 import { Attachments, useAttachments } from './Attachments'
 import { useDraft } from './useDraft'
 import { usePracticeKeys, primaryShortcut, primaryModifier, primaryAriaShortcut } from './usePracticeKeys'
+import './practiceFeedback.css'
 
 const Content = memo(Rich)
+const compactPractice = matchMedia('(width < 46.25em)')
 const modes = new Map()
 export function registerAnswer(mode, component) {
   modes.set(mode, component)
@@ -95,6 +98,8 @@ function Choices({ q, value, onChange, onSubmit, submitTitle, readOnly, result, 
         const code = String.fromCharCode(65 + index)
         const selected = value.includes(code)
         const correct = result && q.answer?.includes(code)
+        const wrong = selected && !correct && result?.correct === false
+        const Marker = wrong ? X : Check
         const note = showNotes && !correct && result?.optionNotes?.find((n) => n.code === code)
         function select() {
           if (multi) onChange(selected ? value.filter((s) => s !== code) : [...value, code])
@@ -110,7 +115,7 @@ function Choices({ q, value, onChange, onSubmit, submitTitle, readOnly, result, 
               'option' +
               (note ? ' has-note' : '') +
               (selected ? ' selected' : '') +
-              (correct ? ' correct' : selected && result?.correct === false ? ' wrong' : '')
+              (correct ? ' correct' : wrong ? ' wrong' : '')
             }
             onClick={select}
             onDoubleClick={q.mode === 'single' && !readOnly ? onSubmit : undefined}
@@ -118,7 +123,14 @@ function Choices({ q, value, onChange, onSubmit, submitTitle, readOnly, result, 
           >
             <span className={'option-letter' + (multi ? ' square' : '')}>{code}</span>
             <Content text={label} />
-            {selected && <Check className="answer-check" size={17} />}
+            {(selected || correct) && (
+              <Marker
+                className="answer-check"
+                size={17}
+                role={correct || wrong ? 'img' : undefined}
+                aria-label={correct ? (selected ? '选对' : '正确选项，未选') : wrong ? '错选' : undefined}
+              />
+            )}
             {note && <OptionNote note={note} label={label} />}
           </button>
         )
@@ -129,10 +141,10 @@ function Choices({ q, value, onChange, onSubmit, submitTitle, readOnly, result, 
 registerAnswer('single', Choices)
 registerAnswer('multiple', Choices)
 registerAnswer('blanks', Blanks)
-registerAnswer('ink', ({ openDraft }) => (
+registerAnswer('ink', ({ openDraft, readOnly }) => (
   <button className="btn" onClick={openDraft}>
     <NotebookPen />
-    在草稿纸上作答
+    {readOnly ? '查看我的作答' : '在草稿纸上作答'}
   </button>
 ))
 function TextAnswer({ value, onChange, readOnly }) {
@@ -398,30 +410,42 @@ function PathFeedback({ item, session }) {
   )
 }
 
-function Feedback({ item, session, review, self, retry, openBoard, openAnnotations }) {
+function feedbackSummary(item, worksheet) {
+  const { result, question, state } = item
+  const verdict = result.skipped
+    ? (worksheet ? '未作答' : '还不会')
+    : result.correct === null ? '待核对答案' : result.correct ? '答案正确' : '答案有误'
+  const choices = []
+  if (question.mode === 'single' || question.mode === 'multiple') {
+    if (state.answer.length) choices.push('你的答案 ' + [state.answer].flat().join('、'))
+    if (question.answer?.length) choices.push('正确答案 ' + [question.answer].flat().join('、'))
+  }
+  return { verdict, choices, mastery: masteryLabels[result.mastery] }
+}
+
+function Feedback({ item, session, summary, review, self, retry, openBoard, openAnnotations }) {
   const { question: q, result: r } = item
   const pages = [...new Set(r.annotations?.map((a) => a.page))].sort((a, b) => a - b)
   return (
     <section className="feedback">
-      <div className="row wrap">
-        <strong className={r.mastery}>{masteryLabels[r.mastery]}</strong>
-        <small>
-          {r.skipped ? (session.config.worksheet ? '未作答' : '还不会') : r.correct === null ? '待核对答案' : r.correct ? '答案正确' : '答案有误'}
-          {!r.skipped && (r.method === 'ai' ? ' · AI 批改' : ' · 参考答案核对')}
-          {item.state.uncertain && ' · 提交时不确定'}
-          {r.self && ' · 自评'}
-          {r.assisted && ' · 用过助教'}
-          {session.progress && !session.items[item.position].independent && r.mastery === 'mastered' && ' · 未计入连对'}
-        </small>
-        <button className="link ml" onClick={retry}>
-          <RefreshCw />
-          重练本题
-        </button>
-        {!r.skipped && (
-          <button className="link" onClick={review}>
-            <Sparkles />
-            AI 复评
-          </button>
+      <div className="feedback-summary">
+        <div className="row wrap">
+          <strong>{summary.verdict}</strong>
+          <span className={r.mastery}>{summary.mastery}</span>
+          {!r.skipped && (
+            <small>
+              {r.method === 'ai' ? 'AI 批改' : '参考答案核对'}
+              {item.state.uncertain && ' · 提交时不确定'}
+              {r.self && ' · 自评'}
+              {r.assisted && ' · 用过助教'}
+              {session.progress && !session.items[item.position].independent && r.mastery === 'mastered' && ' · 未计入连对'}
+            </small>
+          )}
+        </div>
+        {!!summary.choices.length && (
+          <div className="choice-comparison">
+            {summary.choices.map((text) => <span key={text}>{text}</span>)}
+          </div>
         )}
       </div>
       <Content text={r.feedback} />
@@ -441,7 +465,7 @@ function Feedback({ item, session, review, self, retry, openBoard, openAnnotatio
           ))}
         </div>
       )}
-      {!!q.answer?.length && (
+      {!summary.choices.length && !!q.answer?.length && (
         <div className={q.options?.length ? 'row' : ''}>
           <strong>参考答案</strong>
           <Content text={Array.isArray(q.answer) ? q.answer.join('、') : q.answer} />
@@ -453,6 +477,18 @@ function Feedback({ item, session, review, self, retry, openBoard, openAnnotatio
           <Content text={q.solution} />
         </details>
       )}
+      <div className="row wrap">
+        <button className="link" onClick={retry}>
+          <RefreshCw />
+          重练本题
+        </button>
+        {!r.skipped && (
+          <button className="link" onClick={review}>
+            <Sparkles />
+            AI 复评
+          </button>
+        )}
+      </div>
       {item.canSelfAssess && (
         <div className="row wrap">
           <span>我的自评</span>
@@ -633,13 +669,12 @@ export function Practice({
   const [tab, setTab] = useState('draft')
   const [mobileSide, setMobileSide] = useState(false)
   useEffect(() => {
-    const media = matchMedia('(max-width:739px)')
     const reset = () => {
       setMobileSide(false)
       setExpanded(false)
     }
-    media.addEventListener('change', reset)
-    return () => media.removeEventListener('change', reset)
+    compactPractice.addEventListener('change', reset)
+    return () => compactPractice.removeEventListener('change', reset)
   }, [])
   const [drawing, setDrawing] = useState(false)
   const [showNotes, setShowNotes] = useState(true)
@@ -661,6 +696,7 @@ export function Practice({
   const sheet = useRef()
   const request = useRef()
   const readOnly = !!result || submitted
+  const summary = result && feedbackSummary(item, worksheet)
   const localGrading = config.localGrading || !provider.ready
   const inkProps = { events, onEvent: (e) => update({}, e), readOnly }
   const latest = position + 1 === items.length
@@ -699,7 +735,7 @@ export function Practice({
   )
   function openTab(name) {
     setTab(name)
-    if (matchMedia('(max-width: 739px)').matches) setMobileSide(true)
+    if (compactPractice.matches) setMobileSide(true)
   }
   function openBoard(source, page) {
     openTab('draft')
@@ -741,12 +777,10 @@ export function Practice({
     }
   })
   useEffect(() => {
-    if (!result) return
-    const target =
-      sheet.current.querySelector('.option.selected.has-note, .option.wrong') ??
-      sheet.current.querySelector('.feedback > .row')
-    target.scrollIntoView({ block: 'nearest' })
-  }, [result])
+    if (result && draft.ready) {
+      sheet.current.querySelector('.feedback-summary').scrollIntoView({ block: 'nearest' })
+    }
+  }, [result, draft.ready])
   const ready =
     draft.ready && !state.paused && !draft.recovery && !blocking && !modal && !menuOpen && !mobileSide && !expanded
   const prepared = useRef(false)
@@ -880,7 +914,7 @@ export function Practice({
       }
       const { correct, mastery } = graded.item.result
       if (
-        result || !correct || mastery !== 'mastered' || graded.item.state.uncertain ||
+        config.example || result || !correct || mastery !== 'mastered' || graded.item.state.uncertain ||
         graded.session.progress?.reason === 'limit' || graded.session.items[position].independent === false
       ) {
         show({ ...graded, justSubmitted: !result || justSubmitted })
@@ -985,6 +1019,11 @@ export function Practice({
   const progressLabel = { grade: '批改中…', advance: '准备下题…', complete: '已完成' }[operation]
   return (
     <>
+      <span className="practice-announcement" role="status" aria-atomic="true">
+        {draft.ready && (summary
+          ? ['第 ' + (position + 1) + ' 题', summary.verdict, summary.mastery, ...summary.choices].join('，')
+          : previousCorrect && '上一题回答正确，已进入第 ' + (position + 1) + ' 题')}
+      </span>
       <div className="practice-head" inert={busy}>
         <button className={'topic' + (repairing ? ' repair-topic' : '')} onClick={setup} title={repairing ? item.path.focus : config.topic}>
           <span>{repairing ? config.topic : item.subject || '综合'}</span>
@@ -1149,6 +1188,7 @@ export function Practice({
               <Feedback
                 item={item}
                 session={session}
+                summary={summary}
                 review={() => submit(false)}
                 self={self}
                 retry={retry}
@@ -1375,21 +1415,33 @@ export function Practice({
       {modal === 'sheet' && !progress && !worksheet && (
         <Modal title="答题卡" onClose={() => setModal('')}>
           <p>
-            {sourceLabels[config.source]} · 已提交 {items.filter((i) => i.result).length} / {config.count} 题
+            {config.example ? '例题练习' : sourceLabels[config.source]} · 已提交 {items.filter((i) => i.result).length} / {config.count} 题
           </p>
           <QuestionSources item={item} />
           <div className="sheet-grid">
-            {Array.from({ length: config.count }, (_, i) => (
-              <button
-                className={'btn ' + (items[i]?.result?.mastery || '') + (i === position ? ' selected' : '')}
-                key={i}
-                disabled={i > items.length}
-                onClick={() => (i === position ? setModal('') : open(i))}
-              >
-                {i + 1}
-                {(position === i ? state.flag : items[i]?.flag) && <Bookmark />}
-              </button>
-            ))}
+            {Array.from({ length: config.count }, (_, i) => {
+              const current = i === position
+              const flagged = current ? state.flag : items[i]?.flag
+              const mastery = items[i]?.result?.mastery
+              const label = masteryLabels[mastery] || (i > items.length ? '未开启' : '未提交')
+              return (
+                <button
+                  className={current ? 'btn selected' : 'btn'}
+                  key={i}
+                  aria-current={current ? 'step' : undefined}
+                  aria-label={'第 ' + (i + 1) + ' 题，' + label + (flagged ? '，已标记' : '')}
+                  disabled={i > items.length}
+                  onClick={() => (current ? setModal('') : open(i))}
+                >
+                  <b>
+                    {i + 1}
+                    {current && <small>当前</small>}
+                    {flagged && <Bookmark aria-hidden="true" />}
+                  </b>
+                  <span className={mastery || 'muted'}>{label}</span>
+                </button>
+              )
+            })}
           </div>
           <small className="muted">题目会按练习进度逐道开启。</small>
         </Modal>

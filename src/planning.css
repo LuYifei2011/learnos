@@ -1,8 +1,8 @@
 .practice-mode { display: flex; gap: 4px 18px; flex-wrap: wrap; }
-.practice-mode label { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; font-size: 14px; }
+.practice-mode label { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; font-size: var(--type-14); }
 .practice-mode input[type=radio] { margin: 0; width: 15px; height: 15px; accent-color: var(--blue); }
 .practice-mode label:has(:checked) { color: var(--blue); font-weight: 600; }
-.plan-preview { overflow-wrap: anywhere; font-size: 14px; }
+.plan-preview { overflow-wrap: anywhere; font-size: var(--type-14); }
 .plan-preview summary { cursor: pointer; }
 .plan-preview details > div, .plan-preview details > p { margin: 10px 0; }
 .plan-preview .rich { font-size: inherit; }
@@ -14,7 +14,7 @@
 .plan-groups summary span { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .plan-groups summary small { display: block; color: var(--muted); margin-top: 2px; }
 .plan-groups [open] summary svg { transform: rotate(180deg); }
-@media (max-width: 430px) {
+@media (max-width: 26.875em) {
   .practice-mode { justify-content: space-between; gap: 2px; }
-  .practice-mode label { font-size: 13px; }
+  .practice-mode label { font-size: var(--type-13); }
 }

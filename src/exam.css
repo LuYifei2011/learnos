@@ -9,7 +9,7 @@
   gap: 12px;
 }
 .exam-result h3 {
-  font-size: 16px;
+  font-size: var(--type-16);
   line-height: 1.55;
 }
 .exam-result small {
@@ -22,7 +22,7 @@
   align-items: center;
 }
 .exam-hint {
-  font-size: 13px;
+  font-size: var(--type-13);
   line-height: 1.5;
 }
 .exam-editor {
@@ -79,7 +79,7 @@
   width: 100%;
   border-radius: 5px;
   color: var(--secondary);
-  font-size: 14px;
+  font-size: var(--type-14);
 }
 .exam-item strong { color: var(--text); }
 .exam-item span:first-child {
@@ -96,7 +96,7 @@
 .exam-wrong { color: var(--orange); }
 .exam-detail {
   padding-left: 42px;
-  font-size: 14px;
+  font-size: var(--type-14);
 }
 @media (max-width:600px) {
   .exam-fields {
