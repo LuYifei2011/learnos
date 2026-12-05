@@ -6,6 +6,7 @@ import {
   ChartNoAxesCombined,
   FileScan,
   History,
+  ListTree,
   LockKeyhole,
   MessagesSquare,
   PenLine,
@@ -19,6 +20,7 @@ import { useMaterialRefs } from './MaterialRefs'
 import { Preview } from './Library'
 import { Rich } from './Rich'
 import { Exam } from './Exam'
+import { Organization, OrganizationScope } from './Organization'
 import './assistant.css'
 
 const scopes = { all: '全站学习概况', space: '本空间概况', none: '不附学习记录' }
@@ -102,6 +104,9 @@ function Turn({ pair, open, openSetup, children }) {
       {pair.reply ? (
         <>
           <Retrieval retrieval={pair.retrieval} open={open} />
+          {pair.organizationScope && (
+            <small className="muted">本轮参考 {pair.organizationScope.considered} / {pair.organizationScope.total} 份{pair.materials.length ? '指定资料' : '空间资料摘要'}</small>
+          )}
           <Rich text={pair.reply} />
           <Sources label="AI 引用" items={pair.citations} open={open} />
           {pair.practice && <PracticeCard config={pair.practice} openSetup={openSetup} />}
@@ -109,14 +114,14 @@ function Turn({ pair, open, openSetup, children }) {
         </>
       ) : (
         <small role="status" className="muted">
-          {pair.exam ? '正在辨认题目和作答…' : '正在思考…'}
+          {pair.exam ? '正在辨认题目和作答…' : pair.organize ? '正在核对资料和知识点…' : '正在思考…'}
         </small>
       )}
     </article>
   )
 }
 
-export function Assistant({ space, materials, reference, provider, configureAI, openSetup, examTarget, showMap }) {
+export function Assistant({ space, materials, setMaterials, reference, provider, configureAI, openSetup, examTarget, showMap }) {
   const path = '/assistant/' + space.id
   const [threads, setThreads] = useState([])
   const [thread, setThread] = useState()
@@ -129,16 +134,20 @@ export function Assistant({ space, materials, reference, provider, configureAI, 
   const [history, setHistory] = useState(false)
   const [deleting, setDeleting] = useState()
   const [error, setError] = useState('')
-  const [analyzing, setAnalyzing] = useState(!!examTarget?.new)
+  const [mode, setMode] = useState(examTarget?.new ? 'exam' : '')
+  const writable = space.role !== 'viewer'
+  const analyzing = mode === 'exam'
+  const organizing = mode === 'organize' && writable
   const target = useRef(examTarget?.requestId)
   const input = useRef()
   const conversation = useRef()
   const attempt = useRef()
   const busy = loading || !!pending
   const files = useAttachments([], busy)
-  const refs = useMaterialRefs(materials, reference ? [reference] : [], search, setSearch)
+  const refs = useMaterialRefs(materials, reference ? [reference] : [],
+    organizing ? undefined : search, organizing ? undefined : setSearch)
   const empty = !thread && !pending
-  const canSend = !busy && !files.uploading && (message.trim() || files.attachments.length || refs.ids.length)
+  const canSend = !busy && !files.uploading && (organizing ? materials.length : message.trim() || files.attachments.length || refs.ids.length)
 
   useEffect(() => {
     api(path)
@@ -178,7 +187,7 @@ export function Assistant({ space, materials, reference, provider, configureAI, 
       const detail = id ? await api(path + '/' + id) : null
       const previous = detail?.pairs.at(-1)
       setThread(detail)
-      setAnalyzing(false)
+      setMode(previous?.organize ? 'organize' : '')
       setScope(previous?.exam ? 'space' : previous?.scope || scope)
       setSearch(false)
       clearDraft()
@@ -208,11 +217,12 @@ export function Assistant({ space, materials, reference, provider, configureAI, 
     if (!provider.ready) return configureAI()
     const body = {
       id: thread?.id,
-      message: message.trim(),
+      message: message.trim() || (organizing ? '检查这批资料的知识点关联和标签，只建议有依据的修改。' : ''),
       attachments: files.attachments,
-      scope: analyzing ? 'none' : scope,
+      scope: analyzing || organizing ? 'none' : scope,
       exam: analyzing,
-      search,
+      organize: organizing,
+      search: search && !organizing,
       materialIds: refs.ids,
     }
     const key = JSON.stringify(body)
@@ -223,7 +233,7 @@ export function Assistant({ space, materials, reference, provider, configureAI, 
       const detail = await api(path, { ...body, requestId: attempt.current.id })
       setThread(detail)
       if (detail.pairs.at(-1)?.exam) {
-        setAnalyzing(false)
+        setMode('')
         setScope('space')
       }
       setThreads((list) => [{ id: detail.id, title: detail.title }, ...list.filter((t) => t.id !== detail.id)])
@@ -235,15 +245,22 @@ export function Assistant({ space, materials, reference, provider, configureAI, 
     }
   }
   function preset(mode, text) {
-    setAnalyzing(false)
+    setMode('')
     setScope(mode)
     if (mode === 'none') setSearch(false)
     setMessage(text)
     input.current?.focus()
   }
 
-  function recorded(requestId, exam) {
-    setThread(prev => ({ ...prev, pairs: prev.pairs.map(p => (p.requestId === requestId ? { ...p, exam } : p)) }))
+  function updatePair(requestId, values) {
+    setThread(prev => ({ ...prev, pairs: prev.pairs.map(p => (p.requestId === requestId ? { ...p, ...values } : p)) }))
+  }
+
+  async function refreshOrganization() {
+    const [bank, detail] = await Promise.all([api('/spaces/' + space.id + '/materials'), api(path + '/' + thread.id)])
+    if (!input.current) return
+    setMaterials(bank)
+    setThread(detail)
   }
 
   const list = (
@@ -282,11 +299,19 @@ export function Assistant({ space, materials, reference, provider, configureAI, 
             <History />
           </button>
           <strong>{thread?.title || '新对话'}</strong>
+          {writable && (
+            <button className={'ml ref-button' + (organizing ? ' active' : '')}
+              aria-pressed={organizing} disabled={busy}
+              onClick={() => { setMode(organizing ? '' : 'organize'); input.current?.focus() }}
+            >
+              <ListTree size={17} />整理知识库
+            </button>
+          )}
           <button
-            className={'ml ref-button' + (analyzing ? ' active' : '')}
+            className={'ref-button' + (writable ? '' : ' ml') + (analyzing ? ' active' : '')}
             aria-pressed={analyzing}
             disabled={busy}
-            onClick={() => { setAnalyzing(!analyzing); input.current?.focus() }}
+            onClick={() => { setMode(analyzing ? '' : 'exam'); input.current?.focus() }}
           >
             <FileScan size={17} />
             分析考卷
@@ -304,7 +329,7 @@ export function Assistant({ space, materials, reference, provider, configureAI, 
           {empty ? (
             <div className="assistant-intro">
               <img src="/mark.svg" alt="" />
-              <h1>{analyzing ? '核对试卷与作答' : '今天想学什么？'}</h1>
+              <h1>{analyzing ? '核对试卷与作答' : organizing ? '整理知识库' : '今天想学什么？'}</h1>
             </div>
           ) : (
             <div className="assistant-scroll">
@@ -314,7 +339,25 @@ export function Assistant({ space, materials, reference, provider, configureAI, 
                     {pair.exam && (
                       <Exam {...{pair, materials, busy, showMap, openSetup}} threadId={thread.id}
                         path={path + '/' + thread.id + '/exam'}
-                        finish={exam => recorded(pair.requestId, exam)} />
+                        finish={exam => updatePair(pair.requestId, { exam })} />
+                    )}
+                    {pair.organization && (
+                      <Organization {...{ pair, space, materials, busy, open }}
+                        path={path + '/' + thread.id + '/organization'}
+                        refresh={refreshOrganization}
+                        update={({ organization, materials }) => {
+                          if (!input.current) return
+                          setMaterials(materials)
+                          updatePair(pair.requestId, { organization })
+                        }} />
+                    )}
+                    {pair.suggestOrganization && writable && (
+                      <button className="link" disabled={busy}
+                        onClick={() => {
+                          setMode('organize')
+                          setMessage(message || pair.message)
+                          input.current?.focus()
+                        }}>进入整理知识库</button>
                     )}
                   </Turn>
                 ))}
@@ -329,6 +372,7 @@ export function Assistant({ space, materials, reference, provider, configureAI, 
               </p>
             )}
             {analyzing && <p className="muted exam-hint">上传试卷与作答照片或文本，遮住姓名、考号等信息。确认后才会记入个人学习地图。</p>}
+            {organizing && <OrganizationScope count={refs.ids.length} available={materials.length} />}
             <form
               className="composer"
               onSubmit={ask}
@@ -347,7 +391,7 @@ export function Assistant({ space, materials, reference, provider, configureAI, 
                 aria-label="输入问题"
                 rows={empty ? 3 : 2}
                 maxLength={8000}
-                placeholder={analyzing ? '可注明考试范围、未学内容或粘贴题目与作答…' : scope === 'none' ? '输入问题，或粘贴一张图片…' : '问问题、分析学习情况或安排练习…'}
+                placeholder={organizing ? '例如，统一这一章的标签，区分上位和前置知识点。留空则自动检查。' : analyzing ? '可注明考试范围、未学内容或粘贴题目与作答…' : scope === 'none' ? '输入问题，或粘贴一张图片…' : '问问题、分析学习情况或安排练习…'}
                 value={pending ? '' : message}
                 disabled={busy}
                 onChange={(e) => setMessage(e.target.value)}
@@ -361,7 +405,7 @@ export function Assistant({ space, materials, reference, provider, configureAI, 
               <div className="assistant-tools" inert={busy}>
                 {files.picker}
                 {refs.picker}
-                <select
+                {!organizing && <select
                   aria-label="附带学习记录"
                   title="附带本人的练习统计、近期作答和学习地图摘要，包含已确认的考卷依据"
                   value={analyzing ? 'none' : scope}
@@ -373,7 +417,7 @@ export function Assistant({ space, materials, reference, provider, configureAI, 
                       {label}
                     </option>
                   ))}
-                </select>
+                </select>}
                 {provider.ready ? (
                   <button disabled={!canSend} className="send" aria-label="发送问题">
                     <ArrowUp />
@@ -385,7 +429,7 @@ export function Assistant({ space, materials, reference, provider, configureAI, 
                 )}
               </div>
             </form>
-            {empty && !analyzing && (
+            {empty && !analyzing && !organizing && (
               <div className="assistant-actions" inert={busy}>
                 <button onClick={() => preset('all', '分析我最近的学习情况，哪些知识点最值得复习？')}>
                   <ChartNoAxesCombined />
@@ -413,6 +457,7 @@ export function Assistant({ space, materials, reference, provider, configureAI, 
         <Modal title="删除对话" onClose={() => setDeleting(null)}>
           <div className="stack">
             <p>删除“{deleting.title}”及其中的问答？本对话的考卷记录也会从学习地图移除。已开始的练习会保留。</p>
+            <p>已应用的知识库修改会保留，但将无法在此撤销。</p>
             <div className="row">
               <button className="btn" onClick={() => setDeleting(null)}>
                 取消

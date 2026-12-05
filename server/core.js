@@ -528,6 +528,12 @@ export function initCore(app, db) {
     return all('SELECT * FROM materials WHERE spaceId=? ORDER BY rowid DESC', spaceId).map(materialRecord)
   }
 
+  function updateMaterial(userId, spaceId, item) {
+    space(userId, spaceId, true)
+    check(item.id, '请指定要更新的资料')
+    return saveMaterial(spaceId, item, item.id)
+  }
+
   app.get(base + '/materials', libraryAuth, (req, res) => {
     res.json(materials(req.user.id, req.params.spaceId))
   })
@@ -608,5 +614,8 @@ export function initCore(app, db) {
     res.type(mime).set('X-Content-Type-Options', 'nosniff').send(Buffer.from(bytes))
   })
 
-  return { auth, space, spaces, materials, validateQuestion, checkAssets, saveAsset, assetData, oauthSession }
+  return {
+    auth, space, spaces, materials, updateMaterial, transaction,
+    validateQuestion, checkAssets, saveAsset, assetData, oauthSession,
+  }
 }

@@ -378,7 +378,7 @@ function App() {
         {page === 'assistant' && (
           <Assistant
             key={spaceId + (reference || '')}
-            {...{ space, materials, provider, configureAI, reference, openSetup, examTarget }}
+            {...{ space, materials, setMaterials, provider, configureAI, reference, openSetup, examTarget }}
             showMap={() => navigate('dashboard')}
           />
         )}
