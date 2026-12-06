@@ -39,6 +39,15 @@ function badResponse() {
   throw Object.assign(new Error('AI 返回的格式不完整，请重试。已有进度已保留。'), { status: 502 })
 }
 
+// Only locally diagnosed output errors may trigger another generation request.
+class OutputFormatError extends Error {
+  constructor(reason) {
+    super(`AI 回答格式有误（${reason}），请重试。`)
+    this.status = 502
+    this.reason = reason
+  }
+}
+
 export async function structured(ai, userId, task, data, images = [], { allowText, onDelta } = {}) {
   const reply = await ai.ask(userId, {
     system: system + task + '仅返回 JSON 对象。',
@@ -55,7 +64,7 @@ export async function structured(ai, userId, task, data, images = [], { allowTex
     /* Preserve the original exercise if the model returns invalid JSON. */
   }
   if (allowText && typeof reply === 'string' && !/^\s*(?:\{|```json)/i.test(reply)) return { reply }
-  badResponse()
+  throw new OutputFormatError('需要完整的 JSON 对象')
 }
 
 export function assetURLs(data) {
@@ -246,13 +255,44 @@ export async function pickQuestion({ ai, core, userId, spaceId, config, material
       : retrieveMaterials(materials, { subject: config.subject, topic: config.topic, message: config.request })
   const assetPaths = required.length ? assetURLs(required) : assetURLs(sources).slice(0, 6)
   const urls = [...assetPaths, ...attached.urls]
+  const questionNumber = currentItems.length + 1
   const task =
-    '原创本组第 questionNumber 题。sources 是可选参考，知识库和历史记录不限定出题范围。没有匹配资料也应根据自身知识出题，除非学生明确限定来源。' +
+    `这一轮只生成第 ${questionNumber} 题。config.count 和 request 中的题量、顺序描述整组安排，按当前题号选取要求。直接返回这道题的对象，不要用 items 包装或输出其他题。` +
+    'sources 是可选参考，知识库和历史记录不限定出题范围。没有匹配资料也应根据自身知识出题，除非学生明确限定来源。' +
     (config.adaptive ? adaptiveTask(path) : '') +
     'subject、tags[0]（主要知识点）、question.kind、question.level 分别原样使用 config 中非空的 subject、topic、kind、level。' +
     generationTask
-  const item = await run(task, { sources, questionNumber: currentItems.length + 1 }, assetPaths)
-  const snapshot = generatedSnapshot(item, { core, config, urls, sources, required })
+  async function generate(correction = '') {
+    const reply = await run(task + correction, { sources, questionNumber }, assetPaths)
+    // A single wrapped item is unambiguous and still goes through every check.
+    let item = reply
+    if (Object.hasOwn(reply, 'items')) {
+      if (Object.keys(reply).length !== 1 || !Array.isArray(reply.items) || reply.items.length !== 1)
+        throw new OutputFormatError('逐题练习每次只接收当前题号的一道题')
+      item = reply.items[0]
+    }
+    return generatedSnapshot(item, { core, config, urls, sources, required })
+  }
+  let snapshot
+  try {
+    snapshot = await generate()
+  } catch (err) {
+    if (!(err instanceof OutputFormatError)) throw err
+    core.space(userId, spaceId)
+    if (required.length || sources.length) {
+      const revisions = new Map(core.materials(userId, spaceId).map(m => [m.id, m.revision]))
+      const supplied = new Set([...required, ...sources].map(m => m.id))
+      if (materials.some(m => supplied.has(m.id) && revisions.get(m.id) !== m.revision))
+        throw Object.assign(new Error('参考资料已更新，请重新出题。'), { status: 409 })
+    }
+    try {
+      snapshot = await generate(`上次回答未通过格式校验（${err.reason}）。请按相同题号和要求重新输出完整题目。`)
+    } catch (retry) {
+      if (!(retry instanceof OutputFormatError)) throw retry
+      const state = currentItems.length ? '已有作答已保留。' : '练习尚未创建。'
+      throw Object.assign(new Error(`第 ${questionNumber} 题生成失败（${retry.reason}）。${state}请重试。`), { status: 502 })
+    }
+  }
   if (config.adaptive && currentItems.some((h) => h.questionKey === snapshot.questionKey))
     throw Object.assign(new Error('这道题与本次练习重复，请重试。已有进度已保留。'), { status: 502 })
   return snapshot
@@ -260,7 +300,8 @@ export async function pickQuestion({ ai, core, userId, spaceId, config, material
 
 const generationTask =
     '先确定本题要考查的能力，再设计自然、真实、符合题型的情境。检查题干、答案和解析是否真正考查指定主题，不能只在标题、背景或标签中提及。避免重复和无关的附加要求，题干不泄露解答。' +
-    '每道题为紧凑 JSON 对象 {title:短标题,subject,tags:string[],question:{kind:题型名,mode:"single"|"multiple"|"blanks"|"ink"|"text",level:难度,prompt:Markdown,answer,solution}}。' +
+    '每道题都采用这样的 JSON 结构 {"title":"短标题","subject":"学科","tags":["主要知识点"],"question":{"kind":"题型名","mode":"blanks","level":"难度","prompt":"含 ___ 的题干","answer":["该空答案"],"solution":"关键依据"}}。按题意选择 mode（single、multiple、blanks、ink 或 text）。' +
+    '公式中的每个反斜杠都须按 JSON 字符串规则转义。填空答案按空序逐个写成字符串，即使只有一空或答案是数字也要用字符串数组。' +
     '只在选择题中加 options:string[]，省略空数组和非必要标签。solution 只写关键依据，简单题一句话，多步题保留必要推导和得分点。' +
     '其余标签可写具体考点。未指定的字段自行确定，默认难度选基础、中等或进阶。选项无需字母。单选答案为大写字母，多选及填空为字符串数组，其他为字符串。' +
     '对学生标记不确定（uncertain=true）且待巩固的知识点，可用变式题检验掌握情况。若题目要求说明理由或展示推导过程，在题干中写明并设 question.requiresReasoning=true。' +
@@ -274,25 +315,22 @@ function brokenText(value) {
 
 function generatedSnapshot(item, { core, config, urls, sources, required }) {
   if (brokenText(item))
-    throw Object.assign(new Error('生成的题目含有无法显示的字符，请重新出题。'), { status: 502 })
-  if (
-    !item?.title ||
-    typeof item.title !== 'string' ||
-    typeof item.subject !== 'string' ||
-    !Array.isArray(item.tags) ||
-    item.tags.some((t) => typeof t !== 'string') ||
-    (config.worksheet && !(item.subject.trim() && item.tags[0]?.trim())) ||
-    [...assetURLs(item), ...privateURLs(item)].some((url) => !urls.includes(url))
-  )
-    badResponse()
+    throw new OutputFormatError('题目含有无法显示的字符，请检查公式转义')
+  if (typeof item?.title !== 'string' || !item.title.trim()) throw new OutputFormatError('题目缺少标题')
+  if (typeof item.subject !== 'string' || !Array.isArray(item.tags) || item.tags.some((t) => typeof t !== 'string') ||
+      (config.worksheet && !(item.subject.trim() && item.tags[0]?.trim())))
+    throw new OutputFormatError('学科需要是文字，知识点需要是文字数组')
+  const invalidImage = () => Object.assign(new Error('生成的题目引用了本次未提供的图片，请重新出题。'), { status: 502 })
+  if ([...assetURLs(item), ...privateURLs(item)].some((url) => !urls.includes(url))) throw invalidImage()
   let question
   try {
     question = core.validateQuestion(item.question)
-  } catch {
-    badResponse()
+  } catch (err) {
+    if (err.status !== 400) throw err
+    throw new OutputFormatError(err.message)
   }
-  if (!question?.answer?.length || (question.blocks || []).some((b) => b.type === 'image' && !urls.includes(b.url)))
-    badResponse()
+  if (!question.answer?.length) throw new OutputFormatError('缺少参考答案')
+  if ((question.blocks || []).some((b) => b.type === 'image' && !urls.includes(b.url))) throw invalidImage()
   checkScope(config, item, question)
   if (chemistry(item.subject)) formatChemistryQuestion(question)
   const references = [...required, ...sources].map(({ id, title }) => ({ id, title, manual: required.length > 0 }))

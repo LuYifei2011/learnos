@@ -21,6 +21,52 @@ test('a first example keeps personal progress without importing material or need
 
 const picture = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
 
+test('per-question generation retries an entire set as one question with the same reference image', async t => {
+  const topic = '双线桥与电子转移'
+  const item = {
+    title: '电子转移数', subject: '高中化学', tags: [topic],
+    question: { kind: '填空与计算', mode: 'blanks', level: '基础到中等',
+      prompt: '1 mol 铁由 0 价升至 +3 价，失去 ___ mol 电子。', answer: ['3'] },
+  }
+  const batch = { items: [{ ...item, title: '整组中的第一题' }, { ...item, title: '整组中的第二题' }] }
+  const invalid = { ...item, question: { ...item.question, answer: { privateMarker: 'model-output-must-stay-private' } } }
+  const replies = [batch, { items: [item] }, batch, invalid]
+  const requests = []
+  const { client } = await setup(t, () => ({
+    ask: (_, input) => {
+      requests.push({ data: JSON.parse(input.prompt), images: input.images })
+      return JSON.stringify(replies.shift())
+    },
+  }))
+  const learner = client()
+  const study = '/study/' + (await learner('/me')).spaces[0].id
+  const upload = await learner('/attachments', { name: '练习参考.png', dataUrl: picture })
+  const config = {
+    source: 'generate', subject: '高中化学', topic, level: '基础到中等', kind: '填空与计算',
+    count: 5, request: '参考图片出五道新题，前两题练常规双线桥。', attachments: [upload],
+  }
+  const start = () => learner(study, { config })
+  const { session } = await start()
+  assert.deepEqual(session.items.map(q => q.title), ['电子转移数'])
+  assert.equal(session.config.count, 5)
+  assert.equal(requests.length, 2)
+  for (const { data, images } of requests) {
+    assert.equal(data.questionNumber, 1)
+    assert.equal(data.config.request, config.request)
+    assert.deepEqual(data.files.map(f => f.id), [upload.id])
+    assert.deepEqual(images, [picture])
+  }
+
+  await assert.rejects(start(), e => {
+    assert.equal(e.status, 502)
+    assert.match(e.message, /question\.answer|答案|填空/)
+    assert.doesNotMatch(e.message, /model-output-must-stay-private/)
+    return true
+  })
+  assert.equal(requests.length, 4)
+  assert.deepEqual(await learner(study), [session])
+})
+
 test('a correct choice with invalid working feeds review into the next AI exercise', async t => {
   const first = {
     title: '平方', subject: '数学', tags: ['乘方'],
@@ -36,7 +82,7 @@ test('a correct choice with invalid working feeds review into the next AI exerci
       correct: true, reasoningValid: false, mastery: 'mastered', feedback: '草稿中弄错了符号。',
       work: ['$(-1)^2=(-1)(-1)=1$', { type: 'graph', expression: 'x^2' }],
     }),
-    '{}', JSON.stringify(next),
+    '{"title":', '{}', JSON.stringify(next),
   ]
   const requests = []
   const { client } = await setup(t, () => ({
@@ -89,7 +135,7 @@ test('a correct choice with invalid working feeds review into the next AI exerci
   await assert.rejects(advance(), { status: 502 })
   assert.equal((await learner(study)).item.id, item.id)
   assert.equal((await advance()).item.question.kind, '辨析题')
-  const context = JSON.parse(requests[4].prompt)
+  const context = JSON.parse(requests.at(-1).prompt)
   assert.equal(context.config.request, '练习负数乘方')
   assert.equal(context.records[0].mastery, 'review')
   assert.equal(context.records[0].feedback, '草稿中弄错了符号。')
