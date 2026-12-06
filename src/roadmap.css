@@ -21,7 +21,7 @@
   gap: 8px;
 }
 .road-header { gap: 16px; flex-wrap: wrap; }
-.road-header .link { margin-left: auto; }
+.road-actions { display: flex; gap: 14px; margin-left: auto; }
 @media (any-pointer: coarse) {
   .road-header .link { min-height: 44px; }
 }
@@ -521,7 +521,7 @@
   .road-source svg { grid-column: 2; grid-row: 1 / 3; }
 }
 @media (width < 20em) {
-  .road-header .link { margin-left: 0; }
+  .road-actions { margin-left: 0; }
   .road-filters, .road-statuses, .road-target, .road-tabs, .road-state { flex-wrap: wrap; }
   .road-filters select { width: 100%; }
   .road-filters select:first-child, .road-filters select + select { max-width: none; }
@@ -529,3 +529,26 @@
   .road-sources { max-height: 10rem; }
   .road-stop { padding-inline: 3px; }
 }
+
+.roadmap[data-fullscreen] {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  padding: max(12px, env(safe-area-inset-top)) max(clamp(12px, 2vw, 32px), env(safe-area-inset-right))
+           max(12px, env(safe-area-inset-bottom)) max(clamp(12px, 2vw, 32px), env(safe-area-inset-left));
+  border: 0;
+  background: var(--surface);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.roadmap[data-fullscreen] > * { flex-shrink: 0; }
+.roadmap[data-fullscreen] .road-workspace { flex: 1 0 12rem; overflow: auto; }
+.roadmap[data-fullscreen] .road-sources { max-height: none; }
+@media (width >= 46.25em) {
+  .roadmap[data-fullscreen] .road-workspace { grid-template-rows: minmax(0, 1fr); }
+  .roadmap[data-fullscreen] .road-main { overflow: auto; }
+}
+body:has(.roadmap[data-fullscreen="page"]) { overflow: hidden; }
+#root:has(.roadmap[data-fullscreen="page"]) > .site-header,
+.report:has(> .roadmap[data-fullscreen="page"]) > :not(.roadmap) { display: none; }

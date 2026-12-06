@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
-import { ArrowRight, ChevronDown, ChevronLeft, ChevronRight, FileScan } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { ArrowRight, ChevronDown, ChevronLeft, ChevronRight, FileScan, Maximize, Minimize } from 'lucide-react'
 import { api } from './api'
 import { Rich } from './Rich'
 import {
@@ -274,6 +274,46 @@ function MapView({ space, openSetup, exam, places, placeKey, ...actions }) {
   const [status, setStatus] = useState('')
   const [selected, setSelected] = useState(saved?.selected || '')
   const [collapsed, setCollapsed] = useState(new Set())
+  const mapRef = useRef(null)
+  const toggleRef = useRef(null)
+  const [fullscreen, setFullscreen] = useState('')
+
+  useEffect(() => {
+    function syncFullscreen() {
+      setFullscreen(document.fullscreenElement === mapRef.current ? 'native' : '')
+    }
+    document.addEventListener('fullscreenchange', syncFullscreen)
+    return () => document.removeEventListener('fullscreenchange', syncFullscreen)
+  }, [])
+
+  useEffect(() => {
+    if (fullscreen !== 'page') return
+    function escape(event) {
+      if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('dialog[open]')) return
+      event.preventDefault()
+      setFullscreen('')
+      toggleRef.current?.focus({ preventScroll: true })
+    }
+    window.addEventListener('keydown', escape)
+    return () => window.removeEventListener('keydown', escape)
+  }, [fullscreen])
+
+  async function toggleFullscreen() {
+    const map = mapRef.current
+    if (document.fullscreenElement === map) {
+      await document.exitFullscreen()
+    } else if (fullscreen === 'page') {
+      setFullscreen('')
+    } else {
+      if (document.fullscreenEnabled && map.requestFullscreen) {
+        try {
+          await map.requestFullscreen()
+          return
+        } catch { /* The embedding page or browser can decline native fullscreen. */ }
+      }
+      setFullscreen('page')
+    }
+  }
 
   async function load(body) {
     setError('')
@@ -421,7 +461,7 @@ function MapView({ space, openSetup, exam, places, placeKey, ...actions }) {
   }
 
   return (
-    <section className="roadmap" aria-label="学习地图">
+    <section ref={mapRef} className="roadmap" data-fullscreen={fullscreen || undefined} aria-label="学习地图">
       <div className="road-header">
         <h2>学习地图</h2>
         {nodes.length > 0 && (
@@ -461,10 +501,16 @@ function MapView({ space, openSetup, exam, places, placeKey, ...actions }) {
             )}
           </div>
         )}
-        <button className="link" onClick={() => exam({ new: true })}>
-          <FileScan />
-          分析考卷
-        </button>
+        <div className="road-actions">
+          <button className="link" onClick={() => exam({ new: true })}>
+            <FileScan />
+            分析考卷
+          </button>
+          <button ref={toggleRef} className="link" onClick={toggleFullscreen}>
+            {fullscreen ? <Minimize /> : <Maximize />}
+            {fullscreen ? '退出全屏' : '全屏'}
+          </button>
+        </div>
       </div>
       {error && (
         <p role="alert" className="error">
