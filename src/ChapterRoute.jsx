@@ -1,4 +1,5 @@
 import { ChevronLeft, ChevronRight, CornerUpLeft } from 'lucide-react'
+import { shortBookTitle } from '../shared/chapters'
 import { statusLabel } from './TopicTree'
 
 // One skill can occur in multiple chapters. Keep a location for each
@@ -17,7 +18,7 @@ export function routeSteps(routes) {
 }
 
 export function matchesStep({ title, book, node }, search) {
-  return !search || [title, book, node.topic, node.stage, ...node.aliases]
+  return !search || [title, book, shortBookTitle(book), node.topic, node.stage, ...node.aliases]
     .some(label => label?.toLowerCase().includes(search))
 }
 
@@ -31,7 +32,7 @@ export function locate(routes, active, cursor, search) {
   return current || last
 }
 
-export function Chapters({ routes, step, active, matches, search, filtered, choose, close }) {
+export function Chapters({ labels, routes, step, active, matches, search, filtered, choose, close }) {
   const outside = new Set(matches)
   function row(node, place) {
     return (
@@ -72,7 +73,7 @@ export function Chapters({ routes, step, active, matches, search, filtered, choo
         if (!chapters.length) return null
         return (
           <div key={JSON.stringify([subject, book])}>
-            {routes.length > 1 && <small>{[subject, book || '未指定教材'].filter(Boolean).join(' · ')}</small>}
+            {routes.length > 1 && <small title={book}>{[subject, labels.get(book) || '未指定教材'].filter(Boolean).join(' · ')}</small>}
             <ol>{chapters}</ol>
           </div>
         )

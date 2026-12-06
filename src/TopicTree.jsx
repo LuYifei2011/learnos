@@ -14,10 +14,16 @@ export function ancestors(node, index) {
   return path.reverse()
 }
 
-function groupName(node, book) {
-  if (book && !node.books.includes(book)) return '册外关联'
+function groupName(node, book, labels) {
+  if (book && !node.books.includes(book)) return { full: '册外关联', label: '册外关联' }
   const source = node.materials.find((m) => m.chapter && (!book || m.book === book))
-  return [subjectLabel(node), !book && (source?.book || node.books[0]), source?.chapter].filter(Boolean).join(' · ')
+  const title = !book && (source?.book || node.books[0])
+  const chapter = source?.chapter
+  const join = (...parts) => parts.filter(Boolean).join(' · ')
+  return {
+    full: join(subjectLabel(node), title, chapter),
+    label: join(subjectLabel(node), labels.get(title), chapter?.replace(/^(专题\s*\d+)\s+[^·]+\s*·\s*(?=第.+?单元)/u, '$1 · ')),
+  }
 }
 
 export function TopicDirectory({ active, query, search, chapter, children }) {
@@ -52,7 +58,7 @@ export function TopicDirectory({ active, query, search, chapter, children }) {
   )
 }
 
-export function TopicIndex({ index, matches, book, active, choose, collapsed, setCollapsed }) {
+export function TopicIndex({ labels, index, matches, book, active, choose, collapsed, setCollapsed }) {
 
   // Include ancestors as navigable context, without adding them to the filter counts.
   const tree = new Set(matches)
@@ -61,9 +67,9 @@ export function TopicIndex({ index, matches, book, active, choose, collapsed, se
     const parent = index.get(node.parentId)
     if (parent) tree.add(parent.node)
     else {
-      const name = groupName(node, book)
-      if (!groups.has(name)) groups.set(name, [])
-      groups.get(name).push(node)
+      const { full, label } = groupName(node, book, labels)
+      if (!groups.has(full)) groups.set(full, { label, roots: [] })
+      groups.get(full).roots.push(node)
     }
   }
   function branch(node, depth) {
@@ -108,9 +114,9 @@ export function TopicIndex({ index, matches, book, active, choose, collapsed, se
       </li>
     )
   }
-  return [...groups].map(([name, roots]) => (
+  return [...groups].map(([name, { label, roots }]) => (
     <div key={name}>
-      <small>{name}</small>
+      <small title={name}>{label}</small>
       <ul>{roots.map(node => branch(node, 0))}</ul>
     </div>
   ))

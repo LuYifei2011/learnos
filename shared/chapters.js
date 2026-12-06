@@ -1,6 +1,23 @@
 const digits = '零一二三四五六七八九'
 const units = { 十: 10, 百: 100, 千: 1000 }
 
+// Shorten bibliographic workbook titles only for navigation. Map keys remain the full titles.
+export function shortBookTitle(book) {
+  const m = book?.match(/^(.+?)\s+(?:语文|数学|英语|物理|化学|生物学?|历史|地理|思想政治)\s+(选择性必修|必修)\s*第([一二三四五六七八九十]+)册(?:\s*[（(]配[^（）()]+[）)])?$/u)
+  return m ? m[2] + m[3] + ' ' + m[1] : book
+}
+
+export function bookLabels(books) {
+  const labels = new Map([...books].map(b => [b, shortBookTitle(b)]))
+  const seen = new Set(), duplicates = new Set()
+  for (const label of labels.values()) {
+    if (seen.has(label)) duplicates.add(label)
+    seen.add(label)
+  }
+  for (const [book, label] of labels) if (duplicates.has(label)) labels.set(book, book)
+  return labels
+}
+
 function numeral(text) {
   let total = 0
   let n = 0

@@ -7,7 +7,7 @@ import {
   Subtopics, TopicDirectory, TopicIndex, TopicTrail,
 } from './TopicTree'
 import { Chapters, ChapterNavigation, locate, matchesStep, routeSteps } from './ChapterRoute'
-import { chapterRoutes } from '../shared/chapters'
+import { bookLabels, chapterRoutes } from '../shared/chapters'
 import { defaultLimit } from '../shared/adaptive'
 import { reviewQueue } from '../shared/review'
 import './roadmap.css'
@@ -307,6 +307,7 @@ function MapView({ space, openSetup, exam, places, placeKey, ...actions }) {
   const subjects = new Set(nodes.map(subjectLabel))
   const inSubject = useMemo(() => subject ? nodes.filter((n) => subjectLabel(n) === subject) : nodes, [subject, nodes])
   const books = new Set(inSubject.flatMap((n) => n.books))
+  const labels = bookLabels(books)
   const scope = useMemo(() => bookScope(inSubject, book, index), [inSubject, book, index])
   const routes = useMemo(() => {
     const available = chapterRoutes(inSubject).filter(r => !book || book === r.book)
@@ -331,7 +332,7 @@ function MapView({ space, openSetup, exam, places, placeKey, ...actions }) {
     if (
       search &&
       !(routeMatches.get(n) ??
-        [n.topic, n.stage, ...n.aliases, ...n.books, ...n.chapters].some(text => text?.toLowerCase().includes(search)))
+        [n.topic, n.stage, ...n.aliases, ...n.books, ...n.books.map(b => labels.get(b)), ...n.chapters].some(text => text?.toLowerCase().includes(search)))
     )
       continue
     matches.add(n)
@@ -454,7 +455,7 @@ function MapView({ space, openSetup, exam, places, placeKey, ...actions }) {
               >
                 <option value="">全部教材</option>
                 {[...books].map((b) => (
-                  <option key={b}>{b}</option>
+                  <option key={b} value={b} title={b}>{labels.get(b)}</option>
                 ))}
               </select>
             )}
@@ -506,8 +507,8 @@ function MapView({ space, openSetup, exam, places, placeKey, ...actions }) {
           <div className="road-workspace">
             <TopicDirectory {...{ active, query }} chapter={step?.key} search={searchIndex}>
               {close => onRoute
-                ? <Chapters {...{ routes, step, active, matches, search, choose, close }} filtered={Boolean(status || search)} />
-                : <TopicIndex {...{ index, matches, book, active, collapsed, setCollapsed }}
+                ? <Chapters {...{ labels, routes, step, active, matches, search, choose, close }} filtered={Boolean(status || search)} />
+                : <TopicIndex {...{ labels, index, matches, book, active, collapsed, setCollapsed }}
                     choose={node => { choose(node); close() }} />}
             </TopicDirectory>
             {active ? (
