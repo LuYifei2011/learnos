@@ -240,13 +240,24 @@
 .lib-upload:focus-within {
   outline: 2px solid var(--blue);
 }
+.lib-body-editor,
 .lib-content-tools {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 8px;
 }
+.lib-body-editor,
 details > .lib-content-tools {
   margin-top: 8px;
+}
+.lib-body-editor .lib-actions > :last-child {
+  margin-inline-start: auto;
+}
+.lib-body-editor > section {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
 }
 .lib-content-tools summary {
   color: var(--muted);
@@ -376,6 +387,7 @@ details > .lib-content-tools {
     display: grid;
     grid-template-columns: 1fr 1fr;
   }
+  .lib-body-editor .btn,
   .lib-content-tools .lib-actions .btn {
     padding-inline: 6px;
   }

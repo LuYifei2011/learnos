@@ -72,3 +72,25 @@ test('external identifiers make batch imports retryable, with rollback on a stal
   await account(base + '/tokens/' + grant.id, undefined, 'DELETE')
   await assert.rejects(upload(item), { status: 401 })
 })
+
+test('bundled Markdown images share an asset across text and table cells while examples stay literal', async t => {
+  const { client } = await setup(t)
+  const call = client()
+  const base = '/spaces/' + (await call('/me')).spaces[0].id
+  const gif = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=='
+  const { url } = await call(base + '/assets', { dataUrl: gif })
+  const example = `\`![示例](${gif})\`\n\n~~~md\n![图](${gif})\n~~~`
+  const table = src => '~~~table\n' + JSON.stringify({
+    rows: [[{ text: `$x$\n![图](${src})`, colSpan: 2 }], ['现象', '可见光路']],
+  }) + '\n~~~'
+  const item = {
+    title: '丁达尔效应',
+    externalId: 'chemistry.27',
+    body: `![示意图](${gif})\n\n${example}`,
+    blocks: [{ type: 'markdown', text: table(gif) }],
+  }
+  const { items: [saved] } = await call(base + '/import', { items: [item] })
+  assert.equal(saved.body, `![示意图](${url})\n\n${example}`)
+  assert.equal(saved.blocks[0].text, table(url))
+  assert.deepEqual(await call(base + '/materials', item), saved)
+})

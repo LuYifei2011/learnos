@@ -1,5 +1,6 @@
 import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from 'node:crypto'
 import { isDeepStrictEqual, promisify } from 'node:util'
+import { storeMarkdownImages } from './markdownAssets.js'
 
 const derive = promisify(scrypt)
 const hash = (value) => createHash('sha256').update(value).digest('hex')
@@ -488,9 +489,15 @@ export function initCore(app, db) {
     const data = normalize(item)
     // Keep bundled pictures available to both the renderer and model vision.
     // Deduplicate them in the same transaction as the material.
+    const store = url => storeImage(spaceId, url)
+    data.body = storeMarkdownImages(data.body, store)
+    for (const block of data.blocks ?? []) {
+      if (block.type === 'markdown' && typeof block.text === 'string')
+        block.text = storeMarkdownImages(block.text, store)
+    }
     for (const block of [...(data.blocks ?? []), ...(data.question?.blocks ?? [])]) {
       if (block.type === 'image' && typeof block.url === 'string' && block.url.startsWith('data:image/'))
-        block.url = storeImage(spaceId, block.url)
+        block.url = store(block.url)
     }
     check(
       !/\/api\/attachments\/[\da-f-]{36}/i.test(JSON.stringify(data)),

@@ -1,0 +1,180 @@
+.knowledge-scroll,
+.classification {
+  margin-block: 1.1em;
+  max-width: 100%;
+  overflow-x: auto;
+}
+.rich .knowledge-scroll > table {
+  display: table;
+  width: 100%;
+  overflow: visible;
+  line-height: 1.6;
+}
+.knowledge-scroll {
+  padding-bottom: 1px;
+}
+.knowledge-scroll caption {
+  text-align: start;
+  font-size: 1.08em;
+  font-weight: 650;
+  padding-bottom: .55em;
+}
+.rich .knowledge-scroll :is(th, td) {
+  vertical-align: middle;
+  border-color: var(--stroke);
+  padding: .55em .8em;
+}
+.knowledge-scroll th {
+  font-weight: 600;
+  background: var(--bar);
+  min-width: 4em;
+}
+.knowledge-scroll th[scope='col'] {
+  background: var(--tint);
+}
+.knowledge-scroll th[scope='row'] > p {
+  width: max-content;
+  max-width: 8em;
+  margin-inline: auto;
+  text-wrap: balance;
+}
+.rich :is(.branch-label, .knowledge-scroll th, .knowledge-scroll td) > :first-child {
+  margin-top: 0;
+}
+.rich :is(.branch-label, .knowledge-scroll th, .knowledge-scroll td) > :last-child {
+  margin-bottom: 0;
+}
+.knowledge-image {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  max-width: min(100%, 36rem);
+  vertical-align: middle;
+  cursor: zoom-in;
+}
+.knowledge-image:hover {
+  outline: 1px solid var(--stroke);
+}
+.rich p > .knowledge-image:only-child {
+  display: block;
+  margin-inline: auto;
+}
+.knowledge-scroll .knowledge-image {
+  width: min(12em, 34vw);
+  max-width: none;
+}
+.knowledge-original {
+  max-height: 70dvh;
+  overflow: auto;
+  background: white;
+}
+.knowledge-original img {
+  display: block;
+  max-width: 200%;
+  margin: auto;
+}
+.rich .knowledge-error summary {
+  color: var(--red);
+}
+
+.classification,
+.knowledge-scroll,
+.branch-group {
+  container-type: inline-size;
+}
+.rich :is(.classification, .branch-group) > ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: fit-content(36%) minmax(0, 1fr);
+  row-gap: .4em;
+}
+:is(.classification, .branch-group) > ul > li {
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-column: 1 / -1;
+  align-items: center;
+}
+.classification > ul > li {
+  padding: .65em 0;
+}
+.classification > ul > li + li {
+  border-top: 1px solid var(--line);
+}
+.branch-label {
+  line-height: 1.65;
+  min-width: 0;
+  overflow-x: auto;
+}
+.branch-label:only-child {
+  grid-column: 1 / -1;
+}
+.classification > ul > li > .branch-label {
+  font-weight: 650;
+  color: var(--blue);
+}
+.branch-group {
+  position: relative;
+  padding: .45em 0 .45em 2.4em;
+}
+/* Fixed-size ends and cusp keep the curve legible on tall branches. */
+.branch-brace {
+  display: var(--brace-display, block);
+  position: absolute;
+  inset: .2em auto .2em .5em;
+  width: 18px;
+  color: var(--blue);
+}
+.branch-brace::before,
+.branch-brace::after {
+  content: '';
+  position: absolute;
+  left: 8px;
+  right: 0;
+  height: calc(50% - 9px);
+  border-left: 2px solid;
+}
+.branch-brace::before {
+  top: 0;
+  border-top: 2px solid;
+  border-top-left-radius: 10px;
+}
+.branch-brace::after {
+  bottom: 0;
+  border-bottom: 2px solid;
+  border-bottom-left-radius: 10px;
+}
+.branch-brace svg {
+  position: absolute;
+  top: calc(50% - 10px);
+  left: 0;
+  width: 10px;
+  height: 20px;
+  stroke: currentColor;
+  stroke-width: 2;
+  fill: none;
+}
+.branch-group .branch-brace {
+  opacity: .85;
+}
+.branch-group .branch-group .branch-brace {
+  opacity: .55;
+}
+@container (max-width: 27em) {
+  .knowledge-scroll th[scope='row'] > p {
+    max-width: 4em;
+  }
+  :is(.classification, .branch-group) > ul > li {
+    display: block;
+  }
+  .branch-group {
+    --brace-display: none;
+    margin: .35em 0 .2em .3em;
+    padding: 0 0 0 .95em;
+    border-left: 2px solid var(--stroke);
+  }
+  li:has(> .branch-group) > .branch-label {
+    font-weight: 600;
+  }
+}

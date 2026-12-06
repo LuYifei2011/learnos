@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { ChartSpline, ImagePlus, Images, Plus, Sparkles, Trash2, X } from 'lucide-react'
+import { ChartSpline, Eye, ImagePlus, Images, ListTree, Pencil, Plus, Sparkles, TableCellsMerge, Trash2, X } from 'lucide-react'
 import { api } from './api'
 import { EditorModal } from './ui'
 import { Rich } from './Rich'
@@ -143,7 +143,74 @@ function GraphControls({ block, update }) {
   )
 }
 
-function BlockEditor({ spaceId, entries, value, update, run }) {
+const tableTemplate = [
+  '```table',
+  '{',
+  '  "caption": "纯净物的分类",',
+  '  "rows": [',
+  '    [{"text":"类别","header":"col","rowSpan":2}, {"text":"示例","header":"col","colSpan":2}],',
+  '    [{"text":"名称","header":"col"}, {"text":"化学式","header":"col"}],',
+  '    [{"text":"单质","header":"row"}, "氧气", "O₂"],',
+  '    [{"text":"化合物","header":"row"}, "水", "H₂O"]',
+  '  ]',
+  '}',
+  '```',
+].join('\n')
+
+const classificationTemplate = '```classification\n- 物质\n  - 纯净物\n    - 单质\n    - 化合物\n  - 混合物\n```'
+
+function BodyEditor({ initial }) {
+  const field = useRef(null)
+  const [preview, setPreview] = useState(null)
+  const editing = preview === null
+
+  function insert(template) {
+    const el = field.current
+    const at = el.selectionEnd
+    const before = el.value.slice(0, at)
+    const after = el.value.slice(at)
+    const start = !before || before.endsWith('\n\n') ? '' : before.endsWith('\n') ? '\n' : '\n\n'
+    const end = after.startsWith('\n') ? '\n' : '\n\n'
+    el.setRangeText(start + template + end, at, at, 'end')
+    el.focus()
+  }
+
+  return (
+    <div className="lib-body-editor">
+      <div className="lib-actions">
+        {editing && (
+          <>
+            <button type="button" className="btn" title="插入合并单元格表格模板" onClick={() => insert(tableTemplate)}>
+              <TableCellsMerge />插入表格
+            </button>
+            <button type="button" className="btn" title="插入大括号分类图模板" onClick={() => insert(classificationTemplate)}>
+              <ListTree />插入分类图
+            </button>
+          </>
+        )}
+        <button type="button" className="btn" onClick={() => setPreview(editing ? field.current.value : null)}>
+          {editing ? <><Eye />预览</> : <><Pencil />编辑</>}
+        </button>
+      </div>
+      <textarea
+        ref={field}
+        hidden={!editing}
+        name="body"
+        aria-label="正文"
+        rows={7}
+        placeholder="支持 Markdown 和 $公式$"
+        defaultValue={initial}
+      />
+      {!editing && (
+        <section aria-label="正文预览">
+          {preview.trim() ? <Rich knowledge text={preview} /> : <span className="muted">正文为空</span>}
+        </section>
+      )}
+    </div>
+  )
+}
+
+function BlockEditor({ spaceId, entries, value, update, run, knowledge }) {
   const [tool, setTool] = useState('')
   const [description, setDescription] = useState('')
   const [expression, setExpression] = useState('')
@@ -246,6 +313,7 @@ function BlockEditor({ spaceId, entries, value, update, run }) {
               <Rich
                 key={block.type === 'graph' ? JSON.stringify([block.x, block.y, block.interactive]) : undefined}
                 blocks={[block]}
+                knowledge={knowledge}
               />
               {block.type === 'graph' && (
                 <GraphControls block={block} update={(next) => update(format(blocks.with(index, next)))} />
@@ -556,14 +624,8 @@ export function MaterialEditor({ item, entries, spaceId, types, subjects, onClos
           </fieldset>
           <details open={!exercise || Boolean(item?.body || item?.blocks?.length)}>
             <summary>{exercise ? '补充资料' : '正文'}</summary>
-            <textarea
-              name="body"
-              aria-label="正文"
-              rows={5}
-              placeholder="支持 Markdown 和 $公式$"
-              defaultValue={item?.body}
-            />
-            <BlockEditor entries={entries} value={blocks} update={setBlocks} spaceId={spaceId} run={run} />
+            <BodyEditor initial={item?.body} />
+            <BlockEditor knowledge entries={entries} value={blocks} update={setBlocks} spaceId={spaceId} run={run} />
           </details>
           <details>
             <summary>扩展属性 JSON</summary>

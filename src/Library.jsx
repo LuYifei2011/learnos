@@ -281,7 +281,7 @@ export function Preview({ item, onClose, practice, edit, remove, ask }) {
         <span className="muted">
           {[item.subject, item.type, q?.kind, ...item.tags].filter(Boolean).join(' · ')}
         </span>
-        {(item.body || item.blocks?.length > 0) && <Rich text={item.body} blocks={item.blocks} />}
+        {(item.body || item.blocks?.length > 0) && <Rich knowledge text={item.body} blocks={item.blocks} />}
         {q && (
           <>
             <Rich text={q.prompt} blocks={q.blocks} />

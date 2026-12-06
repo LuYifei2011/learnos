@@ -1,10 +1,13 @@
 import { memo, useMemo, useState } from 'react'
+import { createPortal } from 'react-dom'
 import Markdown, { defaultUrlTransform } from 'react-markdown'
 import remarkMath from 'remark-math'
 import remarkGfm from 'remark-gfm'
 import rehypeKatex from 'rehype-katex'
 import 'katex/dist/katex.min.css'
 import { Graph } from './Graph'
+import { KnowledgeFence } from './Knowledge'
+import { Modal } from './ui'
 import './rich.css'
 
 const renderers = new Map()
@@ -13,8 +16,9 @@ export function registerBlock(type, Component) {
   renderers.set(type, Component)
 }
 
-function imageUrl(url) {
+function imageUrl(url, knowledge = false) {
   if (typeof url !== 'string') return undefined
+  if (knowledge && /^\/api\/attachments\//i.test(url)) return undefined
   if (
     /^\/api\/(?:assets|attachments)\/[a-f0-9-]{36}$/i.test(url) ||
     /^data:image\/(png|jpeg|webp|gif);base64,[a-z0-9+/=]+$/i.test(url)
@@ -22,11 +26,27 @@ function imageUrl(url) {
     return url
 }
 
-function Picture({ src, alt }) {
+function Picture({ src, alt, enlarge }) {
   const [failed, setFailed] = useState(null)
+  const [open, setOpen] = useState(false)
   const caption = typeof alt === 'string' ? alt : ''
   if (!src || failed === src) return <small>{caption || '图片'} · 无法载入</small>
-  return <img src={src} alt={caption} onError={() => setFailed(src)} />
+  const image = <img src={src} alt={caption} onError={() => setFailed(src)} />
+  if (!enlarge) return image
+  return (
+    <>
+      <button type="button" className="knowledge-image" title="查看原图"
+        aria-label={`查看原图 ${caption}`} onClick={() => setOpen(true)}>
+        {image}
+      </button>
+      {open && createPortal(
+        <Modal wide title="查看原图" onClose={() => setOpen(false)}>
+          <div className="knowledge-original" tabIndex={0}>{image}</div>
+          {caption && <p>{caption}</p>}
+        </Modal>, document.body
+      )}
+    </>
+  )
 }
 
 const markdownComponents = {
@@ -37,10 +57,19 @@ const markdownComponents = {
     </a>
   ),
 }
+const cellComponents = {
+  ...markdownComponents,
+  img: ({ src, alt }) => <Picture src={src} alt={alt} enlarge />,
+}
+const cellContent = text => <Body text={text} components={cellComponents} />
+const knowledgeComponents = {
+  ...cellComponents,
+  pre: props => <KnowledgeFence {...props} content={cellContent} />,
+}
 const remarkPlugins = [remarkGfm, remarkMath]
 const rehypePlugins = [[rehypeKatex, { trust: false, maxSize: 20, maxExpand: 1000, strict: 'ignore' }]]
 
-const Body = memo(function Body({ text }) {
+const Body = memo(function Body({ text, components = markdownComponents }) {
   if (typeof text !== 'string' || !text.trim()) return null
   const normalized = text.replace(
     /```[\s\S]*?```|`[^`\n]*`|\\\(([\s\S]*?)\\\)|\\\[([\s\S]*?)\\\]/g,
@@ -54,8 +83,8 @@ const Body = memo(function Body({ text }) {
     <Markdown
       remarkPlugins={remarkPlugins}
       rehypePlugins={rehypePlugins}
-      components={markdownComponents}
-      urlTransform={(url, key) => (key === 'src' ? imageUrl(url) : defaultUrlTransform(url))}
+      components={components}
+      urlTransform={(url, key) => (key === 'src' ? imageUrl(url, components !== markdownComponents) : defaultUrlTransform(url))}
     >
       {normalized}
     </Markdown>
@@ -109,16 +138,18 @@ function Other({ block }) {
 
 registerBlock('graph', Graph)
 registerBlock('svg', Vector)
-registerBlock('image', ({ block }) => <Picture src={imageUrl(block.url)} alt={block.alt} />)
-registerBlock('markdown', ({ block }) => <Body text={block.text} />)
+registerBlock('image', ({ block, knowledge }) => <Picture src={imageUrl(block.url, knowledge)} alt={block.alt} enlarge={knowledge} />)
+registerBlock('markdown', ({ block, knowledge }) => (
+  <Body text={block.text} components={knowledge ? knowledgeComponents : markdownComponents} />
+))
 registerBlock('math', ({ block }) => (
   <Body text={'$$\n' + (typeof block.latex === 'string' ? block.latex : '') + '\n$$'} />
 ))
 
-export function Rich({ text, blocks, values, onChange }) {
+export function Rich({ text, blocks, values, onChange, knowledge }) {
   return (
     <div className="rich">
-      <Body text={text} />
+      <Body text={text} components={knowledge ? knowledgeComponents : markdownComponents} />
       {Array.isArray(blocks) &&
         blocks.map((block, index) => {
           const Component = renderers.get(block?.type) ?? Other
@@ -127,6 +158,7 @@ export function Rich({ text, blocks, values, onChange }) {
             <Component
               key={id}
               block={block}
+              knowledge={knowledge}
               value={values?.[id]}
               readOnly={!!values && !onChange}
               onChange={onChange && ((next) => onChange({ ...values, [id]: next }))}
