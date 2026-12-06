@@ -64,6 +64,10 @@ function SignInButton({ user, info, compact }) {
     }
   }
 
+  const hosted = info.oauth === 'self-hosted'
+  if (hosted && (user.guest || user.username?.startsWith('@'))) {
+    return <small className="muted">先为 LearnOS 账户设置用户名和密码，再在 Mac 的「AI 设置 → ChatGPT 套餐」中授权。iPad 登录同一账户后即可使用。</small>
+  }
   if (info.oauth === 'unavailable') {
     return (
       <small className="muted">
@@ -73,6 +77,11 @@ function SignInButton({ user, info, compact }) {
   }
   return (
     <div className="ai-login">
+      {hosted && (
+        <small className="muted">
+          在 Mac 的 LearnOS 项目目录运行 <code>node scripts/authorize-nas.mjs {location.origin}</code>，然后在同一台 Mac 上继续。授权后可在 iPad 登录此 LearnOS 账户使用套餐。
+        </small>
+      )}
       {choose && (
         <select
           aria-label="ChatGPT 登录方式"
@@ -104,7 +113,7 @@ function SignInButton({ user, info, compact }) {
         </button>
         {!compact && (
           <small className="muted">
-            {local
+            {local || hosted
               ? '授权后，出题、批改和提问可使用你的 ChatGPT 套餐额度。'
               : 'ChatGPT 用于登录此网站，AI 学习功能使用你的 API Key。'}
           </small>

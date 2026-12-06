@@ -131,7 +131,16 @@ AI 助手、练习中的 AI 助教和 AI 选题或出题都支持私人附件。
 | `OPENAI_CLIENT_ID` | 网站版 Sign in with ChatGPT 获批的客户端 ID |
 | `OPENAI_CLIENT_SECRET` | 网站机密客户端的凭据 |
 
-网站部署请使用构建版、单个 Node 服务进程，并在反向代理中允许长时间的 AI 请求。网站 OAuth 需要登记回调地址 `<PUBLIC_URL>/api/ai/oauth/callback`。网站登录提供身份认证，在线学习服务使用用户的 API Key。本机套餐授权需要同一机器上的浏览器访问 HTTP 回环地址。
+网站部署请使用构建版、单个 Node 服务进程，并在反向代理中允许长时间的 AI 请求。网站 OAuth 需要登记回调地址 `<PUBLIC_URL>/api/ai/oauth/callback`。网站登录提供身份认证，在线学习服务使用用户的 API Key。本机套餐授权使用浏览器的 HTTP 回环地址。
+
+### 在 Mac 授权，在 iPad 使用 NAS 上的套餐
+
+1. 在 NAS 的 LearnOS 注册或登录自己的 LearnOS 账号。Docker Compose 中的 `LEARNOS_SELF_HOSTED_ORIGIN` 设置为浏览器实际访问的站点根地址，当前为 `http://192.168.2.2:8360`。
+2. 在 Mac 上的 LearnOS 项目目录安装依赖（`npm ci`），运行 `node scripts/authorize-nas.mjs http://192.168.2.2:8360`。看到“授权助手已就绪”后保持终端打开。
+3. 在同一台 Mac 的浏览器打开 NAS 站点，选择「头像 → AI 设置 → ChatGPT 套餐 → Continue with ChatGPT」，在 OpenAI 页面选择账号、工作区并同意使用额度。看到「已启用 ChatGPT 套餐」后即可关闭助手。
+4. 在 iPad 打开相同的 NAS 站点，登录同一个 LearnOS 账号。AI 助手、出题、批改共用该账号的套餐设置。撤销授权或授权过期时可在 Mac 重新连接。
+
+Mac 助手仅监听 `127.0.0.1:14635`，并将短期授权码加密送回指定的 NAS。NAS 校验账号、浏览器会话与 PKCE，在服务端与 OpenAI 交换令牌。数据库和配套的 `ai.key` 保存在同一个数据卷，令牌由 NAS 刷新。局域网 HTTP 仍以可信网络为前提，跨网络访问应使用 HTTPS。
 
 数据库包含知识库图片、私人附件、AI 对话和学习记录。每位用户的 API Key 和 OAuth 凭据在数据库中加密存储。备份时停止服务并保存整个数据目录，恢复时必须有同一份 `ai.key`。
 

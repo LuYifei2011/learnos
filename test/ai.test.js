@@ -140,3 +140,76 @@ test('reasoning settings follow the learning model and omit overrides on a model
   assert.equal(removed.model, 'gpt-6.2-sol')
   assert.equal(removed.effort, 'low')
 })
+
+test('Mac loopback consent enables only the same NAS account on another device', async t => {
+  const { createRelay } = await import('../scripts/authorize-nas.mjs')
+  const { once } = await import('node:events')
+  const { base, client } = await setup(t, initAI)
+  const old = process.env.LEARNOS_SELF_HOSTED_ORIGIN
+  process.env.LEARNOS_SELF_HOSTED_ORIGIN = base
+  t.after(() => {
+    if (old === undefined) delete process.env.LEARNOS_SELF_HOSTED_ORIGIN
+    else process.env.LEARNOS_SELF_HOSTED_ORIGIN = old
+  })
+  const web = fetch
+  const relay = await createRelay(base)
+  relay.listen(0, '127.0.0.1')
+  await once(relay, 'listening')
+  t.after(() => relay.close())
+  const macRelay = url => {
+    const target = new URL(url)
+    target.port = String(relay.address().port)
+    return web(target, { redirect: 'manual' })
+  }
+  const { privateKey, publicKey } = await generateKeyPair('RS256')
+  const issuer = 'https://auth.openai.com'
+  let params
+  let trades = 0
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (url === issuer + '/.well-known/openid-configuration') return Response.json({
+      issuer, authorization_endpoint: issuer + '/authorize', token_endpoint: issuer + '/token', jwks_uri: issuer + '/jwks',
+    })
+    if (String(url) === issuer + '/jwks') return Response.json({ keys: [await exportJWK(publicKey)] })
+    assert.equal(url, issuer + '/token')
+    assert.equal(options.body.get('redirect_uri'), params.get('redirect_uri'))
+    assert.equal(options.body.get('code'), 'test-consent')
+    const { createHash } = await import('node:crypto')
+    assert.equal(createHash('sha256').update(options.body.get('code_verifier')).digest('base64url'), params.get('code_challenge'))
+    trades++
+    const id_token = await new SignJWT({ nonce: params.get('nonce') }).setProtectedHeader({ alg: 'RS256' })
+      .setSubject('student').setIssuedAt().setIssuer(issuer).setAudience('nas-client').setExpirationTime('5m').sign(privateKey)
+    return Response.json({ id_token, token_type: 'Bearer', scope: 'chatgpt.tokens.use.direct',
+      access_token: 'test-access', refresh_token: 'test-refresh', expires_in: 3600 })
+  })
+  const guest = client()
+  await guest('/me')
+  await assert.rejects(guest('/ai/oauth', {}), { status: 403 })
+  const login = { username: 'learner', password: 'test-test-password' }
+  const registration = await web(base + '/api/register', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(login) })
+  const cookie = registration.headers.getSetCookie().find(c => c.startsWith('learnos_session=')).split(';')[0]
+  const ipad = client()
+  await ipad('/login', login)
+  const start = await web(base + '/api/ai/oauth', { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: '{}' })
+  const viaMac = (await start.json()).url
+  assert.equal(new URL(viaMac).origin, 'http://127.0.0.1:14635')
+  const next = (await macRelay(viaMac)).headers.get('location')
+  assert.equal(new URL(next).origin, base)
+  const navigate = (url, cookie = '') => web(url, { headers: { cookie }, redirect: 'manual' })
+  const upstream = await navigate(next, cookie)
+  params = new URL(upstream.headers.get('location')).searchParams
+  assert.equal(params.get('redirect_uri'), 'http://127.0.0.1:14635/api/ai/oauth/callback')
+  const callback = new URL(params.get('redirect_uri'))
+  callback.search = new URLSearchParams({ state: params.get('state'), code: 'test-consent', client_id: 'nas-client' })
+  const back = (await macRelay(callback)).headers.get('location')
+  assert.equal(new URL(back).origin, base)
+  assert(!back.includes('test-consent'))
+  assert.match((await navigate(back)).headers.get('location'), /oauth_error/)
+  assert.equal((await navigate(back, cookie)).headers.get('location'), '/?oauth_plan=1')
+  assert.match((await navigate(back, cookie)).headers.get('location'), /oauth_error/)
+  assert.equal(trades, 1)
+  assert.equal((await ipad('/ai')).provider, 'chatgpt')
+  assert.equal((await ipad('/ai')).plan, true)
+  assert.equal((await guest('/ai')).plan, false)
+  await ipad('/ai/disconnect', {})
+  assert.equal((await ipad('/ai')).plan, false)
+})

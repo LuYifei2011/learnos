@@ -1,9 +1,10 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
-import { createRemoteJWKSet, jwtVerify } from 'jose'
+import { compactDecrypt, createRemoteJWKSet, exportJWK, generateKeyPair, jwtVerify } from 'jose'
+
+import { callbackPath as callback, continuePath, relayKeyPath, relayOrigin } from '../shared/selfHostedOAuth.js'
 
 const issuer = 'https://auth.openai.com'
 const resource = 'https://api.openai.com/v1'
-const callback = '/api/ai/oauth/callback'
 const direct = 'chatgpt.tokens.use.direct'
 const initialClient = 'dynamic_agent_client'
 const random = () => randomBytes(32).toString('base64url')
@@ -28,6 +29,8 @@ function origin(req) {
 }
 
 function mode(req) {
+  const nas = process.env.LEARNOS_SELF_HOSTED_ORIGIN
+  if (nas && req.get('host') === new URL(nas).host) return 'self-hosted'
   if (process.env.OPENAI_CLIENT_ID && process.env.PUBLIC_URL) return 'website'
   if (/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(origin(req))) return 'local'
   return 'unavailable'
@@ -138,6 +141,20 @@ export function initOAuth(app, db, core, secrets) {
     return discovery
   }
 
+  let relayKeys
+  app.get(relayKeyPath, async (req, res) => {
+    if (mode(req) !== 'self-hosted') throw fail('此地址未启用自托管授权。', 404)
+    relayKeys ??= generateKeyPair('RSA-OAEP-256', { modulusLength: 2048, extractable: true })
+    res.json(await exportJWK((await relayKeys).publicKey))
+  })
+
+  app.get(continuePath, core.auth, (req, res) => {
+    const tx = pending.get(req.query.state)
+    if (!tx?.hosted || mode(req) !== 'self-hosted' || tx.userId !== req.user.id ||
+        tx.session !== session(req) || tx.expires < Date.now()) throw fail('请从当前 NAS 账号重新授权。')
+    res.set('Referrer-Policy', 'no-referrer').redirect(tx.authorizeUrl)
+  })
+
   function status(req) {
     const row = account(req.user.id)
     const recent = /(?:^|;\s*)learnos_recent=([a-f0-9-]{36})/.exec(req.headers.cookie || '')?.[1]
@@ -152,7 +169,10 @@ export function initOAuth(app, db, core, secrets) {
   }
 
   app.post('/api/ai/oauth', core.auth, async (req, res) => {
-    const local = mode(req) === 'local'
+    const hosted = mode(req) === 'self-hosted'
+    if (hosted && (req.user.guest || !db.prepare('SELECT password IS NOT NULL AS ready FROM users WHERE id=?').get(req.user.id)?.ready))
+      throw fail('请先为 LearnOS 账号设置用户名和密码，以便在 iPad 登录。', 403)
+    const local = hosted || mode(req) === 'local'
     if (mode(req) === 'unavailable') throw fail('本机请使用 127.0.0.1。网站登录需要管理员配置 OpenAI 客户端。')
     const { username } = req.body
     let row = account(req.user.id)
@@ -170,7 +190,7 @@ export function initOAuth(app, db, core, secrets) {
     const nonce = random()
     const verifier = random()
     const client = local ? (row?.client ?? initialClient) : process.env.OPENAI_CLIENT_ID
-    const returnOrigin = origin(req)
+    const returnOrigin = hosted ? relayOrigin : origin(req)
     const redirect = (local ? returnOrigin.replace('localhost', '127.0.0.1') : returnOrigin) + callback
     const params = new URLSearchParams({
       client_id: client,
@@ -188,13 +208,16 @@ export function initOAuth(app, db, core, secrets) {
       if (!row) params.set('agent_name_hint', 'LearnOS')
       if (row && !req.user.guest) {
         if (row.email) params.set('login_hint', row.email)
-        if (row.tokens) params.set('id_token_hint', secrets.open(owner(row), row.tokens).identity)
-        else params.set('prompt', 'consent')
+        if (row.tokens && !hosted) params.set('id_token_hint', secrets.open(owner(row), row.tokens).identity)
+        else if (!row.tokens) params.set('prompt', 'consent')
       }
     }
     for (const [key, item] of pending) if (item.expires < Date.now()) pending.delete(key)
     if (pending.size >= 1000) throw fail('等待登录的请求过多，请稍后再试。', 429)
+    const authorizeUrl = info.authorization_endpoint + '?' + params
     pending.set(state, {
+      hosted,
+      authorizeUrl: hosted ? authorizeUrl : undefined,
       client,
       local,
       verifier,
@@ -207,7 +230,7 @@ export function initOAuth(app, db, core, secrets) {
       session: session(req),
       expires: Date.now() + 600000,
     })
-    res.json({ url: info.authorization_endpoint + '?' + params })
+    res.json({ url: hosted ? relayOrigin + '/start?state=' + state : authorizeUrl })
   })
 
   // The OSS registration is bound to both a user and a workspace. Never match by email.
@@ -244,11 +267,21 @@ export function initOAuth(app, db, core, secrets) {
 
   app.get(callback, async (req, res) => {
     res.set('Referrer-Policy', 'no-referrer')
-    const state = req.query.state
+    let state
     let claimed = false
     try {
+      let fields = req.query
+      const sealed = typeof fields.response === 'string'
+      if (sealed) {
+        if (!relayKeys || mode(req) !== 'self-hosted') throw fail('请重启 Mac 授权助手并重试。')
+        const { plaintext } = await compactDecrypt(fields.response, (await relayKeys).privateKey, {
+          keyManagementAlgorithms: ['RSA-OAEP-256'], contentEncryptionAlgorithms: ['A256GCM'],
+        })
+        fields = JSON.parse(new TextDecoder().decode(plaintext))
+      }
+      state = fields.state
       const tx = pending.get(state)
-      if (!tx || tx.claimed || tx.expires < Date.now()) throw fail('登录请求已失效，请重试。')
+      if (!tx || tx.hosted !== sealed || tx.claimed || tx.expires < Date.now()) throw fail('登录请求已失效，请重试。')
       if (tx.local && tx.returnOrigin.includes('localhost') && req.hostname === '127.0.0.1') {
         // Restore the original localhost cookie scope without forwarding the code in the URL.
         tx.result ??= req.query
@@ -257,7 +290,7 @@ export function initOAuth(app, db, core, secrets) {
       if (tx.session !== session(req)) throw fail('浏览器登录会话已改变，请重试。')
       tx.claimed = true
       claimed = true
-      const query = tx.result ?? req.query
+      const query = tx.result ?? fields
       if (query.error || typeof query.code !== 'string') throw fail('ChatGPT 登录已取消或授权被拒绝。')
       const client = query.client_id ?? tx.client
       if (
@@ -301,7 +334,9 @@ export function initOAuth(app, db, core, secrets) {
       db.exec('BEGIN IMMEDIATE')
       let welcome
       try {
-        welcome = signIn(req, res, client, payload, tx.local ? credentials(data) : null)
+        const tokens = tx.local ? credentials(data) : null
+        if (tx.hosted && (!tokens?.refresh || !tokens.access)) throw fail('未取得可续期的套餐授权，请在 OpenAI 授权页允许使用套餐额度。')
+        welcome = signIn(req, res, client, payload, tokens)
         db.exec('COMMIT')
       } catch (err) {
         db.exec('ROLLBACK')

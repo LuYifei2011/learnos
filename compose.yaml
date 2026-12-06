@@ -1,9 +1,11 @@
 name: learnos
 services:
   learnos:
-    image: local/learnos:20261206-1
+    image: local/learnos:20261206-2
     pull_policy: never
     restart: unless-stopped
+    environment:
+      LEARNOS_SELF_HOSTED_ORIGIN: ${LEARNOS_SELF_HOSTED_ORIGIN:-http://${LEARNOS_BIND_IP:-192.168.2.2}:${LEARNOS_PORT:-8360}}
     ports:
       - "${LEARNOS_BIND_IP:-192.168.2.2}:${LEARNOS_PORT:-8360}:3000"
     volumes:
