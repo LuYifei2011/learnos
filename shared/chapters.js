@@ -30,12 +30,19 @@ function numeral(text) {
   return total + n
 }
 
+// Preserve the type of each ordinal: “专题3 第二单元” identifies a path,
+// while “第二单元” alone can appear under several different topics.
+export function chapterOrdinals(title) {
+  const ordinals = /第\s*([\d零〇一二三四五六七八九十百千两]+)\s*(章|节|课|讲|单元|专题|模块|篇)|(?:专题|单元|模块)\s*([\d零〇一二三四五六七八九十百千两]+)/gu
+  return [...title.normalize('NFKC').matchAll(ordinals)].map(m => ({
+    raw: m[0], index: m.index, kind: m[2] || m[0].match(/^(专题|单元|模块)/u)[1], number: numeral(m[1] || m[3]),
+  }))
+}
+
 function chapterNumber(title) {
   const text = title.normalize('NFKC').trim()
-  const parts = [
-    ...text.matchAll(/第\s*([\d零〇一二三四五六七八九十百千两]+)\s*(?:章|节|课|讲|单元|专题|模块|篇)/gu),
-  ]
-  if (parts[0]?.index === 0) return parts.map((p) => numeral(p[1]))
+  const parts = chapterOrdinals(text)
+  if (parts[0]?.index === 0) return parts.map(p => p.number)
   // Numbered outlines like "2.10 函数" and "一、力学"; "三角函数" is a title.
   const prefix = text.match(
     /^(?:(?:chapter|unit|lesson|section|单元|专题|模块)\s*)?(\d+(?:\.\d+)*|[零〇一二三四五六七八九十百千两]+(?=$|[.、:\s-]))/iu

@@ -406,7 +406,8 @@ export function Assistant({ space, materials, setMaterials, reference, provider,
                         path={path + '/' + thread.id + '/exam'}
                         finish={exam => updatePair(pair.requestId, { exam })} />
                     )}
-                    {pair.study && <StudyResults study={pair.study} busy={busy || files.uploading} open={openRecord} />}
+                    {[...(pair.priorStudies || []), ...(pair.study ? [pair.study] : [])].map((study, i) =>
+                      <StudyResults key={i} study={study} busy={busy || files.uploading} open={openRecord} />)}
                     {pair.progress && <ProgressResult progress={pair.progress} busy={busy}
                       apply={() => applyProgress(pair)} />}
                     {pair.needsStudyScope && <button className="link" disabled={busy || !!draft.trim()}

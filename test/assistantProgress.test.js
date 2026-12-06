@@ -44,3 +44,44 @@ test('chapter progress is a private, confirmed change and an obsolete preview ca
   await apply(reader, second, 'fresh') // A retry must not reapply the older exclusion.
   assert.deepEqual(await excluded(reader), ['通分'])
 })
+
+test('relative chapter ranges follow the chosen book, preserve both endpoints and recheck the displayed boundary', async t => {
+  const first = '专题 3 海水 · 第一单元 氯'
+  const second = '专题 3 海水 · 第二单元 钠'
+  const later = '专题 4 环境 · 第一单元 硫'
+  let change = { subject: '化学', chapter: '专题三 · 第二单元', range: 'from', excluded: true }
+  const { client } = await setup(t, () => ({ ask: () => JSON.stringify({ reply: '核对范围', progressChange: change }) }))
+  const student = client(), space = (await student('/me')).spaces[0].id
+  const add = (chapter, chapterOrder, topic, book = '实验册') => student('/spaces/' + space + '/materials',
+    { title: topic, subject: '化学', meta: { roadmap: { book, chapter, chapterOrder, topic } } })
+  await add(later, 13, '酸雨')
+  await add(second, 10, '钠的性质')
+  await add(first, 9, '氯气')
+  await add('专题 2 实验 · 第二单元 仪器', 6, '量筒')
+  await add(first, 9, '实验安全')
+  await add(second, 10, '实验安全')
+  await add(later, 13, '实验安全')
+  await add('第一章', 14, '其他册知识', '下册')
+  const room = '/assistant/' + space
+  const send = (requestId, message) => student(room, { requestId, message })
+  const msg = '把化学专题3 第二单元及之后的章节标记为还没学过'
+  const { id, pairs } = await send('start', msg)
+  const preview = pairs[0].progress
+  assert.deepEqual(preview.coverage, { subject: '化学', book: '实验册', chapters: [second, later] })
+  assert.deepEqual(preview.items.map(i => i.topic).sort(), ['实验安全','酸雨','钠的性质'])
+  assert.deepEqual(preview.items.filter(i => i.shared).map(i => i.topic), ['实验安全'])
+  // A new chapter with an already selected skill changes what the student was shown.
+  await add('专题 5 总结', 17, '实验安全')
+  const apply = (id, requestId) => student(room+'/'+id+'/progress', {requestId}, 'PUT')
+  await assert.rejects(apply(id, 'start'), {status: 409})
+  assert.deepEqual((await student('/roadmap/'+space)).nodes.filter(n=>n.excluded), [])
+  change = { ...change, range: 'after' }
+  const after = await send('after', '把化学专题3 第二单元之后的章节标为未学，不含第二单元')
+  assert.deepEqual(after.pairs[0].progress.coverage.chapters, [later, '专题 5 总结'])
+  change = { ...change, range: 'between', endChapter: '专题4 第一单元' }
+  const between = await send('between', '把化学专题3 第二单元到专题4 第一单元标为未学')
+  assert.deepEqual(between.pairs[0].progress.coverage.chapters, [second, later])
+  await apply(between.id, 'between')
+  assert.deepEqual((await student('/roadmap/'+space)).nodes.filter(n=>n.excluded).map(n=>n.topic).sort(),
+    ['实验安全','酸雨','钠的性质'])
+})

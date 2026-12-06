@@ -138,7 +138,7 @@ export const studyTask =
   'kind 分别为 mistakes、unfinished、exams、review。subject 是单一学科全名，keyword 是一个短的原文词，没有条件时省略。' +
   '每页 12 项，首轮 offset 为 0；要求继续列举时参照 history 的 studyPage。不要用学习摘要代替具体记录的查询。' +
   '只根据本轮学生请求发起查询。通用知识问题无需查询。scope 为 none 时如需记录仍返回 studyQuery，平台会请学生选择范围。' +
-  '若学生想更新个人学习进度，使用 progressChange 或先询问具体章节或知识点。不要同时查记录。'
+  '更新个人进度可直接返回 progressChange，由平台按目录匹配。'
 
 // The model sees a bounded page of evidence. Navigation and practice references stay on the server.
 export function studyContext(study, spaceId) {

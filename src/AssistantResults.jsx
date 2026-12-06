@@ -44,15 +44,23 @@ export function StudyResults({ study, busy, open }) {
 }
 
 export function ProgressResult({ progress, busy, apply }) {
-  const { selector, excluded, state, items } = progress
+  const { selector, excluded, state, items, coverage } = progress
   const action = excluded ? '标为未学' : '恢复纳入复习'
   return (
     <section className="study-results" aria-label="学习进度提案">
-      <h3>{[selector.subject, selector.book, selector.chapter || selector.topic].filter(Boolean).join(' · ')}</h3>
+      <h3>{coverage ? [coverage.subject, coverage.book].filter(Boolean).join(' · ') || '学习进度' :
+        [selector.subject, selector.book, selector.chapter || selector.topic].filter(Boolean).join(' · ')}</h3>
+      {coverage && <>
+        <p>{coverage.chapters.length === 1 ? coverage.chapters[0] :
+          `从「${coverage.chapters[0]}」到「${coverage.chapters.at(-1)}」`}</p>
+        {coverage.chapters.length > 1 && <details><summary>核对 {coverage.chapters.length} 个章节</summary>
+          <ol>{coverage.chapters.map(title => <li key={title}>{title}</li>)}</ol>
+        </details>}
+      </>}
       <p>{action} · {items.length} 个知识点。同一知识点出现在多章时共用这项设置。</p>
       <details open={items.length <= 8}>
         <summary>核对知识点</summary>
-        <ul>{items.map(item => <li key={item.id}>{[item.subject, item.topic].filter(Boolean).join(' · ')}</li>)}</ul>
+        <ul>{items.map(item => <li key={item.id}>{[item.subject, item.topic].filter(Boolean).join(' · ')}{item.shared && '（也出现在其他章节）'}</li>)}</ul>
       </details>
       {state === 'applied' ? <p role="status">已更新个人学习地图</p> :
         <button type="button" className="btn" disabled={busy} onClick={apply}>确认{action}</button>}

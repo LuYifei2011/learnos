@@ -135,3 +135,27 @@ test('revoking a source space while the final model call is pending prevents sav
   await assert.rejects(pending, { status: 404 })
   assert.deepEqual(await reader(path), [])
 })
+
+test('a single turn follows study evidence into the library and can consult a second record type', async t => {
+  const calls = []
+  const { client } = await setup(t, () => ({ ask(_, input) {
+    const d = JSON.parse(input.prompt); calls.push(d)
+    if (d.message === '上传') return JSON.stringify({reply:'核对', exam:{title:'阶段检测',items:[
+      { number:'1', subject:'数学', topic:'通分法', outcome:'wrong', evidence:'分母有误' }]}})
+    if (!d.study) return JSON.stringify({studyQuery:{kind:'mistakes'}})
+    if (!d.sources.length) return JSON.stringify({searchQueries:[d.study.items[0].topic]})
+    if (d.study.kind === 'mistakes') return JSON.stringify({studyQuery:{kind:'unfinished'}})
+    return JSON.stringify({reply:'依据已核对，请检查方案。', citations:[d.sources[0].id],
+      practice:{request:'按原卷出变式',sourceKey:d.priorStudies[0].items[0].key}})
+  } }))
+  const learner=client(), space=(await learner('/me')).spaces[0].id, room='/assistant/'+space
+  const m=await learner('/spaces/'+space+'/materials',{title:'通分法',body:'先找公分母。'})
+  const paper=await learner(room,{message:'上传',exam:true,requestId:'paper'})
+  const saved=await learner(room+'/'+paper.id+'/exam',{...paper.pairs[0].exam,confirmed:true,requestId:'paper'},'PUT')
+  const {pairs}=await learner(room,{scope:'space',search:true,message:'根据错题查课堂资料，看看有没有没完成的练习，再按原卷补练。',requestId:'chain'})
+  assert.equal(calls.length,5)
+  assert.equal(pairs.length,1)
+  assert.deepEqual([pairs[0].priorStudies[0].kind,pairs[0].study.kind],['mistakes','unfinished'])
+  assert.deepEqual(pairs[0].citations,[{id:m.id,title:m.title}])
+  assert.deepEqual(pairs[0].practice.examRef,{threadId:paper.id,requestId:'paper',revision:saved.revision})
+})
