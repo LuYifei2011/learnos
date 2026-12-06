@@ -1,0 +1,13 @@
+name: learnos
+services:
+  learnos:
+    image: local/learnos:20261206-1
+    pull_policy: never
+    restart: unless-stopped
+    ports:
+      - "${LEARNOS_BIND_IP:-192.168.2.2}:${LEARNOS_PORT:-8360}:3000"
+    volumes:
+      - data:/app/data
+
+volumes:
+  data:
