@@ -381,6 +381,41 @@
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
+.study-results {
+  margin-top: 12px;
+  border-top: 1px solid var(--line);
+  font-size: var(--type-14);
+}
+.study-results h3 {
+  margin-block: 12px 5px;
+  font-size: var(--type-15);
+}
+.study-results h3 small {
+  margin-left: 10px;
+  font-weight: 400;
+}
+.study-results ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.study-results li > :is(button, div) {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 6px;
+  line-height: 1.5;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.study-results li + li { border-top: 1px solid var(--line); }
+.study-results li small, .study-detail { display: block; }
+.study-results small, .study-detail { color: var(--secondary); }
+.study-results li svg { flex-shrink: 0; color: var(--blue); }
+.study-results li button:hover { background: var(--hover); }
+.study-results summary { padding: 6px; color: var(--blue); }
 @media (min-width: 56.3125em) and (max-width: 64.375em) {
   .pages button {
     padding-inline: 8px;

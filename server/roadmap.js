@@ -220,6 +220,19 @@ export function roadmap(db, core, userId, spaceId, parentChange) {
   return { nodes: [...nodes.values()], edges: [...edges.values()].filter(keepEdge), unmapped }
 }
 
+export function setStudyStatus(db, userId, spaceId, node, excluded) {
+  if (excluded) {
+    db.prepare('INSERT OR IGNORE INTO roadmap_exclusions(userId,spaceId,topicId) VALUES(?,?,?)')
+      .run(userId, spaceId, node.id)
+  } else {
+    // A later textbook import may have attached the previously excluded
+    // name to a new canonical topic.
+    const ids = [node.id, ...node.aliases.map((alias) => hash(key(node.subject, alias)))]
+    db.prepare('DELETE FROM roadmap_exclusions WHERE userId=? AND spaceId=? AND topicId IN (SELECT value FROM json_each(?))')
+      .run(userId, spaceId, JSON.stringify(ids))
+  }
+}
+
 export function initRoadmap(app, db, core) {
   db.exec(`CREATE TABLE IF NOT EXISTS roadmap_exclusions (
     userId TEXT NOT NULL, spaceId TEXT NOT NULL, topicId TEXT NOT NULL,
@@ -258,16 +271,7 @@ export function initRoadmap(app, db, core) {
     const map = roadmap(db, core, userId, spaceId)
     const node = map.nodes.find((item) => item.subject === subject && item.topic === topic)
     if (!node) throw Object.assign(new Error('当前地图中没有这个知识点。'), { status: 404 })
-    if (excluded) {
-      db.prepare('INSERT OR IGNORE INTO roadmap_exclusions(userId,spaceId,topicId) VALUES(?,?,?)')
-        .run(userId, spaceId, node.id)
-    } else {
-      // A later textbook import may have attached the previously excluded
-      // name to a new canonical topic.
-      const ids = [node.id, ...node.aliases.map((alias) => hash(key(subject, alias)))]
-      db.prepare('DELETE FROM roadmap_exclusions WHERE userId=? AND spaceId=? AND topicId IN (SELECT value FROM json_each(?))')
-        .run(userId, spaceId, JSON.stringify(ids))
-    }
+    setStudyStatus(db, userId, spaceId, node, excluded)
     res.json(roadmap(db, core, userId, spaceId))
   })
 }

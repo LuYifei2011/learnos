@@ -31,7 +31,7 @@ export function createApp(dataDir, provider = initAI) {
   const core = initCore(app, db, dataDir)
   Object.assign(core, initAttachments(app, db, core))
   const ai = provider(app, db, dataDir, core)
-  initPractice(app, db, core, ai)
+  Object.assign(core, initPractice(app, db, core, ai))
   initAssistant(app, db, core, ai)
   initRoadmap(app, db, core)
   initPlanning(app, db, core, ai)

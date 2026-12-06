@@ -20,12 +20,15 @@ import { Preview } from './Library'
 import { Rich } from './Rich'
 import { Exam } from './Exam'
 import { Organization, OrganizationScope } from './Organization'
+import { StudyResults, ProgressResult } from './AssistantResults'
 import './assistant.css'
 
 const scopes = { none: '不附学习记录', space: '本空间记录', all: '所有空间记录' }
 const suggestions = [
-  [ChartNoAxesCombined, '分析学习情况', '分析我最近的学习情况，哪些知识点最值得复习？'],
+  [ChartNoAxesCombined, '安排复习', '看看我现在最值得复习的知识点。', true],
+  [History, '查最近错题', '列出我最近做错的题，方便我回看。', true],
   [PenLine, '安排练习', '帮我安排一组 5 题的练习。'],
+  [ListTree, '更新学习进度', '我想把还没学到的章节标出来。'],
 ]
 
 function SendScope({ scope, analyzing, organizing, search, count, followup }) {
@@ -35,12 +38,13 @@ function SendScope({ scope, analyzing, organizing, search, count, followup }) {
       <div>
         <p>本次提问和添加的附件。</p>
         {scope === 'none' ? <p>不附学习记录摘要。</p> : (
-          <p>附上你在{scope === 'all' ? '所有可访问空间' : '当前空间'}的练习统计、近期题目与批改反馈、学习地图摘要及已确认的考卷依据。</p>
+          <p>附上你在{scope === 'all' ? '所有可访问空间' : '当前空间'}的学习摘要。助手可按问题查找你的错题、待复习知识点、未完成练习和已确认考卷，并参考匹配记录。</p>
         )}
         {!!count && <p>你指定的 {count} 份完整资料和图片。</p>}
         {organizing ? (
           <p>{!count && '自动选取本空间最多 24 份资料摘要。'}还会参考同学科的知识点名称。</p>
         ) : search && <p>从当前空间检索到的相关资料与图片。</p>}
+        {!analyzing && !organizing && <p>学习进度指令会在 LearnOS 内匹配当前空间的教材、章节和知识点，确认后更新个人学习地图。</p>}
         {followup && !analyzing && (
           <p>近期{organizing && '整理'}对话，可能含先前引用的资料和附件。用过范围外学习记录的问答会被排除。</p>
         )}
@@ -145,12 +149,13 @@ function Turn({ pair, open, openSetup, children }) {
   )
 }
 
-export function Assistant({ space, materials, setMaterials, reference, provider, configureAI, openSetup, examTarget, showMap }) {
+export function Assistant({ space, materials, setMaterials, reference, provider, configureAI, openSetup, openStudyItem, examTarget, showMap }) {
   const path = '/assistant/' + space.id
   const [threads, setThreads] = useState([])
   const [thread, setThread] = useState()
   const [loading, setLoading] = useState(true)
   const [pending, setPending] = useState()
+  const [applying, setApplying] = useState(false)
   const [draft, setDraft] = useState('')
   const [suggestion, setSuggestion] = useState('')
   const [scope, setScope] = useState('none')
@@ -164,18 +169,19 @@ export function Assistant({ space, materials, setMaterials, reference, provider,
   const writable = space.role !== 'viewer'
   const analyzing = mode === 'exam'
   const organizing = mode === 'organize' && writable
-  const target = useRef(examTarget?.requestId)
+  const target = useRef()
   const input = useRef()
   const conversation = useRef()
   const attempt = useRef()
-  const busy = loading || !!pending
+  const busy = loading || !!pending || applying
   const files = useAttachments([], busy)
   const refs = useMaterialRefs(materials, reference ? [reference] : [],
     organizing ? undefined : search, organizing ? undefined : setSearch)
   const empty = !thread && !pending
   const recordScope = analyzing || organizing ? 'none' : scope
   const message = draft || (analyzing || organizing ? '' : suggestion)
-  const needsContext = !analyzing && !organizing && !!suggestion && scope === 'none' &&
+  const needsContext = !analyzing && !organizing && scope === 'none' &&
+    suggestions.some(([, , text, records]) => records && text === suggestion) &&
     !files.attachments.length && !refs.ids.length
   const canSend = !busy && !files.uploading && !needsContext &&
     (organizing ? materials.length : message.trim() || files.attachments.length || refs.ids.length)
@@ -184,7 +190,7 @@ export function Assistant({ space, materials, setMaterials, reference, provider,
     api(path)
       .then(async list => {
         setThreads(list)
-        if (examTarget?.threadId) await choose(examTarget.threadId)
+        if (examTarget?.threadId) await choose(examTarget.threadId, examTarget.requestId)
       })
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false))
@@ -210,19 +216,30 @@ export function Assistant({ space, materials, setMaterials, reference, provider,
     refs.setIds([])
     attempt.current = null
   }
-  function switchThread(id) {
+  function switchThread(id, requestId) {
     if ((!id || id !== thread?.id) && (draft.trim() || files.attachments.length || refs.ids.length)) {
       setHistory(false)
-      setSwitching({ id })
-    } else choose(id)
+      setSwitching({ id, requestId })
+    } else choose(id, requestId)
   }
-  async function choose(id) {
+  async function choose(id, requestId) {
     setHistory(false)
-    if (id && id === thread?.id) return
+    if (id && id === thread?.id) {
+      if (requestId) {
+        const turn = [...conversation.current.children].find(t => t.dataset.request === requestId)
+        if (!thread.pairs.some(p => p.requestId === requestId && p.exam?.confirmed))
+          return setError('这份考卷已撤回或删除。')
+        turn?.querySelector('.exam-result')?.scrollIntoView({ block: 'center' })
+      }
+      return
+    }
     setError('')
     setLoading(true)
     try {
       const detail = id ? await api(path + '/' + id) : null
+      if (requestId && !detail?.pairs.some(p => p.requestId === requestId && p.exam?.confirmed))
+        throw new Error('这份考卷已撤回或删除。')
+      if (requestId) target.current = requestId
       const previous = detail?.pairs.at(-1)
       setThread(detail)
       setMode(previous?.organize ? 'organize' : '')
@@ -233,6 +250,25 @@ export function Assistant({ space, materials, setMaterials, reference, provider,
       setError(e.message)
     } finally {
       setLoading(false)
+    }
+  }
+  function openRecord(item) {
+    if (item.spaceId === space.id && item.target.kind === 'exam') {
+      switchThread(item.target.threadId, item.target.requestId)
+    } else if (draft.trim() || files.attachments.length || refs.ids.length) {
+      setSwitching({ item })
+    } else openStudyItem(item)
+  }
+  async function applyProgress(pair) {
+    setApplying(true)
+    setError('')
+    try {
+      const progress = await api(path + '/' + thread.id + '/progress', { requestId: pair.requestId }, 'PUT')
+      updatePair(pair.requestId, { progress })
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setApplying(false)
     }
   }
   async function remove() {
@@ -370,6 +406,17 @@ export function Assistant({ space, materials, setMaterials, reference, provider,
                         path={path + '/' + thread.id + '/exam'}
                         finish={exam => updatePair(pair.requestId, { exam })} />
                     )}
+                    {pair.study && <StudyResults study={pair.study} busy={busy || files.uploading} open={openRecord} />}
+                    {pair.progress && <ProgressResult progress={pair.progress} busy={busy}
+                      apply={() => applyProgress(pair)} />}
+                    {pair.needsStudyScope && <button className="link" disabled={busy || !!draft.trim()}
+                      onClick={() => {
+                        setMode('')
+                        setScope('space')
+                        setSuggestion('')
+                        setDraft(pair.message)
+                        input.current?.focus()
+                      }}>附带本空间记录重问</button>}
                     {pair.organization && (
                       <Organization {...{ pair, space, materials, busy, open }}
                         path={path + '/' + thread.id + '/organization'}
@@ -420,7 +467,7 @@ export function Assistant({ space, materials, setMaterials, reference, provider,
                 aria-label="输入问题"
                 rows={empty ? 3 : 2}
                 maxLength={8000}
-                placeholder={organizing ? '例如，统一这一章的标签，区分上位和前置知识点。留空则自动检查。' : analyzing ? '可注明考试范围、未学内容或粘贴题目与作答…' : scope === 'none' ? '输入问题，或粘贴一张图片…' : '问问题、分析学习情况或安排练习…'}
+                placeholder={organizing ? '整理标签或知识点关联，留空则自动检查…' : analyzing ? '可注明考试范围、未学内容或粘贴题目与作答…' : '问问题、标记学到哪一章，或安排练习…'}
                 value={pending ? '' : message}
                 disabled={busy}
                 onChange={(e) => {
@@ -487,9 +534,10 @@ export function Assistant({ space, materials, setMaterials, reference, provider,
       {switching && (
         <DiscardChanges cancel={() => setSwitching(null)} discard={() => {
           setSwitching(null)
-          choose(switching.id)
+          if (switching.item) openStudyItem(switching.item)
+          else choose(switching.id, switching.requestId)
         }}>
-          切换对话后，未发送的内容将会丢失。
+          离开当前对话后，未发送的内容将会丢失。
         </DiscardChanges>
       )}
       {deleting && (

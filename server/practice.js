@@ -286,7 +286,7 @@ export function initPractice(app, db, core, ai) {
       uncertain,
       // Keep diagrams and annotations in the single-question detail response.
       result: grade && {
-        correct: grade.correct, mastery: grade.mastery, feedback: grade.feedback,
+        correct: grade.correct, reasoningValid: grade.reasoningValid, mastery: grade.mastery, feedback: grade.feedback,
         gap: grade.gap, skipped: grade.skipped, assisted: grade.assisted,
       },
       submittedAt: row.submittedAt,
@@ -297,6 +297,29 @@ export function initPractice(app, db, core, ai) {
     return sql('SELECT * FROM practice WHERE userId=? AND spaceId=? ORDER BY updatedAt DESC')
       .all(userId, spaceId)
       .map(summary)
+  }
+  // Study lookups need titles and grading evidence. Leave drawings, answers,
+  // feedback annotations and the worksheet generator out of this read.
+  function* studySessions(userId, spaceId) {
+    core.space(userId, spaceId)
+    const readItems = sql(`SELECT submittedAt, snapshot ->> 'title' title, snapshot ->> 'subject' subject,
+      snapshot -> 'tags' tags, snapshot ->> '$.question.prompt' prompt, snapshot -> 'path' path,
+      state ->> 'uncertain' uncertain, state ->> 'elapsed' elapsed,
+      CASE WHEN result IS NOT NULL THEN json_object('correct',result -> 'correct',
+        'reasoningValid',result -> 'reasoningValid','feedback',result -> 'feedback','mastery',result -> 'mastery',
+        'self',result -> 'self','assisted',result -> 'assisted','skipped',result -> 'skipped','gap',result -> 'gap')
+      END grade FROM attempts WHERE practiceId=? ORDER BY position`)
+    for (const row of sql('SELECT id,updatedAt,config FROM practice WHERE userId=? AND spaceId=?').iterate(userId, spaceId)) {
+      const config = decode(row.config)
+      const items = readItems.all(row.id).map(({ tags, path, grade, uncertain, elapsed, ...item }) => {
+        const result = decode(grade)
+        return { ...item, tags: decode(tags), result, ...(config.adaptive && {
+          path: decode(path), independent: independentSuccess(result, { uncertain, elapsed }, config),
+        }) }
+      })
+      yield { id: row.id, updatedAt: row.updatedAt, config, items,
+        progress: config.adaptive && adaptiveProgress(config, items) }
+    }
   }
   function generation(id, ready, count) {
     if (ready === count) return { status: 'done' }
@@ -893,4 +916,5 @@ export function initPractice(app, db, core, ai) {
     })
     res.json(view(req.user.id, row.practiceId, row.id))
   })
+  return { practiceSessions: studySessions }
 }

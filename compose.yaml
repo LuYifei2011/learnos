@@ -1,7 +1,7 @@
 name: learnos
 services:
   learnos:
-    image: local/learnos:20261206-3
+    image: local/learnos:20261206-4
     pull_policy: never
     restart: unless-stopped
     environment:

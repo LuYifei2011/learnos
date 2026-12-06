@@ -8,6 +8,8 @@ import { initOrganization, organizationDraft } from './organization.js'
 import { organizationTask, organizeOnly, organizationContext } from './organizationContext.js'
 import { parentCatalog, parentTask } from './parents.js'
 import { roadmap } from './roadmap.js'
+import { studyLookup, studyContext, studyPracticeSource, studyTask } from './assistantStudy.js'
+import { initProgress, progressDraft, progressTask } from './assistantProgress.js'
 import { practiceTopics } from '../shared/topics.js'
 import { compareReviews, reviewQueue } from '../shared/review.js'
 
@@ -58,36 +60,59 @@ function requestsSearch(response) {
   )
 }
 
-// The model can request literal phrases only. Space, permissions and call budget stay server-side.
-export async function answerAssistant({ message, bank, required, search, respond, refresh, expand = true, instructions = task }) {
+// Both lookups share one follow-up model call. The server owns the data scope.
+export async function answerAssistant({
+  message, bank, required, search, respond, refresh, expand = true, instructions = task, studyTool, studySpaceId,
+}) {
   const exclude = required.map((m) => m.id)
   const limit = Math.min(5, 8 - required.length)
   const quick = search ? retrieveMaterials(bank, { message, exclude, limit }) : []
   const enabled = search && expand && limit > 0 && bank.length > required.length
   let sources = quick
   let queries = []
-  let response = await respond(instructions + (enabled ? canSearch : finalOnly), sources)
-  if (enabled && requestsSearch(response)) {
-    queries = searchQueries(response.searchQueries)
-    if (!queries.length) throw fail('AI 未提供有效检索词，请重试。', 502)
-    const current = refresh()
+  let study
+  let again = false
+  const first = instructions + (enabled ? canSearch : '本轮不能补查知识库资料。') + (studyTool ? studyTask : '')
+  let response = await respond(first, sources)
+  if (studyTool && response.studyQuery != null) {
+    study = studyTool(response.studyQuery)
+    if (!study) return {
+      response: { reply: '查看个人学习记录需要先选择记录范围。', needsStudyScope: true }, sources,
+      retrieval: search ? { expanded: false, queries: [], sources: quick.map(label) } : undefined,
+    }
+    again = true
+  }
+  const expandMaterials = enabled && requestsSearch(response)
+  let current
+  if (expandMaterials || (study && (required.length || quick.length))) {
+    current = refresh()
     const versions = new Map(current.map((m) => [m.id, m.revision]))
     const seen = new Set([...required, ...quick].map((m) => m.id))
     if (bank.some((m) => seen.has(m.id) && (!versions.has(m.id) || versions.get(m.id) !== m.revision)))
       throw fail('知识库资料已更新，请重新提问。', 409)
+  }
+  if (expandMaterials) {
+    queries = searchQueries(response.searchQueries)
+    if (!queries.length) throw fail('AI 未提供有效检索词，请重试。', 502)
     const matches = retrieveMaterials(current, { queries, exclude, limit })
     const hasNew = matches.some((m) => !quick.some((q) => q.id === m.id && q.excerpt === m.excerpt))
     if (hasNew || !response.reply) {
       // Prefer the new passages but retain quick matches when there is room.
       const matched = new Set(matches.map((m) => m.id))
       sources = [...matches, ...quick.filter((m) => !matched.has(m.id))].slice(0, limit)
-      response = await respond(instructions + finalOnly, sources, queries)
+      again = true
     } else {
       delete response.searchQueries
     }
   }
+  if (again) {
+    const finalTask = instructions + finalOnly + (study
+      ? '依据 study 中的实际结果回答，题号、未学标记和总数以返回值为准。需要按原卷补练时，practice.sourceKey 只可选本轮可补练项的 key。'
+      : '')
+    response = await respond(finalTask, sources, queries, study && studyContext(study, studySpaceId))
+  }
   if (
-    requestsSearch(response) ||
+    response.studyQuery != null || requestsSearch(response) ||
     typeof response.reply !== 'string' ||
     !response.reply.trim() ||
     response.reply.length > 64000
@@ -96,7 +121,7 @@ export async function answerAssistant({ message, bank, required, search, respond
   if (response.sourceMissing === true) response.practice = null
   const supplied = [...new Map([...quick, ...sources].map((m) => [m.id, label(m)])).values()]
   const retrieval = search ? { expanded: !!queries.length, queries, sources: supplied } : undefined
-  return { response, sources, retrieval }
+  return { response, sources, retrieval, study }
 }
 
 function learningContext(db, core, userId, spaces) {
@@ -194,9 +219,11 @@ function references(values, allowed) {
   return allowed.filter((item) => ids.has(item.id))
 }
 
-function suggestion(value, { materials, allowed, required, citations, attachments, files }) {
+function suggestion(value, { materials, allowed, required, citations, attachments, files, study, spaceId }) {
   if (!value || typeof value !== 'object' || typeof value.request !== 'string' || !value.request.trim()) return
-  const source = value.source ?? 'generate'
+  const origin = studyPracticeSource(study, value.sourceKey, spaceId)
+  if (value.sourceKey != null && !origin) return
+  const source = origin ? 'generate' : value.source ?? 'generate'
   if (source !== 'generate' && source !== 'select') return
   const ids = unique([...required, ...citations, ...references(value.materialIds, allowed)].map((item) => item.id))
   const included = references([...attachments, ...references(value.attachments, files)], files)
@@ -207,6 +234,7 @@ function suggestion(value, { materials, allowed, required, citations, attachment
       plan: undefined,
       examRef: undefined,
       followupOf: undefined,
+      ...(origin && { ...origin, worksheet: true, adaptive: false }),
       source,
       localGrading: false,
       prefetch: false,
@@ -267,6 +295,7 @@ export function initAssistant(app, db, core, ai) {
     next()
   }
   initOrganization(app, db, core, { path, lookup, pending })
+  initProgress(app, db, core, { path, lookup, pending })
   app.get(path, core.auth, access, (req, res) => {
     res.json(
       sql('SELECT id,title,updatedAt FROM conversations WHERE userId=? AND spaceId=? ORDER BY updatedAt DESC').all(
@@ -340,6 +369,8 @@ export function initAssistant(app, db, core, ai) {
           attachments: pair.attachments,
           examStatus: pair.exam && (pair.exam.confirmed ? '已记录，以学习地图为准' : '未计入学习地图'),
           organizationStatus: pair.organization?.state,
+          studyPage: pair.study && { kind: pair.study.kind, subject: pair.study.subject, keyword: pair.study.keyword,
+            offset: pair.study.offset, shown: pair.study.items.length, total: pair.study.total },
         }
       })
     let bank = organizing || search || materialIds?.length ? core.materials(userId, spaceId) : []
@@ -351,12 +382,15 @@ export function initAssistant(app, db, core, ai) {
     let parents
     let urls
     let candidates
-    const { response, sources, retrieval } = await answerAssistant({
+    const { response, sources, retrieval, study } = await answerAssistant({
       message,
       bank,
       required,
       search: search && !organizing,
-      instructions: organizing ? organizeOnly : task,
+      instructions: organizing ? organizeOnly : analyzing ? task : task + progressTask,
+      studyTool: analyzing || organizing ? undefined : query => spaces.length
+        ? studyLookup(db, core, userId, spaces, query) : undefined,
+      studySpaceId: spaceId,
       refresh() {
         // The first model call may outlast access to any space that contributed learning data.
         for (const space of visible) core.space(userId, space)
@@ -366,7 +400,9 @@ export function initAssistant(app, db, core, ai) {
         bank = current
         return current
       },
-      respond(instructions, sources, queries) {
+      respond(instructions, sources, queries, study) {
+        core.space(userId, spaceId, organizing)
+        for (const id of visible) core.space(userId, id)
         // Keep the versions the model actually saw. A reply is a draft, never a write.
         const context = writable
           ? organizationContext({ bank, message, organizing, required, sources: references(sources, bank) })
@@ -377,7 +413,7 @@ export function initAssistant(app, db, core, ai) {
           instructions += candidates.length ? organizationTask :
             '若学生想修改资料而本轮没有可编辑的候选，返回 suggestOrganization:true，提示进入「整理知识库」核对改动。'
         } else if (!analyzing) {
-          instructions += '你没有当前空间的写入权限，只能建议整理方案。'
+          instructions += '你没有当前空间共享资料的写入权限，不能提出资料修改。个人学习进度可在普通问答中单独更新。'
         }
         const assets = assetURLs([required, sources]).slice(0, 12)
         const images = assets.map((url) => core.assetData(userId, url, spaceId))
@@ -390,7 +426,7 @@ export function initAssistant(app, db, core, ai) {
           ai,
           userId,
           instructions + (analyzing ? examTask : '') + (parents ? parentTask : ''),
-          { message, history, scope, learning, required, sources, files: attached.files, urls, queries,
+          { message, history, scope, learning, study, required, sources, files: attached.files, urls, queries,
             editable: context?.editable, knownTopics: context?.knownTopics, parentTopics: parents?.topics },
           [...images, ...attached.images]
         )
@@ -402,17 +438,19 @@ export function initAssistant(app, db, core, ai) {
       supplied.length || response.practice?.source === 'select' ? core.materials(userId, spaceId) : []
     const allowed = references(supplied, materials)
     const citations = references(response.citations, allowed).slice(0, 8).map(label)
-    const organization = writable && !response.sourceMissing
+    const progress = !analyzing && !organizing && !study && !response.sourceMissing && response.progressChange
+      ? progressDraft(db, core, userId, spaceId, message, response.progressChange) : undefined
+    const organization = !progress && writable && !response.sourceMissing
       ? organizationDraft(response.changes, candidates) : undefined
     if (organizing && response.changes?.length && !organization)
       throw fail('AI 没有给出可应用的属性修改。资料保持原样，请指定资料和需要整理的字段后重试。', 502)
-    const practice = analyzing || organizing || organization ? undefined : suggestion(response.practice, {
+    const practice = analyzing || organizing || organization || progress ? undefined : suggestion(response.practice, {
       materials,
       allowed,
       required,
       citations,
       attachments,
-      files: attached.files,
+      files: attached.files, study, spaceId,
     })
     const reply = formatReactions(
       response.reply.replace(/\/api\/(assets|attachments)\/[\da-f-]{36}/gi, (url) =>
@@ -428,7 +466,10 @@ export function initAssistant(app, db, core, ai) {
       scope,
       search: search && !organizing,
       retrieval,
-      reply,
+      reply: progress ? progress.message : reply,
+      progress: progress?.proposal,
+      study,
+      needsStudyScope: !spaces.length && !analyzing && !organizing && response.needsStudyScope === true || undefined,
       citations,
       practice,
       exam,
@@ -455,7 +496,7 @@ export function initAssistant(app, db, core, ai) {
         id,
         requestId,
         JSON.stringify(pair),
-        JSON.stringify(analyzing ? [spaceId] : [...visible])
+        JSON.stringify(analyzing || progress ? unique([spaceId, ...visible]) : [...visible])
       )
       db.exec('COMMIT')
     } catch (err) {

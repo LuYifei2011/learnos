@@ -113,22 +113,32 @@ function App() {
     }
   }
   async function load(next, id, info = account, target) {
+    // An all-spaces study result can refer to a membership added in another tab.
+    if (!info.spaces.some(s => s.id === id)) {
+      const latest = await api('/me')
+      if (latest.user.id !== info.user.id || !latest.spaces.some(s => s.id === id))
+        throw new Error('当前账号无法访问这条空间记录。')
+      info = latest
+    }
     if (next === 'assistant') {
       setMaterials(await api('/spaces/' + id + '/materials'))
       setReference(null)
       setExamTarget(null)
     } else if (next !== 'library') {
       const list = await api('/study/' + id)
-      setSessions(list)
       if (next === 'practice') {
+        const selected = list.find(s => s.id === target?.session)
+        if (target?.studyLink && (!selected || target.position != null && !selected.items[target.position]))
+          throw new Error('这条练习记录已不可用')
         if (!list.length) setMaterials(await api('/spaces/' + id + '/materials'))
-        const session = list.find(s => s.id === target?.session) || list[0]
+        const session = selected || list[0]
         const item = target?.session && session?.id === target.session && session.items[target.position]
         // Never request an unopened position during navigation. Doing so could generate a new question.
         setPractice(!session ? null : item && item.id !== session.currentId
           ? await api('/practice/' + session.id + '/open', { position: target.position })
           : await api('/practice/' + session.id))
       }
+      setSessions(list)
     }
     localStorage.setItem('space/' + info.user.id, id)
     setAccount(info)
@@ -186,10 +196,16 @@ function App() {
     setPreview(await api('/spaces/' + spaceId + '/materials/' + id))
     setModal('material')
   })
-  const exam = (target) => run(async () => {
-    await load('assistant', spaceId)
+  const exam = (target, id = spaceId) => run(async () => {
+    await load('assistant', id)
     setExamTarget(target)
   })
+  function openStudyItem({ spaceId: id, target }) {
+    if (target.kind === 'exam') return exam(target, id)
+    if (target.kind === 'practice') run(() => load('practice', id, account, {
+      session: target.sessionId, position: target.position, studyLink: true,
+    }))
+  }
   function openSetup(proposal) {
     run(async () => {
       setMaterials(await api('/spaces/' + spaceId + '/materials'))
@@ -397,7 +413,7 @@ function App() {
         {page === 'assistant' && (
           <Assistant
             key={spaceId + (reference || '')}
-            {...{ space, materials, setMaterials, provider, configureAI, reference, openSetup, examTarget }}
+            {...{ space, materials, setMaterials, provider, configureAI, reference, openSetup, openStudyItem, examTarget }}
             showMap={() => navigate('dashboard')}
           />
         )}

@@ -12,7 +12,7 @@ const labels = {
 
 export function OrganizationScope({ count, available }) {
   const [show, setShow] = useState(false)
-  if (!available) return <p className="exam-hint muted">当前空间没有资料，请先在知识库添加或导入。</p>
+  if (!available) return <p className="exam-hint muted">当前空间还没有可整理的知识库资料。</p>
   return (
     <div className="org-scope">
       <button type="button" aria-describedby="org-help" aria-expanded={show}
@@ -22,11 +22,11 @@ export function OrganizationScope({ count, available }) {
         onFocus={e => e.currentTarget.matches(':focus-visible') && setShow(true)}
         onBlur={() => setShow(false)} onKeyDown={e => e.key === 'Escape' && setShow(false)}
       >
-        {count ? '只整理指定的 ' + count + ' 份完整资料' : '自动选取本空间最多 24 份资料摘要'}
+        {count ? '资料整理范围 · 指定的 ' + count + ' 份资料' : '资料整理范围 · 自动选取最多 24 份摘要'}
         <Info size={15} />
       </button>
       <span id="org-help" role="tooltip" hidden={!show}>
-        可通过「知识库」指定最多 8 份完整资料。AI 还会参考同学科已有的知识点名称，不附学习记录。确认后才会修改。
+        可通过「知识库」指定最多 8 份完整资料。确认后才会修改共享资料。个人学习进度可在普通问答中更新。
       </span>
     </div>
   )
