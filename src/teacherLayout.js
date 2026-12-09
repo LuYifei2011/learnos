@@ -20,10 +20,10 @@ function beside(r, [w, h], side, width, distance, shift = 0) {
   return [pos[0], pos[1], pos[0] + w, pos[1] + h]
 }
 
-export function layoutBoard(entries, sizes, fit, width, ink) {
+export function layoutBoard(entries, sizes, fit, width, ink, left = 0, top = 0) {
   const occupied = []
   let extent = null
-  const scale = (r) => r?.map((n) => n * fit)
+  const scale = (r) => r?.map((n, i) => (n - (i % 2 ? top : left)) * fit)
   const items = entries.map((e, i) => ({
     entry: e,
     type: e.type,

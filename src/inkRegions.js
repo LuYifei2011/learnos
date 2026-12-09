@@ -61,15 +61,17 @@ export function inkRegions(pixels) {
 }
 
 // Include an actual stroke edge so an arrow won't point between letters.
-export function regionTarget({ x1, y1, x2, y2, tips }, scale, x = (x1 + x2) / 2) {
+export function regionTarget({ x1, y1, x2, y2, tips }, scale, x = (x1 + x2) / 2, view) {
   const distance = ([u, v]) => Math.abs(u - x) + (v - y1) / 2
   const tip = tips.reduce((best, t) => (distance(t) < distance(best) ? t : best))
-  return [x1, y1, x2, y2, ...tip].map((n) => Math.round((n / scale) * 10) / 10)
+  return [x1, y1, x2, y2, ...tip].map((n, i) =>
+    Math.round((n / scale + ((i % 2 ? view?.top : view?.left) ?? 0)) * 10) / 10
+  )
 }
 
 // Position labels against the edges of their boxes, only in blank space.
 // Unlabelled ink stays readable and won't be offered as an annotation target.
-export function labelRegions(ctx, boxes, scale, top, dark) {
+export function labelRegions(ctx, boxes, scale, top, dark, view) {
   const obstacles = [...boxes]
   const regions = []
   const width = 48,
@@ -108,7 +110,7 @@ export function labelRegions(ctx, boxes, scale, top, dark) {
     if (!pos) continue
     const [x, y] = pos
     obstacles.push({ x1: x, y1: y, x2: x + width, y2: y + height })
-    regions.push(regionTarget(box, scale))
+    regions.push(regionTarget(box, scale, undefined, view))
     frames.push([x1 - 3, y1 - 3, x2 - x1 + 6, y2 - y1 + 6])
     ctx.fillStyle = ctx.strokeStyle
     ctx.fillRect(x, y, width, height)

@@ -2,8 +2,9 @@ import { questionPlacement } from './questionInk'
 import { historyAt } from '../shared/ink.js'
 import { placeMark } from '../shared/draftMarks.js'
 import { inkRegions, labelRegions, regionTarget } from './inkRegions'
+import { pageBounds } from './draftViewport'
 
-export { historyAt }
+export { historyAt, pageBounds }
 
 // Save the same pen color regardless of theme. Replays and snapshots project
 // it onto the current paper so even older strokes remain legible.
@@ -20,39 +21,12 @@ export function inkColor(color, dark) {
   return dark ? (inkPalette[color.toLowerCase()]?.dark ?? color) : color
 }
 
-const extents = new WeakMap()
-
-// Only written ink extends the sheet. Enlarging a panel or changing device
-// orientation must not add whitespace to its permanent bounds.
-export function pageBounds(events, page) {
-  let width = 1,
-    height = 1
-  for (const e of events) {
-    if (e.page !== page || e.type !== 'stroke' || e.tool === 'eraser') continue
-    if (!extents.has(e)) {
-      let right = 0,
-        bottom = 0
-      for (const [x, y] of e.points) {
-        right = Math.max(right, x)
-        bottom = Math.max(bottom, y)
-      }
-      extents.set(e, {
-        right: Math.min(e.width, right + e.size),
-        bottom: Math.min(e.height, bottom + e.size),
-      })
-    }
-    const extent = extents.get(e)
-    width = Math.max(width, extent.right)
-    height = Math.max(height, extent.bottom)
-  }
-  return { width, height }
-}
-
-export function drawStroke(ctx, event, scale, dark, until = Infinity, placement) {
+export function drawStroke(ctx, event, scale, dark, until = Infinity, placement, view) {
   const { points, size, color, tool } = event
   if (!points.length) return
   ctx.save()
   ctx.scale(scale, scale)
+  ctx.translate((event.paperX ?? 0) - (view?.left ?? 0), (event.paperY ?? 0) - (view?.top ?? 0))
   if (placement) {
     ctx.translate(placement.x, placement.y)
     ctx.scale(placement.scale, placement.scale)
@@ -140,11 +114,12 @@ export function buffer(width, height) {
 // when a single nearby ink group matches. Never rewrite the saved result.
 export function resolveLegacyMarks(marks, events, page) {
   if (marks.every((m) => m.region)) return marks
-  const { width, height } = pageBounds(events, page)
+  const view = pageBounds(events, page)
+  const { width, height } = view
   const scale = Math.min(2, 1536 / Math.max(width + 12, height + 12))
   const board = buffer(width * scale, height * scale)
   const ctx = board.getContext('2d')
-  for (const stroke of historyAt(events, page).strokes) drawStroke(ctx, stroke, scale, false)
+  for (const stroke of historyAt(events, page).strokes) drawStroke(ctx, stroke, scale, false, Infinity, undefined, view)
   const boxes = inkRegions(ctx.getImageData(0, 0, board.width, board.height))
   return marks.map((m) => {
     if (m.region) return m
@@ -152,10 +127,10 @@ export function resolveLegacyMarks(marks, events, page) {
     const y = m.type === 'arrow' ? m.y2 : (m.y1 + m.y2) / 2
     const options = []
     for (const b of boxes) {
-      const left = b.x1 / scale,
-        top = b.y1 / scale,
-        right = b.x2 / scale,
-        bottom = b.y2 / scale
+      const left = view.left + b.x1 / scale,
+        top = view.top + b.y1 / scale,
+        right = view.left + b.x2 / scale,
+        bottom = view.top + b.y2 / scale
       if (!(left <= x && x <= right)) continue
       const span = Math.abs(m.x2 - m.x1)
       if (m.type === 'circle' && (span > 2.5 * (right - left) || span < (right - left) / 2)) continue
@@ -166,7 +141,7 @@ export function resolveLegacyMarks(marks, events, page) {
     const [nearest, second] = options
     if (!nearest || (second && second.distance < nearest.distance + 12))
       return { page, text: m.text, type: 'unplaced' }
-    return { ...m, ...placeMark(m.type, regionTarget(nearest.box, scale, x * scale)) }
+    return { ...m, ...placeMark(m.type, regionTarget(nearest.box, scale, (x - view.left) * scale, view)) }
   })
 }
 
@@ -210,15 +185,15 @@ export async function captureHistory(events, content, maxImages, dark, finalOnly
   const captures = []
   for (const { index, final } of frames) {
     const { page, at, layer } = events[index]
-    const extent = layout ?? pageBounds(events, page)
+    const { strokes } = historyAt(events, page, index + 1)
+    const extent = layout ?? pageBounds(strokes, page)
     const width = layout ? extent.width : Math.max(220, extent.width + 12)
     const height = layout ? extent.height : Math.max(40, extent.height + 12)
     const scale = Math.min(2, (final ? 1536 : 1024) / Math.max(width, height))
     const board = buffer(width * scale, height * scale)
     const ink = board.getContext('2d')
-    const { strokes } = historyAt(events, page, index + 1)
     for (const stroke of strokes) {
-      drawStroke(ink, stroke, scale, dark, Infinity, placement?.(stroke))
+      drawStroke(ink, stroke, scale, dark, Infinity, placement?.(stroke), layout ? undefined : extent)
     }
     if (layer === 'blank' && !visibleInk(ink)) {
       board.width = 0
@@ -238,7 +213,7 @@ export async function captureHistory(events, content, maxImages, dark, finalOnly
     let regions
     if (numbered) {
       const boxes = inkRegions(ink.getImageData(0, 0, board.width, board.height))
-      regions = labelRegions(ctx, boxes, scale, top, dark)
+      regions = labelRegions(ctx, boxes, scale, top, dark, extent)
     }
     ctx.drawImage(board, 0, top)
     ctx.shadowColor = 'transparent'

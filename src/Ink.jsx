@@ -7,6 +7,9 @@ import {
   ChevronRight,
   Eraser,
   Highlighter,
+  Hand,
+  Maximize,
+  Minus,
   CirclePlay,
   MessageSquareText,
   MessagesSquare,
@@ -20,6 +23,8 @@ import {
   X,
 } from 'lucide-react'
 import { buffer, captureHistory, drawStroke, historyAt, inkColor, inkPalette, pageBounds } from './inkHistory'
+import { fitPage, homeView, minZoom, maxZoom, strokeBounds } from './draftViewport'
+import { useDraftViewport } from './useDraftViewport'
 import { anchorStroke, questionPlacement } from './questionInk'
 import { Annotations, Working } from './DraftReview'
 import { TeacherBoard } from './TeacherBoard'
@@ -40,6 +45,7 @@ const toolNames = {
 const tools = { pen: Pen, marker: Highlighter, eraser: Eraser }
 const sizes = { pen: [1.5, 2.5, 4], marker: [10, 16, 22], eraser: [12, 24, 36] }
 const maxPages = 8
+const homeBounds = { left: 0, top: 0, width: 1, height: 1 }
 const ignoreTouch = () => localStorage.getItem('ink/ignoreTouch') === 'true'
 
 function loadBrushes(layer) {
@@ -66,7 +72,7 @@ function Tool({ icon: Icon, label, ...props }) {
   )
 }
 
-function Brushes({ tool, setTool, style, update, dark, compact }) {
+function Brushes({ tool, setTool, style, update, dark, compact, hand, draft }) {
   const [open, setOpen] = useState(false)
   const anchor = useRef(null)
   useEffect(() => {
@@ -94,9 +100,9 @@ function Brushes({ tool, setTool, style, update, dark, compact }) {
           key={name}
           icon={Icon}
           label={toolNames[name]}
-          aria-pressed={tool === name}
+          aria-pressed={!hand && tool === name}
           onClick={() => {
-            setOpen(tool === name && !open)
+            setOpen(!hand && tool === name && !open)
             setTool(name)
           }}
         />
@@ -145,7 +151,7 @@ function Brushes({ tool, setTool, style, update, dark, compact }) {
             />{' '}
             忽略手指触摸
           </label>
-          <small className="ink-touch-tip">双指滚动题目，勾选后可用单指</small>
+          <small className="ink-touch-tip">{draft ? '双指平移或缩放，勾选后可用单指平移' : '双指滚动题目，勾选后可用单指'}</small>
         </div>
       )}
     </div>
@@ -258,22 +264,37 @@ export function Ink({
       historical: saved !== ink.length || latest !== source,
     }
   }, [log, page, selection, showReview, turns, timeline, chat, result])
-  const marks = useMemo(() => {
+  const savedMarks = useMemo(() => {
     const currentPage = !lesson && annotations ? annotations.filter((a) => a.page === page) : []
     return currentPage.length ? resolveLegacyMarks(currentPage, log, page) : []
   }, [annotations, log, page, lesson])
-  const reviewing = showReview && !!(lesson || work?.length || marks.length)
+  const reviewing = showReview && !!(lesson || work?.length || savedMarks.length)
   const pages = log.reduce((max, e) => Math.max(max, e.page), 1)
   const history = useMemo(
     () => (lesson ? historyAt(lesson.ink, page) : historyAt(log, page, count)),
     [log, page, count, lesson]
   )
-  const bounds = useMemo(() => !question && pageBounds(lesson?.ink ?? log, page), [question, lesson, log, page])
+  // A stable frame lets the whole replay share the same coordinates.
+  const frameEvents = replay || !draft ? log : history.strokes
+  const bounds = useMemo(() => question ? homeBounds : pageBounds(frameEvents, page), [question, frameEvents, page])
+  const left = Math.min(bounds.left, ...savedMarks.map((m) => Math.min(m.x1 ?? bounds.left, m.x2 ?? bounds.left)))
+  const paperTop = Math.min(bounds.top, ...savedMarks.map((m) => Math.min(m.y1 ?? bounds.top, m.y2 ?? bounds.top)))
+  const marks = useMemo(
+    () => savedMarks.map((m) => m.type === 'unplaced' ? m : {
+      ...m,
+      x1: m.x1 - left,
+      x2: m.x2 - left,
+      y1: m.y1 - paperTop,
+      y2: m.y2 - paperTop,
+    }),
+    [savedMarks, left, paperTop]
+  )
   const area = useRef(null)
   const board = useRef(null)
   const content = useRef(null)
   const cached = useRef(null)
   const rendered = useRef([])
+  const renderedOrigin = useRef(homeView)
   const pixelScale = useRef(1)
   const renderedDark = useRef(dark)
   const current = useRef(null)
@@ -283,36 +304,56 @@ export function Ink({
   const dimensions = useDimensions(area)
   const { width, height } = dimensions
 
+  const navigable = draft && active && !reviewing && !selection && !replay
+  const overview = useMemo(
+    () => draft && history.strokes.some((s) => s.tool !== 'eraser') ? fitPage(bounds, width, height) : homeView,
+    [draft, history.strokes, bounds, width, height]
+  )
+  const lastWritten = draft && !readOnly && history.strokes.at(-1)
+  // Resume close enough to read the latest work even if two notes are miles apart.
+  const initialView = lastWritten && lastWritten.paperX !== undefined && width
+    ? { left: lastWritten.paperX, top: lastWritten.paperY, scale: Math.min(maxZoom, width / lastWritten.width) }
+    : overview
+  const viewport = useDraftViewport(board, navigable, page + '/' + !!readOnly, initialView, current)
+
   // Make room on the paper after the last written line. Trim only the
   // surrounding whitespace: the canvas and its overlay keep a common origin.
   const trim = useMemo(() => {
     if (!reviewing) return
     let top = Infinity,
-      bottom = 0
+      bottom = -Infinity
     for (const stroke of history.strokes) {
       if (stroke.tool === 'eraser') continue
-      for (const [, y] of stroke.points) {
-        top = Math.min(top, y - stroke.size)
-        bottom = Math.max(bottom, Math.min(stroke.height, y + stroke.size))
-      }
+      const box = strokeBounds(stroke)
+      top = Math.min(top, box.top)
+      bottom = Math.max(bottom, box.bottom)
     }
+    top -= paperTop
+    bottom = Math.max(0, bottom - paperTop)
     for (const m of marks) {
       if (m.type === 'unplaced') continue
       top = Math.min(top, m.y1, m.y2)
       bottom = Math.max(bottom, m.y1, m.y2)
     }
     return { top, bottom }
-  }, [reviewing, history, marks])
+  }, [reviewing, history, marks, paperTop])
 
-  // Draft strokes share one coordinate system. Extra room expands the
-  // writable area; tight panels scale all ink down uniformly.
+  // Review and replay frame the page together with its saved annotations.
   let fit = 1,
     layout
-  if (!question && width && height) {
+  const origin = navigable ? viewport.view : draft ? { left, top: paperTop } : homeView
+  if (navigable) {
+    fit = viewport.view.scale
+    const spacing = 20 * fit * Math.max(1, Math.ceil(0.4 / fit))
+    layout = {
+      backgroundSize: spacing + 'px ' + spacing + 'px',
+      backgroundPosition: (-origin.left * fit) % spacing + 'px ' + (-origin.top * fit) % spacing + 'px',
+    }
+  } else if (!question && width && height) {
     const first = log.find((e) => e.page === page && e.type === 'stroke')
     const natural = readOnly && first ? Math.max(1, Math.min(width / first.width, height / first.height)) : 1
-    const right = Math.max(bounds.width, ...marks.map((m) => Math.max(m.x1 ?? 0, m.x2 ?? 0)))
-    const bottom = Math.max(bounds.height, ...marks.map((m) => Math.max(m.y1 ?? 0, m.y2 ?? 0)))
+    const right = Math.max(bounds.left + bounds.width - left, ...marks.map((m) => Math.max(m.x1 ?? 0, m.x2 ?? 0)))
+    const bottom = Math.max(bounds.top + bounds.height - paperTop, ...marks.map((m) => Math.max(m.y1 ?? 0, m.y2 ?? 0)))
     fit = Math.min(natural, (lesson ? Math.max(1, width - 10) : width) / right, height / bottom)
     // Leave room beside circles at the paper edge. Clamping a pin back
     // inside that circle would hide precisely the symbol being corrected.
@@ -323,8 +364,7 @@ export function Ink({
     }
     const spacing = 20 * fit * Math.max(1, Math.ceil(0.4 / fit))
     layout = {
-      maxWidth: 8192 * fit,
-      maxHeight: 8192 * fit,
+      ...(!draft && { maxWidth: 8192 * fit, maxHeight: 8192 * fit }),
       backgroundSize: spacing + 'px ' + spacing + 'px',
       ...(trim && {
         height: trim.bottom ? Math.ceil(trim.bottom * fit) + 20 : 0,
@@ -349,7 +389,7 @@ export function Ink({
     ctx.clearRect(0, 0, canvas.width, canvas.height)
     ctx.drawImage(cached.current, 0, 0)
     if (stroke)
-      drawStroke(ctx, stroke, pixelScale.current, renderedDark.current, until, placement.current?.(stroke))
+      drawStroke(ctx, stroke, pixelScale.current, renderedDark.current, until, placement.current?.(stroke), renderedOrigin.current)
   }
 
   useLayoutEffect(() => {
@@ -395,18 +435,27 @@ export function Ink({
     const scale = (w * fit) / (question ? rect.width : canvas.clientWidth)
     const extendsPage =
       scale === pixelScale.current &&
+      origin.left === renderedOrigin.current.left && origin.top === renderedOrigin.current.top &&
       dark === renderedDark.current &&
       rendered.current.every((s, i) => history.strokes[i] === s)
     pixelScale.current = scale
+    renderedOrigin.current = origin
     renderedDark.current = dark
     if (!extendsPage) ctx.clearRect(0, 0, w, h)
     for (let i = extendsPage ? rendered.current.length : 0; i < history.strokes.length; i++) {
       const stroke = history.strokes[i]
-      drawStroke(ctx, stroke, scale, dark, Infinity, placement.current?.(stroke))
+      if (navigable) {
+        const box = strokeBounds(stroke)
+        if (
+          box.right < origin.left || box.bottom < origin.top ||
+          box.left > origin.left + w / scale || box.top > origin.top + h / scale
+        ) continue
+      }
+      drawStroke(ctx, stroke, scale, dark, Infinity, placement.current?.(stroke), origin)
     }
     rendered.current = history.strokes
     paint()
-  }, [history, dimensions, fit, drawable, playing, dark, trim])
+  }, [history, dimensions, fit, drawable, playing, dark, trim, origin.left, origin.top, navigable])
 
   // Replay the recorded pressure and relative timing inside each stroke.
   // Compress long pauses between operations.
@@ -504,7 +553,7 @@ export function Ink({
   function start(e) {
     const kind = e.pointerType
     const erasing = kind === 'pen' && (e.buttons & 32 || e.button === 5)
-    if (!drawable || (!erasing && e.button !== 0)) return
+    if ((!drawable && !navigable) || (!erasing && e.button !== 0 && !(navigable && e.button === 1))) return
     const canvas = board.current
     if (kind === 'touch') {
       if (
@@ -515,6 +564,20 @@ export function Ink({
         performance.now() - lastPen.current < 800
       )
         return
+    }
+    if (navigable) {
+      if (current.current && current.current.kind !== 'touch') return
+      if (viewport.start(e, !drawable || (kind === 'touch' && ignoreTouch()))) {
+        current.current = null
+        paint()
+        e.preventDefault()
+        return
+      }
+      // Freeze the starting frame before the new ink changes the page bounds.
+      viewport.setView(viewport.view)
+    }
+    if (!drawable) return
+    if (kind === 'touch') {
       const ignore = ignoreTouch()
       if (!draft && (ignore || current.current?.kind === 'touch')) {
         // The second finger turns the pending line into a scroll gesture.
@@ -543,6 +606,7 @@ export function Ink({
       size: styles[brush].size / fit,
       width: question ? rect.width : canvas.clientWidth / fit,
       height: question ? rect.height : canvas.clientHeight / fit,
+      ...(draft && { paperX: origin.left, paperY: origin.top }),
       points: [],
     }
     current.current = { id: e.pointerId, kind, origin: e.timeStamp, stroke }
@@ -552,6 +616,7 @@ export function Ink({
   }
 
   function move(e) {
+    if (navigable && viewport.move(e)) return
     if (pan.current?.id === e.pointerId) {
       const { scroller, y } = pan.current
       if (scroller) scroller.scrollTop += y - e.clientY
@@ -567,6 +632,7 @@ export function Ink({
   }
 
   function end(e) {
+    if (navigable && viewport.end(e)) return
     if (pan.current?.id === e.pointerId) pan.current = null
     if (e.pointerId !== current.current?.id) return
     if (e.type === 'pointerup') move(e)
@@ -629,7 +695,12 @@ export function Ink({
             <>
               <Brushes
                 tool={tool}
-                setTool={setTool}
+                setTool={(name) => {
+                  viewport.setHand(false)
+                  setTool(name)
+                }}
+                hand={draft && viewport.hand}
+                draft={draft}
                 style={styles[tool]}
                 dark={dark}
                 update={updateBrush}
@@ -739,7 +810,7 @@ export function Ink({
           <canvas
             aria-label={label}
             ref={board}
-            className={drawable ? 'ink-live' : ''}
+            className={drawable || navigable ? 'ink-live' + (navigable && (viewport.hand || readOnly) ? ' ink-hand' : '') : ''}
             onContextMenu={(e) => e.preventDefault()}
             onPointerDown={start}
             onPointerMove={move}
@@ -754,6 +825,8 @@ export function Ink({
             <TeacherBoard
               entries={lesson.entries}
               strokes={history.strokes}
+              left={left}
+              top={paperTop}
               width={width}
               fit={fit}
               onBounds={setExtents}
@@ -764,6 +837,17 @@ export function Ink({
       </div>
       {draft && (
         <div className="ink-pages">
+          {navigable && (
+            <div className="ink-navigation" role="group" aria-label="草稿纸视图" title="滚轮平移，按住 Ctrl 或 ⌘ 滚动缩放">
+              {drawable && <Tool icon={Hand} label="拖动平移" aria-pressed={viewport.hand} onClick={() => viewport.setHand(!viewport.hand)} />}
+              <Tool icon={Minus} label="缩小草稿纸" disabled={fit <= minZoom} onClick={() => viewport.zoom(0.8)} />
+              <button type="button" className="ink-zoom" title="恢复到 100%" aria-label="恢复到 100%" onClick={() => viewport.zoom(1 / fit)}>
+                {fit < 0.005 ? '<1' : Math.round(fit * 100)}%
+              </button>
+              <Tool icon={Plus} label="放大草稿纸" disabled={fit >= maxZoom} onClick={() => viewport.zoom(1.25)} />
+              <Tool icon={Maximize} label="显示全部笔迹" onClick={() => viewport.setView(overview)} />
+            </div>
+          )}
           <Tool
             label="上一页"
             icon={ChevronLeft}

@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { draftMaps, projectAnnotations } from '../server/draftAnnotations.js'
 import { grade } from '../server/tutor.js'
 import { inkRegions, regionTarget } from '../src/inkRegions.js'
 
@@ -72,4 +73,15 @@ test('grade anchors a correction to current visible ink, never model coordinates
   assert.equal(circle.text, mark.text)
   assert.ok(circle.x1 < 800 && circle.x2 > 851)
   assert.ok(circle.y1 < 176 && circle.y2 > 205 && circle.y2 < 220)
+})
+
+test('a correction on distant paper stays anchored after the snapshot is cropped and scaled', () => {
+  const cropped = { left: -23000, top: 12000 }
+  const box = { x1: 50, y1: 20, x2: 90, y2: 32, tips: [[72, 20]] }
+  const region = regionTarget(box, 2, undefined, cropped)
+  const frame = { page: 1, at: 7, layer: 'draft', final: true, draftMap: { regions: [region] } }
+  const maps = draftMaps([frame], new Map([['draft/1', 7]]))
+  const [mark] = projectAnnotations([{ page: 1, type: 'circle', region: 'R1', text: '检查符号' }], maps)
+  assert.deepEqual([mark.x1, mark.x2], [-22980, -22950])
+  assert.ok(mark.y1 < 12010 && mark.y2 > 12016)
 })

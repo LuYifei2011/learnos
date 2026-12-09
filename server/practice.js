@@ -139,6 +139,8 @@ function validateEvent(event, question) {
   expect(
     ['pen', 'marker', 'eraser'].includes(event.tool) &&
       [event.width, event.height, event.size].every((n) => Number.isFinite(n) && n > 0) &&
+      ((event.paperX === undefined && event.paperY === undefined) ||
+        (event.layer === 'draft' && Number.isFinite(event.paperX) && Number.isFinite(event.paperY))) &&
       typeof event.color === 'string' &&
       /^#[0-9a-f]{6}$/i.test(event.color) &&
       Array.isArray(event.points) &&

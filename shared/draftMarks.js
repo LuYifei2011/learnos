@@ -2,8 +2,8 @@
 export function placeMark(type, [left, top, right, bottom, tipX, tipY]) {
   switch (type) {
     case 'circle': {
-      const dx = Math.min(left, 2 + (right - left) * 0.15)
-      const dy = Math.min(top, 2 + (bottom - top) * 0.15)
+      const dx = 2 + (right - left) * 0.15
+      const dy = 2 + (bottom - top) * 0.15
       return { x1: left - dx, y1: top - dy, x2: right + dx, y2: bottom + dy }
     }
     case 'arrow': {

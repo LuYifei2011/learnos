@@ -11,7 +11,7 @@ export function draftMaps(captures, pages) {
       if (
         Array.isArray(box) &&
         box.length === 6 &&
-        box.every((n) => Number.isFinite(n) && n >= 0 && n <= 8192 + 8) &&
+        box.every(Number.isFinite) &&
         box[4] >= box[0] &&
         box[4] < box[2] &&
         box[5] >= box[1] &&

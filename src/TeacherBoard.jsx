@@ -6,13 +6,14 @@ import './teacherBoard.css'
 
 // An integral alpha mask makes every "would this cover handwriting?" test
 // constant time, including where part of a stroke has been erased.
-function handwriting(strokes, fit, width) {
+function handwriting(strokes, fit, width, origin) {
   if (!strokes.length) return { occupied: () => false, top: 0, bottom: 0 }
-  const height = pageBounds(strokes, strokes[0].page).height * fit
+  const bounds = pageBounds(strokes, strokes[0].page)
+  const height = (bounds.top + bounds.height - origin.top) * fit
   const scale = Math.min(0.5, 1536 / Math.max(width, height))
   const canvas = buffer(Math.ceil(width * scale), Math.ceil(height * scale))
   const ctx = canvas.getContext('2d')
-  for (const stroke of strokes) drawStroke(ctx, stroke, fit * scale, false)
+  for (const stroke of strokes) drawStroke(ctx, stroke, fit * scale, false, Infinity, undefined, origin)
   const w = canvas.width,
     h = canvas.height
   const { data } = ctx.getImageData(0, 0, w, h)
@@ -80,13 +81,13 @@ function Marks({ item }) {
   )
 }
 
-export function TeacherBoard({ entries, strokes, fit, width, onBounds }) {
+export function TeacherBoard({ entries, strokes, fit, width, left, top: paperTop, onBounds }) {
   const root = useRef()
   const [sizes, setSizes] = useState([])
-  const ink = useMemo(() => handwriting(strokes, fit, width), [strokes, fit, width])
+  const ink = useMemo(() => handwriting(strokes, fit, width, { left, top: paperTop }), [strokes, fit, width, left, paperTop])
   const { items, top, bottom } = useMemo(
-    () => layoutBoard(entries, sizes, fit, width, ink),
-    [entries, sizes, fit, width, ink]
+    () => layoutBoard(entries, sizes, fit, width, ink, left, paperTop),
+    [entries, sizes, fit, width, ink, left, paperTop]
   )
 
   // Measure the rendered math and diagrams, including late font/image loads.
