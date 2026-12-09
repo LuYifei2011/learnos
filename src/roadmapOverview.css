@@ -1,0 +1,64 @@
+.road-workspace[data-overview] {
+  grid-template-columns: minmax(0, 1fr);
+  align-items: stretch;
+}
+@media (width >= 60em) {
+  .road-workspace[data-overview][data-detail] { grid-template-columns: minmax(0, 1fr) minmax(16rem, 30%); }
+  .road-workspace[data-overview] .road-main { max-height: 36rem; overflow: auto; border-left: 1px solid var(--line); }
+  .road-workspace[data-overview] .road-detail { padding: 14px; }
+  .roadmap[data-fullscreen] .road-workspace[data-overview] .road-main { max-height: none; }
+}
+.map-overview { display: flex; flex-direction: column; min-width: 0; }
+.overview-tools, .overview-zoom, .overview-results, .overview-group, .overview-group button, .overview-legend {
+  display: flex; align-items: center; gap: 6px;
+}
+.overview-tools { padding: 8px 4px; flex-wrap: wrap; gap: 6px 12px; }
+.overview-tools button, .overview-group button { min-height: 34px; }
+.overview-tools button svg, .overview-group svg { width: 16px; height: 16px; }
+.overview-search { position: relative; flex: 1 1 10rem; max-width: 20rem; min-width: 0; }
+.overview-search svg { position: absolute; top: 50%; left: 9px; transform: translateY(-50%); color: var(--muted); }
+.overview-search input[type=search] { width: 100%; padding: 6px 8px 6px 32px; min-height: 34px; }
+.overview-zoom { margin-left: auto; }
+.overview-results button, .overview-zoom button { display: grid; place-items: center; width: 34px; border-radius: 6px; }
+.overview-tools button:hover, .overview-group button:hover { background: var(--hover); }
+.overview-zoom output { font-size: var(--type-12); min-width: 4ch; text-align: center; font-variant-numeric: tabular-nums; }
+.overview-viewport {
+  position: relative; overflow: clip; flex: 1 0 auto; min-height: clamp(18rem, 49vh, 31rem);
+  touch-action: none; user-select: none; cursor: grab; isolation: isolate;
+  background: radial-gradient(circle at 1px 1px, var(--line) 1px, transparent 1px) 0 0 / 17px 17px var(--bar);
+  border-block: 1px solid var(--line);
+}
+.overview-viewport:active { cursor: grabbing; }
+.overview-world { position: absolute; top: 0; left: 0; transform-origin: 0 0; }
+.overview-world > svg { position: absolute; inset: 0; pointer-events: none; }
+.overview-edge { stroke: var(--muted); stroke-width: 1.4; fill: none; opacity: .7; }
+.overview-edge:not([data-kind="material"], [data-kind="parent"]) { stroke-dasharray: 5 4; }
+.overview-edge[data-kind="parent"] { stroke-dasharray: 2 4; }
+.overview-edge[data-selected] { stroke: var(--blue); stroke-width: 2.5; opacity: 1; }
+.overview-group, .overview-node { position: absolute; }
+.overview-group { white-space: nowrap; height: 32px; }
+.overview-group button { font-weight: 650; }
+.overview-node {
+  display: flex; align-items: center; gap: 8px; text-align: left; padding: 4px 10px;
+  background: var(--surface); border: 1px solid var(--stroke); border-radius: 8px;
+  box-shadow: 0 1px 2px #0001;
+}
+.overview-node span {
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  overflow: hidden; overflow-wrap: anywhere; line-height: 1.3;
+}
+.overview-node[data-neighbor], .overview-node:hover { border-color: var(--blue); }
+.overview-node[aria-current] { background: var(--tint); border: 2px solid var(--blue); color: var(--blue); }
+.overview-legend { padding: 8px; gap: 16px; flex-wrap: wrap; font-size: var(--type-12); color: var(--secondary); }
+.overview-legend span::before { display: inline-block; content: ''; width: 18px; border-top: 2px solid; margin-right: 5px; vertical-align: middle; }
+.overview-legend span:nth-child(2)::before { border-top-style: dashed; }
+.overview-legend span:nth-child(3)::before { border-top-style: dotted; }
+@media (width < 60em) {
+  .roadmap[data-fullscreen] .road-workspace[data-overview] { display: block; }
+  .roadmap[data-fullscreen] .overview-viewport { min-height: 52dvh; }
+}
+@media (any-pointer: coarse) {
+  .overview-tools button { min-width: 40px; min-height: 40px; }
+}
+.overview-world[data-selection] .overview-edge:not([data-selected]) { opacity: .3; }
+.road-target .overview-close { order: 1; flex-shrink: 0; }
