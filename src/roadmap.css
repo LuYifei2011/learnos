@@ -549,6 +549,6 @@
   .roadmap[data-fullscreen] .road-workspace { grid-template-rows: minmax(0, 1fr); }
   .roadmap[data-fullscreen] .road-main { overflow: auto; }
 }
-body:has(.roadmap[data-fullscreen="page"]) { overflow: hidden; }
-#root:has(.roadmap[data-fullscreen="page"]) > .site-header,
-.report:has(> .roadmap[data-fullscreen="page"]) > :not(.roadmap) { display: none; }
+body:has(.roadmap[data-fullscreen]) { overflow: hidden; }
+#root:has(.roadmap[data-fullscreen]) > .site-header,
+.report:has(> .roadmap[data-fullscreen]) > :not(.roadmap) { display: none; }

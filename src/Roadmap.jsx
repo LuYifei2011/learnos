@@ -274,46 +274,20 @@ function MapView({ space, openSetup, exam, places, placeKey, ...actions }) {
   const [status, setStatus] = useState('')
   const [selected, setSelected] = useState(saved?.selected || '')
   const [collapsed, setCollapsed] = useState(new Set())
-  const mapRef = useRef(null)
   const toggleRef = useRef(null)
-  const [fullscreen, setFullscreen] = useState('')
+  const [fullscreen, setFullscreen] = useState(false)
 
   useEffect(() => {
-    function syncFullscreen() {
-      setFullscreen(document.fullscreenElement === mapRef.current ? 'native' : '')
-    }
-    document.addEventListener('fullscreenchange', syncFullscreen)
-    return () => document.removeEventListener('fullscreenchange', syncFullscreen)
-  }, [])
-
-  useEffect(() => {
-    if (fullscreen !== 'page') return
+    if (!fullscreen) return
     function escape(event) {
       if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('dialog[open]')) return
       event.preventDefault()
-      setFullscreen('')
+      setFullscreen(false)
       toggleRef.current?.focus({ preventScroll: true })
     }
     window.addEventListener('keydown', escape)
     return () => window.removeEventListener('keydown', escape)
   }, [fullscreen])
-
-  async function toggleFullscreen() {
-    const map = mapRef.current
-    if (document.fullscreenElement === map) {
-      await document.exitFullscreen()
-    } else if (fullscreen === 'page') {
-      setFullscreen('')
-    } else {
-      if (document.fullscreenEnabled && map.requestFullscreen) {
-        try {
-          await map.requestFullscreen()
-          return
-        } catch { /* The embedding page or browser can decline native fullscreen. */ }
-      }
-      setFullscreen('page')
-    }
-  }
 
   async function load(body) {
     setError('')
@@ -461,7 +435,7 @@ function MapView({ space, openSetup, exam, places, placeKey, ...actions }) {
   }
 
   return (
-    <section ref={mapRef} className="roadmap" data-fullscreen={fullscreen || undefined} aria-label="学习地图">
+    <section className="roadmap" data-fullscreen={fullscreen || undefined} aria-label="学习地图">
       <div className="road-header">
         <h2>学习地图</h2>
         {nodes.length > 0 && (
@@ -506,7 +480,7 @@ function MapView({ space, openSetup, exam, places, placeKey, ...actions }) {
             <FileScan />
             分析考卷
           </button>
-          <button ref={toggleRef} className="link" onClick={toggleFullscreen}>
+          <button ref={toggleRef} className="link" onClick={() => setFullscreen(value => !value)}>
             {fullscreen ? <Minimize /> : <Maximize />}
             {fullscreen ? '退出全屏' : '全屏'}
           </button>
