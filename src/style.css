@@ -545,6 +545,18 @@ body:has(.exercise-footer) .toast {
   border-bottom: 1px solid var(--line);
   background: var(--surface);
 }
+/* Give WebKit an opaque top edge for the standalone status bar. */
+@media (display-mode: standalone) {
+  .site-header {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    padding-top: var(--header-inset);
+  }
+  :root {
+    --header-inset: env(safe-area-inset-top, 0px);
+  }
+}
 .header-wrap,
 .shell {
   width: calc(100% - clamp(24px, 3vw, 48px));
@@ -769,7 +781,7 @@ body:has(.exercise-footer) .toast {
 .shell:has(.workspace) {
   display: flex;
   flex-direction: column;
-  height: calc(100dvh - var(--nav-height) - 1px);
+  height: calc(100dvh - var(--nav-height) - var(--header-inset, 0px) - 1px);
   min-height: 380px;
   padding-bottom: env(safe-area-inset-bottom);
 }

@@ -88,7 +88,7 @@
 }
 
 .assistant-page {
-  height: calc(100dvh - var(--nav-height) - 1px);
+  height: calc(100dvh - var(--nav-height) - var(--header-inset, 0px) - 1px);
   min-height: 300px;
   display: flex;
   overflow: hidden;
