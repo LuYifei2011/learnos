@@ -36,11 +36,11 @@ import { Rich } from './Rich'
 import { Ink } from './Ink'
 import { Blanks } from './Blanks'
 import { OptionNote } from './OptionNote'
-import { Modal, time, sourceLabels, masteryLabels, adaptiveEndLabel, phaseLabels } from './ui'
+import { Modal, time, sourceName, masteryLabels, adaptiveEndLabel, phaseLabels } from './ui'
 import { LearningPath } from './LearningPath'
 import { useWorksheetGeneration, Worksheet, WorksheetWait } from './Worksheet'
 import { mainGoal, repairGoal } from '../shared/adaptive'
-import { hasInk } from '../shared/worksheet'
+import { hasAnswer, hasInk } from '../shared/worksheet'
 import { api, requestId } from './api'
 import { Attachments, useAttachments } from './Attachments'
 import { useDraft } from './useDraft'
@@ -294,15 +294,17 @@ function Tutor({ item, active, send, sending, busy, attach, setAttach, inputRef,
             <img src="/tutor.webp" alt="" />
             <h2>你好，我是 AI 助教</h2>
             <p>遇到难题，我们一起想想。</p>
-            <div className="suggestions">
-              {prompts.map(([Icon, label]) => (
-                <button key={label} disabled={locked} onClick={() => ask(label)}>
-                  <Icon />
-                  {label}
-                  <ChevronRight />
-                </button>
-              ))}
-            </div>
+            {!message && !files.attachments.length && (
+              <div className="suggestions">
+                {prompts.map(([Icon, label]) => (
+                  <button key={label} disabled={locked} onClick={() => ask(label)}>
+                    <Icon />
+                    {label}
+                    <ChevronRight />
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         )}
         {item.chat.map((pair) => (
@@ -885,15 +887,7 @@ export function Practice({
   function submit(local = localGrading) {
     if (asking) return notify('助教还在回答，稍后即可提交批改。')
     if (result && !provider.ready) return configureAI()
-    const answered = Array.isArray(state.answer)
-      ? state.answer.some((s, i) => !handwritten.includes(i + 1) && answerText(s)?.trim())
-      : answerText(state.answer)?.trim()
-    if (
-      !answered &&
-      !handwritten.length &&
-      !events.some((e) => e.type === 'stroke' && e.layer !== 'blank') &&
-      !Object.keys(state.values).length
-    )
+    if (!handwritten.length && !hasAnswer(state, events))
       return notify('请先作答，或在草稿纸上写下答案。')
     act('grade', async () => {
       let graded
@@ -1415,7 +1409,7 @@ export function Practice({
       {modal === 'sheet' && !progress && !worksheet && (
         <Modal title="答题卡" onClose={() => setModal('')}>
           <p>
-            {config.example ? '例题练习' : sourceLabels[config.source]} · 已提交 {items.filter((i) => i.result).length} / {config.count} 题
+            {sourceName(config)} · 已提交 {items.filter((i) => i.result).length} / {config.count} 题
           </p>
           <QuestionSources item={item} />
           <div className="sheet-grid">
@@ -1443,7 +1437,9 @@ export function Practice({
               )
             })}
           </div>
-          <small className="muted">题目会按练习进度逐道开启。</small>
+          <small className="muted">
+            {config.retry ? '按选题顺序重练，使用参考答案核对或自评。' : '题目会按练习进度逐道开启。'}
+          </small>
         </Modal>
       )}
       {modal === 'timeline' && (

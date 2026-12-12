@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { setup } from '../fixtures/server.js'
+import { historyGroups } from '../shared/study.js'
 
 const base = { source: 'generate', worksheet: true, subject: '数学', topic: '乘方' }
 const question = n => ({
@@ -57,6 +58,10 @@ test('handing in a worksheet locks every answer, keeps ink evidence and resumes 
   assert.ok(partial.session.submittedAt)
   assert.equal(partial.session.items[1].result.skipped, true)
   assert.equal(partial.session.items[2].independent, true)
+  const history = session => historyGroups(session.items.map(i => ({ ...i, session })), '', '')
+  const waiting = history(partial.session)
+  assert.deepEqual(waiting.pending.map(i => i.id), [item.id])
+  assert.equal(waiting.open.length, 0)
   await assert.rejects(user(q1, {
     revision: partial.session.items[0].revision, saveId: 'change', state,
   }, 'PUT'), { status: 409 })
@@ -67,6 +72,7 @@ test('handing in a worksheet locks every answer, keeps ink evidence and resumes 
   assert.equal(first.assisted, true)
   assert.equal(first.mastery, 'review')
   assert.equal(first.gap.focus, '负数相乘')
+  assert.deepEqual(history(complete.session).mistakes.map(i => i.id), [item.id])
   assert.deepEqual(call.images, [picture])
   assert.equal(call.data.chat[0].reply, '想想底数。')
   await user(path + '/submit', {})

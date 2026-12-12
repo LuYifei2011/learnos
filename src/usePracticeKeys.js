@@ -24,7 +24,8 @@ export function usePracticeKeys({ sheet, enabled, onPrimary, readOnly }) {
       if (!root || root.closest('[inert]') || document.querySelector('dialog[open], .popover, .ink-palette'))
         return
       const target = e.target
-      const background = target === document.body || target === root
+      // Navigation focuses main, and drawing on the canvas can leave focus there.
+      const background = target === document.body || target === root || target === root.closest('main')
       if (!(target instanceof HTMLElement) || (!background && !root.closest('.workspace')?.contains(target))) return
 
       // Opt in built-in answer controls only. Embedded widgets, toolbars and

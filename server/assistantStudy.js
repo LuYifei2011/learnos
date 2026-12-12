@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { compareReviews, reviewQueue } from '../shared/review.js'
+import { isMistake } from '../shared/study.js'
 import { searchText, topicKey } from '../shared/topics.js'
 import { confirmedExams } from './exams.js'
 import { roadmap } from './roadmap.js'
@@ -34,7 +35,7 @@ function practiceRecords(sessions, { kind, matchesSubject, matchesKeyword, exclu
     }
     for (const [position, item] of items.entries()) {
       const grade = item.result
-      if (!grade || grade.skipped || (grade.correct !== false && grade.reasoningValid !== false)) continue
+      if (!isMistake(item)) continue
       const subject = item.subject || config.subject
       const topic = item.tags[0] || config.topic
       if (!matchesSubject(subject) || !matchesKeyword([item.title, subject, ...item.tags, topic, item.prompt, grade.feedback])) continue

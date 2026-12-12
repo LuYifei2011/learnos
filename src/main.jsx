@@ -68,6 +68,7 @@ function App() {
   const lock = useRef(false)
   const beforeLeave = useRef(null)
   const mapPlaces = useRef(new Map())
+  const historyPlaces = useRef(new Map())
   const libraryPlaces = useRef(new Map())
   const timeout = useRef()
   const actions = useRef()
@@ -421,8 +422,10 @@ function App() {
           <Report
             key={user.id + spaceId + page}
             places={mapPlaces.current}
+            historyPlaces={historyPlaces.current}
             placeKey={user.id + '/' + spaceId}
-            {...{ page, sessions, resume, setup, navigate, space, material, exam, openSetup }}
+            {...{ page, sessions, resume, setup, navigate, space, material, exam, openSetup, busy }}
+            retry={itemIds => run(async () => openExercise(await api('/study/' + spaceId + '/retry', { itemIds })))}
             practice={(config, materialId) => run(() => start(config, materialId))}
             example={() => run(async () => openExercise(await api('/study/' + spaceId + '/example', {})))}
           />
@@ -436,7 +439,7 @@ function App() {
           materials={materials}
           initial={
             suggestion ||
-            (page === 'practice' && !practice?.session.config.worksheet
+            (page === 'practice' && !practice?.session.config.worksheet && !practice?.session.config.retry
               ? { ...practice?.session.config, source: 'generate', materialIds: [], attachments: [] }
               : undefined)
           }

@@ -1,10 +1,11 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
-import { pickQuestion, generateWorksheet, grade, hint, validInkPage, worksheetFrames } from './tutor.js'
+import { pickQuestion, generateWorksheet, grade, hint, validInkPage, worksheetFrames, questionKey } from './tutor.js'
 import { gradingTopics } from './parents.js'
 import { paperFor } from './paperFor.js'
 import { adaptiveProgress, independentSuccess, mainGoal, defaultLimit } from '../shared/adaptive.js'
 import { hasAnswer, hasInk } from '../shared/worksheet.js'
+import { retryLimit } from '../shared/study.js'
 import { bankExample } from '../shared/bankExample.js'
 
 const encode = JSON.stringify
@@ -253,16 +254,9 @@ export function initPractice(app, db, core, ai) {
   function log(id, kind, entry) {
     sql('INSERT INTO journal(itemId,kind,entry) VALUES(?,?,?)').run(id, kind, encode(entry))
   }
-  function summarize(row, config) {
-    const {
-      title,
-      tags,
-      subject,
-      materialId,
-      path,
-      questionKey,
-      question: { kind, level, prompt },
-    } = decode(row.snapshot)
+  function summarize(row, config, history) {
+    const { title, tags, subject, materialId, path, questionKey: key, question } = decode(row.snapshot)
+    const { kind, level, prompt } = question
     const state = readState(row.state)
     const { elapsed, flag, uncertain } = state
     const grade = decode(row.result)
@@ -276,8 +270,8 @@ export function initPractice(app, db, core, ai) {
       level,
       prompt,
       id: row.id,
-      ...((config.adaptive || config.worksheet) && {
-        path, questionKey, independent: independentSuccess(grade, state, config),
+      ...((config.adaptive || config.worksheet || (history && grade)) && {
+        path, questionKey: key || questionKey(question), independent: independentSuccess(grade, state, config),
       }),
       ...(config.worksheet && {
         answered, revision: row.revision,
@@ -294,11 +288,11 @@ export function initPractice(app, db, core, ai) {
       submittedAt: row.submittedAt,
     }
   }
-  function list(userId, spaceId) {
+  function list(userId, spaceId, history = false) {
     core.space(userId, spaceId)
     return sql('SELECT * FROM practice WHERE userId=? AND spaceId=? ORDER BY updatedAt DESC')
       .all(userId, spaceId)
-      .map(summary)
+      .map(row => summary(row, history))
   }
   // Study lookups need titles and grading evidence. Leave drawings, answers,
   // feedback annotations and the worksheet generator out of this read.
@@ -330,12 +324,12 @@ export function initPractice(app, db, core, ai) {
     const error = sql('SELECT error FROM worksheet_generation WHERE practiceId=?').get(id)?.error
     return { status: 'failed', error: error || '出题已中断，可以继续生成剩余题目。' }
   }
-  function summary(row) {
+  function summary(row, history = false) {
     const config = decode(row.config)
     const items = sql(`SELECT a.*,w.visible,w.itemId IS NOT NULL AND w.frames IS NULL missingFrames
         FROM attempts a LEFT JOIN worksheet_ink w ON a.id=w.itemId
         WHERE practiceId=? ORDER BY position`).all(row.id)
-      .map((item) => summarize(item, config))
+      .map((item) => summarize(item, config, history))
     return {
       ...row,
       config,
@@ -650,13 +644,19 @@ export function initPractice(app, db, core, ai) {
     })
     return view(userId, practiceId, id)
   }
+
+  function retrySnapshot(row) {
+    const snapshot = decode(row.snapshot)
+    delete snapshot.path
+    delete snapshot.questionKey
+    return snapshot
+  }
+
   const { auth } = core
   app.post('/api/items/:id/retry', auth, (req, res) => {
     const userId = req.user.id
     const row = attempt(userId, req.params.id)
-    const snapshot = decode(row.snapshot)
-    delete snapshot.path
-    delete snapshot.questionKey
+    const snapshot = retrySnapshot(row)
     const config = { ...decode(row.config), adaptive: false, count: 1, subject: snapshot.subject, topic: snapshot.tags[0] || '' }
     if (config.worksheet) {
       expect(row.result || req.body.recovery, '交卷批改后才能重练')
@@ -669,7 +669,37 @@ export function initPractice(app, db, core, ai) {
     }
     res.json(createAttempt(userId, row.spaceId, config, snapshot, null, recovery))
   })
-  app.get('/api/study/:spaceId', auth, (req, res) => res.json(list(req.user.id, req.params.spaceId)))
+  app.get('/api/study/:spaceId', auth, (req, res) => res.json(list(req.user.id, req.params.spaceId, true)))
+  app.post('/api/study/:spaceId/retry', auth, (req, res) => {
+    const userId = req.user.id
+    const { spaceId } = req.params
+    const itemIds = req.body?.itemIds
+    expect(
+      Array.isArray(itemIds) && itemIds.length >= 1 && itemIds.length <= retryLimit &&
+        itemIds.every(id => typeof id === 'string' && id) && new Set(itemIds).size === itemIds.length,
+      '请选择 1 至 ' + retryLimit + ' 道不同的题目'
+    )
+    const practiceId = randomUUID()
+    transaction(() => {
+      const snapshots = itemIds.map(id => {
+        const row = attempt(userId, id)
+        expect(row.spaceId === spaceId, '题目不存在', 404)
+        expect(row.result, '请先完成所选题目的批改')
+        return retrySnapshot(row)
+      })
+      const { subject, tags } = snapshots[0]
+      const config = practiceSettings({
+        count: snapshots.length, source: 'bank', localGrading: true,
+        subject: snapshots.every(s => s.subject === subject) ? subject : '',
+        topic: snapshots.every(s => s.tags[0] === tags[0]) ? tags[0] : '',
+      })
+      config.retry = true
+      snapshots.forEach((snapshot, position) => {
+        insertAttempt({ practiceId, userId, spaceId, config, snapshot, position })
+      })
+    })
+    res.json(view(userId, practiceId))
+  })
   app.post('/api/study/:spaceId/example', auth, (req, res) => {
     const { title, subject, tags, question } = bankExample[0]
     const config = practiceSettings({ subject, topic: tags[0], count: 1, localGrading: true })
@@ -876,11 +906,12 @@ export function initPractice(app, db, core, ai) {
     res.json(
       await exclusive(id, async () => {
         const row = attempt(userId, id)
-        const { revision, captures = [], local, regrade, skip } = req.body
+        const { revision, captures = [], regrade, skip } = req.body
         if (row.result && !regrade) return view(userId, row.practiceId, id)
         verify(row, revision)
         const item = detail(row)
         const config = decode(row.config)
+        const local = (!row.result && config.retry) || req.body.local
         if (config.worksheet) expect(row.result && !pending.has(row.practiceId), '请先整份交卷并完成批改', 409)
         expect(!item.result?.skipped, '本题已标记还不会，可重练本题')
         expect(!skip || (config.adaptive && !row.result), '不能跳过这道题')

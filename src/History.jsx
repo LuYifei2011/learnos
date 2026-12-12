@@ -1,0 +1,249 @@
+import { useEffect, useLayoutEffect, useMemo, useState } from 'react'
+import { Bookmark, ChevronRight, ListChecks, NotebookPen, Search, X } from 'lucide-react'
+import { historyGroups, isMistake, pendingMistakes, retryLimit, subjectOf } from '../shared/study'
+import { adaptiveEndLabel, masteryLabels, phaseLabels, sessionName, sessionProgress, sourceName, studyDate, time } from './ui'
+import './history.css'
+
+const pageSize = 60
+const filters = {
+  sessions: '全部练习', all: '全部题目', mistakes: '错题', flag: '已标记', uncertain: '不确定',
+  open: '未提交', pending: '待批改', ...masteryLabels,
+}
+
+export function SessionList({ sessions, resume }) {
+  return (
+    <section className="report-list">
+      {sessions.map(p => {
+        const { writing, count, complete } = sessionProgress(p)
+        const single = p.config.count === 1
+        const title = sessionName(p)
+        const source = sourceName(p.config) + (p.progress ? ' · 自动题量' : '')
+        return (
+          <button key={p.id} onClick={() => resume(p)}>
+            <div>
+              <strong>{single ? p.items[0].title : title}</strong>
+              <small>
+                {single && title + ' · '}{source} · <time dateTime={new Date(p.updatedAt).toISOString()}>{studyDate.format(p.updatedAt)}</time>
+              </small>
+            </div>
+            <span className={complete ? (p.progress?.reason === 'limit' ? 'review' : 'muted') : 'blue'}>
+              {adaptiveEndLabel(p) || (complete ? '已完成' : p.submittedAt ? '批改未完成' : '进行中')}
+              <small>
+                {p.progress
+                  ? (complete ? `共 ${count} 题` : `已交 ${count} 题 · 最多 ${p.config.count} 题`)
+                  : (writing ? '已答 ' : p.submittedAt ? '已批 ' : '') + `${count} / ${p.config.count} 题`}
+              </small>
+            </span>
+            <ChevronRight />
+          </button>
+        )
+      })}
+    </section>
+  )
+}
+
+function QuestionInfo({ record }) {
+  const { session, result, submittedAt, flag, path, tags, position } = record
+  const detail = [subjectOf(record), tags[0] || session.config.topic, '第 ' + (position + 1) + ' 题',
+    path && phaseLabels[path.phase], time(record.elapsed)]
+  const verdict = !result ? (submittedAt != null ? '待批改' : '未提交') :
+    result.skipped ? (session.config.worksheet ? '未作答' : '还不会') :
+    result.correct === false ? '答错' : result.reasoningValid === false ? '推导有误' :
+    result.correct ? '答对' : ''
+  return (
+    <>
+      <div>
+        <strong>{flag && <Bookmark size={15} aria-label="已标记" />}{record.title}</strong>
+        <small>{detail.filter(Boolean).join(' · ')}</small>
+      </div>
+      <div className="history-verdict">
+        <span className={isMistake(record) ? 'error' : result?.mastery || 'muted'}>
+          {[verdict, masteryLabels[result?.mastery]].filter(Boolean).join(' · ')}
+        </span>
+        <small>{studyDate.format(submittedAt ?? session.updatedAt)}</small>
+      </div>
+    </>
+  )
+}
+
+export function History({ records, places, placeKey, resume, retry, busy }) {
+  const [place] = useState(() => places.get(placeKey) || {})
+  const [filter, setFilter] = useState(place.filter || 'sessions')
+  const [query, setQuery] = useState(place.query || '')
+  const [subject, setSubject] = useState(place.subject || '')
+  const [onlyPending, setOnlyPending] = useState(place.onlyPending || false)
+  const [limit, setLimit] = useState(place.limit || pageSize)
+  const [selection, setSelection] = useState(null)
+  const [onlySelected, setOnlySelected] = useState(false)
+  const subjects = useMemo(() => [...new Set(records.map(subjectOf).filter(Boolean))], [records])
+  const groups = useMemo(() => historyGroups(records, subject, query), [records, subject, query])
+  const pending = useMemo(() => pendingMistakes(records), [records])
+  const remaining = useMemo(() => groups.mistakes.filter(record => pending.has(record)), [groups, pending])
+  const grouped = filter === 'sessions'
+  const mistakes = filter === 'mistakes' && !onlySelected
+  const cleared = mistakes && onlyPending && groups.mistakes.length > 0 && !remaining.length
+  const visible = onlySelected ? selection : mistakes && onlyPending ? remaining : groups[filter]
+  const rows = visible.slice(0, limit)
+  const eligible = selection && visible.filter(r => r.result && !selection.includes(r))
+  const canSelect = (grouped ? groups.all : visible).some(r => r.result)
+  const room = retryLimit - (selection?.length || 0)
+
+  // Save only the browsing position, never an unfinished selection or a copy of the records.
+  useEffect(() => {
+    Object.assign(place, { filter, query, subject, limit, onlyPending })
+    places.set(placeKey, place)
+  }, [place, places, placeKey, filter, query, subject, limit, onlyPending])
+  useLayoutEffect(() => {
+    const remember = () => { place.scrollY = window.scrollY }
+    const frame = requestAnimationFrame(() => {
+      window.scrollTo(0, place.scrollY || 0)
+      window.addEventListener('scroll', remember)
+    })
+    return () => {
+      cancelAnimationFrame(frame)
+      window.removeEventListener('scroll', remember)
+    }
+  }, [place])
+
+  function change(key) {
+    setOnlySelected(false)
+    setFilter(key)
+    setLimit(pageSize)
+  }
+  function reset() {
+    change(selection ? 'all' : 'sessions')
+    setOnlyPending(false)
+    setQuery('')
+    setSubject('')
+  }
+  function toggle(record) {
+    if (selection.includes(record)) {
+      setSelection(selection.filter(r => r !== record))
+      if (selection.length === 1) setOnlySelected(false)
+    } else if (room) setSelection([...selection, record])
+  }
+  if (!records.length)
+    return (
+      <section className="report-empty">
+        <NotebookPen />
+        <div>
+          <h2>还没有练习记录</h2>
+          <p>开始练习后，可以在这里继续作答、回看批改和草稿，或勾选错题重练。</p>
+        </div>
+      </section>
+    )
+
+  return (
+    <div className="history" inert={busy}>
+      <div className="history-search" role="search" aria-label="搜索学习记录">
+        <div>
+          <Search size={18} />
+          <input type="search" aria-label="搜索题目、知识点或批改反馈" placeholder="题目、知识点或反馈"
+            value={query} onChange={e => {
+              setQuery(e.target.value)
+              change(grouped ? 'all' : filter)
+            }} />
+          {query && <button className="iconBtn" aria-label="清空搜索" onClick={() => {
+            setQuery('')
+            change(filter)
+          }}><X /></button>}
+        </div>
+        <select value={subject} aria-label="记录学科" onChange={e => {
+          setSubject(e.target.value)
+          change(grouped ? 'all' : filter)
+        }}>
+          <option value="">全部学科</option>
+          {subjects.map(s => <option key={s}>{s}</option>)}
+        </select>
+      </div>
+      <div className="history-filters" role="group" aria-label="筛选记录">
+        {Object.entries(filters).map(([key, label]) => {
+          if (key === 'pending' && !groups.pending.length && filter !== key) return null
+          return (
+            <button key={key} aria-pressed={!onlySelected && key === filter}
+              disabled={!!selection && key === 'sessions'} onClick={() => change(key)}>
+              {label}<small>{groups[key].length}</small>
+            </button>
+          )
+        })}
+      </div>
+      <div className="history-tools">
+        {mistakes ? (
+          <label className="history-pending">
+            <input type="checkbox" checked={onlyPending} onChange={e => {
+              setOnlyPending(e.target.checked)
+              setLimit(pageSize)
+            }} />
+            只看待重练 {remaining.length}
+          </label>
+        ) : (
+          <small role="status">{onlySelected ? '按重练顺序排列' :
+            '共 ' + visible.length + (grouped ? ' 组练习' : ' 道题')}</small>
+        )}
+        {selection ? (
+          <div className="row">
+            {onlySelected
+              ? <button className="link" onClick={() => setOnlySelected(false)}>返回选题</button>
+              : !!eligible.length && room > 0 && <button className="link" onClick={() => {
+                setSelection([...selection, ...eligible.slice(0, room)])
+              }}>{eligible.length > room ? '选前 ' + room + ' 题' : '全选可重练题'}</button>}
+            {!!selection.length && <button className="quiet" onClick={() => {
+              setSelection([])
+              setOnlySelected(false)
+            }}>清空已选</button>}
+          </div>
+        ) : canSelect && (
+          <button className="btn" onClick={() => {
+            if (grouped) change('all')
+            setSelection([])
+          }}><ListChecks />选题重练</button>
+        )}
+      </div>
+      {selection ? <small className="history-hint">按勾选顺序重练已批改的原题，使用参考答案核对或自评。</small> :
+        mistakes && <small className="history-hint">错题包括答案或推导有误的作答。待重练仅保留每道题最近一次错误，之后独立答对即移出。</small>}
+      {!visible.length ? (
+        <div className="report-empty">
+          <Search />
+          <div>
+            <h2>{cleared ? '当前范围内没有待重练的错题' : '没有符合条件的记录'}</h2>
+            {cleared
+              ? <button className="link" onClick={() => setOnlyPending(false)}>查看全部错题记录</button>
+              : <button className="link" onClick={reset}>清除筛选</button>}
+          </div>
+        </div>
+      ) : grouped ? <SessionList sessions={rows} resume={resume} /> : (
+        <section className="history-questions" aria-label="题目记录">
+          {rows.map(record => selection ? (
+            <label key={record.id}>
+              <input type="checkbox" checked={selection.includes(record)}
+                disabled={!record.result || (!room && !selection.includes(record))} onChange={() => toggle(record)} />
+              <QuestionInfo record={record} />
+            </label>
+          ) : (
+            <button key={record.id} onClick={() => resume(record.session, record.position)}>
+              <QuestionInfo record={record} />
+              <ChevronRight size={16} />
+            </button>
+          ))}
+        </section>
+      )}
+      {limit < visible.length && <button className="btn history-more" onClick={() => setLimit(limit + pageSize)}>
+        加载更多（剩余 {visible.length - limit}）
+      </button>}
+      {selection && (
+        <div className="history-selection">
+          <button className="link" aria-pressed={onlySelected} disabled={!selection.length}
+            onClick={() => setOnlySelected(!onlySelected)}>
+            已选 {selection.length} / {retryLimit} <ChevronRight />
+          </button>
+          <button className="quiet ml" onClick={() => {
+            setSelection(null)
+            setOnlySelected(false)
+          }}>取消</button>
+          <button className="btn primary" disabled={!selection.length}
+            onClick={() => retry(selection.map(record => record.id))}>开始重练<ChevronRight /></button>
+        </div>
+      )}
+    </div>
+  )
+}

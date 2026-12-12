@@ -87,9 +87,19 @@ export function time(ms) {
 }
 export const masteryLabels = { mastered: '已掌握', review: '待巩固', unknown: '待评估' }
 export const sourceLabels = { generate: 'AI 出题', select: 'AI 选题', bank: '题库练习' }
+export const sourceName = config => config.retry ? '原题重练' : config.example ? '例题练习' :
+  config.followupOf ? '补偿练习' : config.examRef ? '考卷错题练习' :
+    config.worksheet ? '整份练习' : sourceLabels[config.source]
 export const phaseLabels = { main: '主线', repair: '补练', return: '回主线' }
 export const adaptiveEndLabel = ({ progress }) =>
   progress?.reason === 'mastered' ? '本轮达标' : progress?.reason === 'limit' ? '已到上限 · 待巩固' : ''
+export const studyDate = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short', timeStyle: 'short', hour12: false })
+export function sessionProgress(session) {
+  const writing = session.config.worksheet && !session.submittedAt
+  const count = session.items.filter(i => writing ? i.answered : i.result).length
+  const complete = session.progress ? session.progress.done : !writing && count === session.config.count
+  return { writing, count, complete }
+}
 export function sessionName({ config }) {
   const topics = [...new Set(config.plan?.map(group => group.topic))]
   const name = config.topic || (topics.slice(0, 2).join('、') + (topics.length > 2 ? '等' : ''))

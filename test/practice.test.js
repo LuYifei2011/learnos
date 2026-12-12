@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { setup, withBank } from '../fixtures/server.js'
 import { grade } from '../server/tutor.js'
+import { pendingMistakes } from '../shared/study.js'
 
 test('a first example keeps personal progress without importing material or needing AI', async t => {
   const { client } = await setup(t)
@@ -20,6 +21,92 @@ test('a first example keeps personal progress without importing material or need
 })
 
 const picture = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
+
+test('retrying selected attempts preserves question snapshots in order with fresh, local grading', async t => {
+  let calls = 0
+  const { client } = await setup(t, () => ({
+    ask() {
+      calls++
+      return JSON.stringify({
+        subject: '英语', tags: ['问路'], title: '翻译',
+        question: { kind: '中译英', mode: 'text', prompt: '车站在哪里？', answer: 'Where is the station?' },
+      })
+    },
+  }))
+  const learner = client()
+  const study = '/study/' + (await learner('/me')).spaces[0].id
+  const { item: example } = await learner(study + '/example', {})
+  const examplePath = '/items/' + example.id
+  const wrong = await learner(examplePath, {
+    revision: 0, saveId: 'wrong', state: { ...example.state, answer: 'A' },
+  }, 'PUT')
+  await learner(examplePath + '/grade', { revision: wrong.revision, local: true })
+  const upload = await learner('/attachments', { name: '参考.png', dataUrl: picture })
+  const { item: original } = await learner(study, {
+    config: { source: 'generate', topic: '问路', adaptive: true, attachments: [upload], target: 45 },
+  })
+  const path = '/items/' + original.id
+  const { revision } = await learner(path, {
+    revision: 0, saveId: 'answer', state: { ...original.state, answer: 'Station?', elapsed: 1000, flag: true },
+  }, 'PUT')
+  await learner(path + '/grade', { revision, local: true })
+
+  const { session, item } = await learner(study + '/retry', { itemIds: [original.id, example.id] })
+  assert.equal(session.config.retry, true)
+  assert.equal(session.config.localGrading, true)
+  assert.equal(session.config.subject, '')
+  assert.equal(session.config.topic, '')
+  assert.deepEqual(session.config.attachments, [])
+  assert.deepEqual(session.items.map(i => i.title), ['翻译', example.title])
+  assert.notEqual(item.id, original.id)
+  assert.deepEqual(item.question, original.question)
+  assert.deepEqual(item.state, original.state)
+  assert.equal(item.path, undefined)
+  assert.equal(item.result, null)
+  assert.deepEqual(item.timeline.map(entry => entry.type), ['start'])
+  const graded = await learner('/items/' + item.id + '/grade', { revision: 0 })
+  assert.equal(graded.item.canSelfAssess, true)
+  const second = await learner('/practice/' + session.id + '/open', { position: 1 })
+  assert.deepEqual(second.item.question, example.question)
+  const pending = async () => {
+    const records = (await learner(study)).flatMap(s => s.items.map(i => ({ ...i, session: s })))
+    return [...pendingMistakes(records)].map(i => i.id)
+  }
+  assert.deepEqual(await pending(), [example.id])
+  const retryPath = '/items/' + second.item.id
+  const corrected = await learner(retryPath, {
+    revision: 0, saveId: 'corrected', state: { ...second.item.state, answer: 'B' },
+  }, 'PUT')
+  await learner(retryPath + '/grade', { revision: corrected.revision })
+  assert.deepEqual(await pending(), [])
+  assert.equal(calls, 1)
+})
+
+test('retry rejects a mixed selection without copying another learner, space or ungraded attempt', async t => {
+  const { client } = await setup(t)
+  const owner = client(), student = client()
+  await owner('/register', { username: 'teacher', password: 'test-pass' })
+  const { spaces } = await student('/register', { username: 'student', password: 'test-pass' })
+  const { id } = await owner('/spaces', { name: '班级' })
+  await student('/join', await owner('/spaces/' + id + '/invite', { role: 'viewer' }))
+  const study = '/study/' + id
+  async function example(call, base) {
+    const { item } = await call(base + '/example', {})
+    await call('/items/' + item.id + '/grade', { revision: 0, local: true })
+    return item.id
+  }
+  const mine = await example(student, study)
+  const theirs = await example(owner, study)
+  const privateId = await example(student, '/study/' + spaces[0].id)
+  const unfinished = await student(study + '/example', {})
+  const before = await student(study)
+  const retry = other => student(study + '/retry', { itemIds: [mine, other] })
+  await assert.rejects(retry(theirs), { status: 404 })
+  await assert.rejects(retry(privateId), { status: 404 })
+  await assert.rejects(retry(unfinished.item.id), { status: 400 })
+  await assert.rejects(retry(mine), { status: 400 })
+  assert.deepEqual(await student(study), before)
+})
 
 test('per-question generation retries an entire set as one question with the same reference image', async t => {
   const topic = '双线桥与电子转移'

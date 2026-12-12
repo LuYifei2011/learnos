@@ -381,7 +381,7 @@ small {
 .toast button {
   color: white;
 }
-body:has(.exercise-footer) .toast {
+body:has(.exercise-footer, .history-selection) .toast {
   bottom: calc(112px + env(safe-area-inset-bottom));
 }
 .modal {
@@ -1633,6 +1633,7 @@ div.blank-answer:focus-visible > .ink {
     --nav-height: max(84px, 4.1rem);
     --bar-height: 48px;
   }
+  #root { container: mobile-app / inline-size; }
   .header-wrap {
     flex-wrap: wrap;
     padding-top: 6px;
@@ -1820,15 +1821,17 @@ div.blank-answer:focus-visible > .ink {
     display: none;
   }
 }
-/* Switch to the practice page picker when five labels no longer fit. */
-@media (width < 20em) {
-  :root { --nav-height: max(44px, 2rem); }
+/* Account for enlarged app text as well as narrow screens when switching to the page picker. */
+@container mobile-app (width < max(320px, 21em)) {
+  .site-header, .shell { --nav-height: max(44px, 2rem); }
   .header-wrap { padding-top: 0; flex-wrap: nowrap; }
   .pages, .brand span, .space-select span, .space-select svg:last-child { display: none; }
   .header-actions { flex: 1; gap: 5px; }
   .header-actions .space-select { min-width: 32px; }
   .space-select svg:first-child { display: block; }
   .mobile-pages { display: inline-flex; }
+}
+@media (width < 20em) {
   .pair { grid-template-columns: minmax(0, 1fr); }
   .setup-form .row, .count-label { flex-wrap: wrap; }
   .setup-form .segment { flex-wrap: wrap; }

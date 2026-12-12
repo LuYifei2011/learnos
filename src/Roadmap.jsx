@@ -490,10 +490,12 @@ function MapView({ space, openSetup, exam, places, placeKey, ...actions }) {
             <FileScan />
             分析考卷
           </button>
-          <button ref={toggleRef} className="link" onClick={() => setFullscreen(value => !value)}>
-            {fullscreen ? <Minimize /> : <Maximize />}
-            {fullscreen ? '退出全屏' : '全屏'}
-          </button>
+          {(nodes.length > 0 || fullscreen) && (
+            <button ref={toggleRef} className="link" onClick={() => setFullscreen(value => !value)}>
+              {fullscreen ? <Minimize /> : <Maximize />}
+              {fullscreen ? '退出全屏' : '全屏'}
+            </button>
+          )}
         </div>
       </div>
       {error && (
