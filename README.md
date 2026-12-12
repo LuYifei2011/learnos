@@ -137,6 +137,17 @@ AI 助手、练习中的 AI 助教和 AI 选题或出题都支持私人附件。
 
 网站部署请使用构建版、单个 Node 服务进程，并在反向代理中允许长时间的 AI 请求。网站 OAuth 需要登记回调地址 `<PUBLIC_URL>/api/ai/oauth/callback`。网站登录提供身份认证，在线学习服务使用用户的 API Key。本机套餐授权使用浏览器的 HTTP 回环地址。
 
+### 一键更新 NAS
+
+在安装了 Node.js 24、Docker Desktop 和 1Password CLI 的 Mac 上，将 Portainer API 令牌保存在 1Password。在项目根目录建一个 `.env.deploy.local`，填入 `PORTAINER_TOKEN_REF=op://<保险库>/<条目>/<字段>`。此文件由 Git 忽略。脚本默认使用局域网的 Portainer 和 LearnOS 地址，可通过 `PORTAINER_URL`、`LEARNOS_NAS_URL` 覆盖。跨网络使用时，为 Portainer 配置受信任的 HTTPS 地址。
+
+```sh
+npm run deploy:nas -- --check  # 只读检查凭据、当前容器和站点
+npm run deploy:nas             # 构建并部署当前 Git 提交
+```
+
+脚本构建 `linux/amd64` 镜像，只替换 Portainer 中 `learnos` 堆栈的镜像标签，沿用现有配置和数据卷。部署完成以新容器通过健康检查且首页正常响应为准。命令会打印旧镜像标签，方便通过 Portainer 回滚。
+
 ### 在 Mac 授权，在 iPad 使用 NAS 上的套餐
 
 1. 在 NAS 的 LearnOS 注册或登录自己的 LearnOS 账号。Docker Compose 中的 `LEARNOS_SELF_HOSTED_ORIGIN` 设置为浏览器实际访问的站点根地址，当前为 `http://192.168.2.2:8360`。

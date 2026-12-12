@@ -8,6 +8,7 @@
   },
   "scripts": {
     "dev": "node --env-file-if-exists=.env.local server/index.js --dev",
+    "deploy:nas": "node --env-file-if-exists=.env.deploy.local scripts/deploy-nas.mjs",
     "build": "vite build",
     "start": "node --env-file-if-exists=.env.local server/index.js",
     "test": "node --test"
