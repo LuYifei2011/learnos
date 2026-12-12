@@ -3,6 +3,8 @@ import { isDeepStrictEqual } from 'node:util'
 import { pickQuestion, generateWorksheet, grade, hint, validInkPage, worksheetFrames, questionKey } from './tutor.js'
 import { gradingTopics } from './parents.js'
 import { paperFor } from './paperFor.js'
+import { generationCatalog } from './roadmap.js'
+import { canUseTopicCatalog } from '../shared/topics.js'
 import { adaptiveProgress, independentSuccess, mainGoal, defaultLimit } from '../shared/adaptive.js'
 import { hasAnswer, hasInk } from '../shared/worksheet.js'
 import { retryLimit } from '../shared/study.js'
@@ -84,6 +86,7 @@ export function practiceSettings(config = {}) {
     kind: kind.trim(),
     request: request.trim(),
     source,
+    ...(canUseTopicCatalog(config) && typeof config.catalog === 'boolean' && { catalog: config.catalog }),
     count,
     target,
     materialIds: config.materialIds ?? [],
@@ -411,6 +414,8 @@ export function initPractice(app, db, core, ai) {
       .sort((a, b) => (b.submittedAt || 0) - (a.submittedAt || 0))
     const materials = core.materials(userId, spaceId)
     config.attachments = core.attachments(userId, config.attachments)
+    const catalog = !materialId && generationCatalog(db, userId, spaceId, config, materials)
+    if (catalog) config.catalog = true
     const snapshot = await pickQuestion({
       core,
       ai,
@@ -418,6 +423,7 @@ export function initPractice(app, db, core, ai) {
       spaceId,
       config,
       materials,
+      catalog,
       history,
       currentItems: session?.items || [],
       materialId,
@@ -444,8 +450,10 @@ export function initPractice(app, db, core, ai) {
       SELECT id, revision FROM materials WHERE spaceId=?
       UNION ALL
       SELECT a.id, a.revision FROM attempts a JOIN practice p ON p.id=a.practiceId
-      WHERE p.userId=? AND p.spaceId=? AND a.id<>? ORDER BY 1
-    `).iterate(spaceId, userId, spaceId, currentId)
+      WHERE p.userId=? AND p.spaceId=? AND a.id<>?
+      UNION ALL
+      SELECT topicId, 0 FROM roadmap_exclusions WHERE userId=? AND spaceId=? ORDER BY 1
+    `).iterate(spaceId, userId, spaceId, currentId, userId, spaceId)
     const hash = createHash('sha256')
     for (const row of versions) hash.update(encode(row))
     return hash.digest('hex')
@@ -554,6 +562,9 @@ export function initPractice(app, db, core, ai) {
     const pinned = () => sql(`SELECT id,revision FROM materials WHERE spaceId=?
       AND id IN (SELECT value FROM json_each(?)) ORDER BY id`).all(spaceId, encode(config.materialIds))
     const materials = pinned()
+    const library = core.materials(userId, spaceId)
+    const catalog = generationCatalog(db, userId, spaceId, config, library)
+    if (catalog) config.catalog = true
     const sourceKey = createHash('sha256').update(encode([paper, materials])).digest('hex')
     const practiceId = session?.id || randomUUID()
     if (session) {
@@ -589,7 +600,7 @@ export function initPractice(app, db, core, ai) {
       try {
         if (session) sql('UPDATE worksheet_generation SET error=NULL WHERE practiceId=?').run(practiceId)
         await generateWorksheet({
-          core, ai, userId, spaceId, config, previous, mistakes: paper?.items,
+          core, ai, userId, spaceId, config, previous, mistakes: paper?.items, materials: library, catalog,
           offset: ready, onItem, checkSource,
         })
         expect(ready === config.count, '题目未出齐，请重试', 502)

@@ -1,4 +1,4 @@
-import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
   Check,
@@ -25,6 +25,7 @@ import {
 import { buffer, captureHistory, drawStroke, historyAt, inkColor, inkPalette, pageBounds } from './inkHistory'
 import { fitPage, homeView, minZoom, maxZoom, strokeBounds } from './draftViewport'
 import { useDraftViewport } from './useDraftViewport'
+import { collectSamples } from './pen'
 import { anchorStroke, questionPlacement } from './questionInk'
 import { Annotations, Working } from './DraftReview'
 import { TeacherBoard } from './TeacherBoard'
@@ -46,7 +47,39 @@ const tools = { pen: Pen, marker: Highlighter, eraser: Eraser }
 const sizes = { pen: [1.5, 2.5, 4], marker: [10, 16, 22], eraser: [12, 24, 36] }
 const maxPages = 8
 const homeBounds = { left: 0, top: 0, width: 1, height: 1 }
-const ignoreTouch = () => localStorage.getItem('ink/ignoreTouch') === 'true'
+// Automatic mode follows the input device for this visit. Preserve an
+// explicit setting from the older "ignore touch" checkbox on all boards.
+let penSeen = false
+const touchMode = () => localStorage.getItem('ink/ignoreTouch') ?? 'auto'
+function fingerMoves() {
+  const mode = touchMode()
+  return mode === 'auto' ? penSeen : mode === 'true'
+}
+
+function TouchMode({ draft }) {
+  const [mode, setMode] = useState(touchMode)
+  return (
+    <>
+      <label>
+        单指操作
+        <select value={mode} onChange={e => {
+          const value = e.target.value
+          if (value === 'auto') localStorage.removeItem('ink/ignoreTouch')
+          else localStorage.setItem('ink/ignoreTouch', value)
+          setMode(value)
+        }}>
+          <option value="auto">自动</option>
+          <option value="true">{draft ? '平移' : '滚动'}</option>
+          <option value="false">书写</option>
+        </select>
+      </label>
+      <small className="ink-touch-tip">
+        {mode === 'auto' && (draft ? '用笔后，单指平移。' : '用笔后，单指滚动题目。')}
+        {draft ? '双指可平移或缩放。' : '双指可滚动题目。'}
+      </small>
+    </>
+  )
+}
 
 function loadBrushes(layer) {
   const brushes = {
@@ -143,15 +176,7 @@ function Brushes({ tool, setTool, style, update, dark, compact, hand, draft }) {
               </button>
             ))}
           </div>
-          <label>
-            <input
-              type="checkbox"
-              defaultChecked={ignoreTouch()}
-              onChange={(e) => localStorage.setItem('ink/ignoreTouch', String(e.target.checked))}
-            />{' '}
-            忽略手指触摸
-          </label>
-          <small className="ink-touch-tip">{draft ? '双指平移或缩放，勾选后可用单指平移' : '双指滚动题目，勾选后可用单指'}</small>
+          <TouchMode draft={draft} />
         </div>
       )}
     </div>
@@ -181,17 +206,6 @@ function useDimensions(ref) {
     }
   }, [ref])
   return size
-}
-
-function appendPoint(event, current, rect) {
-  const { stroke, origin } = current
-  const round = (v) => Math.round(v * 10) / 10
-  const x = round(((event.clientX - rect.left) * stroke.width) / rect.width)
-  const y = round(((event.clientY - rect.top) * stroke.height) / rect.height)
-  const last = stroke.points.at(-1)
-  const pressure = event.pointerType === 'pen' ? Math.round((event.pressure || last?.[2] || 0.5) * 100) / 100 : 0.5
-  if (last && x === last[0] && y === last[1] && pressure === last[2]) return
-  stroke.points.push([x, y, pressure, Math.max(0, Math.round(event.timeStamp - origin))])
 }
 
 export function Ink({
@@ -298,8 +312,8 @@ export function Ink({
   const pixelScale = useRef(1)
   const renderedDark = useRef(dark)
   const current = useRef(null)
+  const tipPath = useRef(null)
   const pan = useRef(null)
-  const lastPen = useRef(-Infinity)
   const placement = useRef(null)
   const dimensions = useDimensions(area)
   const { width, height } = dimensions
@@ -382,14 +396,33 @@ export function Ink({
     }
   }
 
-  function paint(stroke = current.current?.stroke, until) {
+  function paint(stroke = current.current?.stroke, until, extend = false) {
     const canvas = board.current
     if (!canvas || !cached.current) return
     const ctx = canvas.getContext('2d')
-    ctx.clearRect(0, 0, canvas.width, canvas.height)
-    ctx.drawImage(cached.current, 0, 0)
-    if (stroke)
-      drawStroke(ctx, stroke, pixelScale.current, renderedDark.current, until, placement.current?.(stroke), renderedOrigin.current)
+    const live = stroke === current.current?.stroke && current.current?.live
+    if (!extend || !live) {
+      ctx.clearRect(0, 0, canvas.width, canvas.height)
+      ctx.drawImage(cached.current, 0, 0)
+      if (live) {
+        live.drawn = 0
+        const view = renderedOrigin.current
+        const scale = pixelScale.current
+        const dx = ((stroke.paperX ?? 0) - view.left) * scale
+        const dy = ((stroke.paperY ?? 0) - view.top) * scale
+        const path = tipPath.current
+        path.ownerSVGElement.setAttribute('viewBox', `0 0 ${canvas.width} ${canvas.height}`)
+        path.setAttribute('transform', `translate(${dx} ${dy}) scale(${scale})`)
+        path.setAttribute('stroke', inkColor(stroke.color, renderedDark.current))
+      }
+    }
+    if (stroke) {
+      drawStroke(ctx, stroke, pixelScale.current, renderedDark.current, until, placement.current?.(stroke), renderedOrigin.current, live)
+      if (live) {
+        tipPath.current.setAttribute('stroke-width', live.width)
+        tipPath.current.setAttribute('d', live.path)
+      }
+    }
   }
 
   useLayoutEffect(() => {
@@ -484,13 +517,37 @@ export function Ink({
 
   function finish() {
     if (!current.current) return
-    const { stroke, kind } = current.current
+    const { stroke, live } = current.current
+    if (live) tipPath.current.removeAttribute('d')
     current.current = null
-    if (kind === 'pen') lastPen.current = performance.now()
     if (question) anchorStroke(stroke, content.current)
     onEvent(stroke)
     return stroke
   }
+
+  // The OS can interrupt a stroke without sending pointerup or even
+  // lostpointercapture. Save real input and let the next contact start clean.
+  const interrupt = useEffectEvent(() => {
+    pan.current = null
+    viewport.reset()
+    finish()
+  })
+  useLayoutEffect(() => {
+    if (!active || replay || selection || readOnly) interrupt()
+  }, [active, replay, selection, readOnly])
+  useEffect(() => {
+    if (!active) return
+    const stop = () => interrupt()
+    const visibility = () => { if (document.hidden) stop() }
+    window.addEventListener('blur', stop)
+    window.addEventListener('pagehide', stop)
+    document.addEventListener('visibilitychange', visibility)
+    return () => {
+      window.removeEventListener('blur', stop)
+      window.removeEventListener('pagehide', stop)
+      document.removeEventListener('visibilitychange', visibility)
+    }
+  }, [active])
 
   function seek(index) {
     setPlaying(false)
@@ -555,64 +612,71 @@ export function Ink({
     const erasing = kind === 'pen' && (e.buttons & 32 || e.button === 5)
     if ((!drawable && !navigable) || (!erasing && e.button !== 0 && !(navigable && e.button === 1))) return
     const canvas = board.current
-    if (kind === 'touch') {
-      if (
-        current.current?.kind === 'pen' ||
-        pan.current ||
-        e.width > 38 ||
-        e.height > 38 ||
-        performance.now() - lastPen.current < 800
-      )
-        return
+    const touch = kind === 'touch'
+    const scroll = touch && fingerMoves()
+    if (touch) {
+      // Only suppress actual palm contacts or touches during a pen stroke.
+      // A time-based lockout after pen-up swallowed entire drag gestures.
+      if (current.current?.kind === 'pen' || Math.min(e.width, e.height) > 38) return
+      if (e.isPrimary) pan.current = null
+      if (pan.current) return
+    } else if (kind === 'pen') {
+      penSeen = true
+      pan.current = null
     }
+    if (current.current && current.current.kind === kind && e.isPrimary) finish()
+    if (current.current && current.current.kind !== 'touch') return
+    if (touch && !e.isPrimary && !current.current && !navigable && !scroll) return
+    canvas.setPointerCapture(e.pointerId)
+    e.preventDefault()
+    let view = origin
     if (navigable) {
-      if (current.current && current.current.kind !== 'touch') return
-      if (viewport.start(e, !drawable || (kind === 'touch' && ignoreTouch()))) {
-        current.current = null
-        paint()
-        e.preventDefault()
+      if (viewport.start(e, !drawable || scroll)) {
+        if (current.current) {
+          current.current = null
+          paint()
+        }
         return
       }
       // Freeze the starting frame before the new ink changes the page bounds.
-      viewport.setView(viewport.view)
+      view = viewport.freeze()
     }
     if (!drawable) return
-    if (kind === 'touch') {
-      const ignore = ignoreTouch()
-      if (!draft && (ignore || current.current?.kind === 'touch')) {
+    if (touch) {
+      if (!draft && (scroll || current.current?.kind === 'touch')) {
         // The second finger turns the pending line into a scroll gesture.
         // With finger writing disabled, one finger can scroll between strokes.
         current.current = null
         paint()
         pan.current = { id: e.pointerId, y: e.clientY, scroller: canvas.closest('.question-scroll') }
-        canvas.setPointerCapture(e.pointerId)
         return
       }
-      if (ignore || !e.isPrimary) return
+      if (scroll || !e.isPrimary) return
     }
     // A stylus takes priority over an incidental palm contact already in flight.
     if (current.current && !(kind === 'pen' && current.current.kind === 'touch')) return
     pan.current = null
     const brush = erasing ? 'eraser' : tool
-    canvas.setPointerCapture(e.pointerId)
     const rect = canvas.getBoundingClientRect()
+    const scale = navigable ? view.scale : fit
     const stroke = {
       layer,
       page,
       at: Date.now(),
       type: 'stroke',
       tool: brush,
+      ...(kind === 'pen' && brush === 'pen' && { smooth: true }),
       color: styles[brush].color,
-      size: styles[brush].size / fit,
-      width: question ? rect.width : canvas.clientWidth / fit,
-      height: question ? rect.height : canvas.clientHeight / fit,
-      ...(draft && { paperX: origin.left, paperY: origin.top }),
+      size: styles[brush].size / scale,
+      width: question ? rect.width : canvas.clientWidth / scale,
+      height: question ? rect.height : canvas.clientHeight / scale,
+      ...(draft && { paperX: view.left, paperY: view.top }),
       points: [],
     }
-    current.current = { id: e.pointerId, kind, origin: e.timeStamp, stroke }
-    appendPoint(e, current.current, rect)
+    const live = stroke.smooth ? {} : null
+    current.current = { id: e.pointerId, kind, origin: e.timeStamp, stroke, live }
+    collectSamples(e.nativeEvent, current.current, rect)
     paint()
-    e.preventDefault()
   }
 
   function move(e) {
@@ -626,13 +690,13 @@ export function Ink({
     if (e.pointerId !== current.current?.id) return
     const rect = board.current.getBoundingClientRect()
     if (!rect.width || !rect.height) return
-    const samples = e.nativeEvent.getCoalescedEvents?.()
-    for (const sample of samples?.length ? samples : [e]) appendPoint(sample, current.current, rect)
-    paint()
+    collectSamples(e.nativeEvent, current.current, rect)
+    if (e.type !== 'pointerup') paint(current.current.stroke, Infinity, true)
   }
 
   function end(e) {
     if (navigable && viewport.end(e)) return
+    if (pan.current?.id === e.pointerId && e.type === 'pointerup') move(e)
     if (pan.current?.id === e.pointerId) pan.current = null
     if (e.pointerId !== current.current?.id) return
     if (e.type === 'pointerup') move(e)
@@ -818,6 +882,9 @@ export function Ink({
             onPointerCancel={end}
             onLostPointerCapture={end}
           />
+          <svg className="ink-tip" aria-hidden="true" data-snapshot-ignore="" preserveAspectRatio="none">
+            <path ref={tipPath} fill="none" strokeLinecap="round" />
+          </svg>
           {reviewing && marks.length > 0 && (
             <Annotations {...{ marks, fit, note }} choose={(i) => choose(i, 'comment')} />
           )}

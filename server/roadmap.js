@@ -1,5 +1,6 @@
+import { isDeepStrictEqual } from 'node:util'
 import { independentSuccess, mainGoal } from '../shared/adaptive.js'
-import { aliasResolver, skillOf, topicKey as key, topicsOf } from '../shared/topics.js'
+import { aliasResolver, skillOf, topicKey as key, topicsOf, usesTopicCatalog } from '../shared/topics.js'
 import { confirmedExams } from './exams.js'
 import { questionKey } from './tutor.js'
 import { applyParents, topicId as hash } from './hierarchy.js'
@@ -89,17 +90,88 @@ function practiceOutcome(row, result, state) {
   return 'verify'
 }
 
-export function roadmap(db, core, userId, spaceId, parentChange) {
-  core.space(userId, spaceId)
-  const materials = db.prepare(`
+function exclusions(db, userId, spaceId) {
+  const excluded = db.prepare('SELECT topicId FROM roadmap_exclusions WHERE userId=? AND spaceId=?')
+    .all(userId, spaceId)
+  const ignored = new Set(excluded.map(row => row.topicId))
+  return (subject, id, aliases) => ignored.has(hash(id)) ||
+    aliases.some(alias => ignored.has(hash(key(subject, alias))))
+}
+
+function materialSkills(db, spaceId) {
+  return db.prepare(`
     SELECT id, data ->> 'title' title, data ->> 'subject' subject, data ->> 'type' type,
       data -> 'meta' meta, data -> 'tags' tags
     FROM materials WHERE spaceId=? ORDER BY coalesce(json_extract(data, '$.meta.order'), rowid), rowid
   `).all(spaceId).map(materialData)
+}
+
+// Only names from actual materials qualify, never prerequisites or past diagnoses alone.
+function availableTopics(db, userId, spaceId, skills) {
+  const { resolve, names } = aliasResolver(skills)
+  const excluded = exclusions(db, userId, spaceId)
+  const topics = new Map()
+  for (const skill of skills) {
+    if (!skill.subject || !skill.topic) continue
+    const { subject } = skill
+    const topic = resolve(subject, skill.topic)
+    const id = key(subject, topic)
+    if (!topics.has(id) && !excluded(subject, id, names.get(id) || [])) topics.set(id, { subject, topic })
+  }
+  return { topics, identify: (subject, topic) => key(subject, resolve(subject, topic)) }
+}
+
+export function generationCatalog(db, userId, spaceId, config, materials) {
+  if (!usesTopicCatalog(config, materials)) return
+  const subject = config.subject.normalize('NFKC')
+  const skills = materials.filter(m => m.subject && (!subject || m.subject.normalize('NFKC') === subject)).map(skillOf)
+  const initial = availableTopics(db, userId, spaceId, skills)
+  const allowed = new Map()
+  const groups = new Map()
+  let remaining = 6000
+  for (const [id, { subject, topic }] of initial.topics) {
+    const size = topic.length + (groups.has(subject) ? 0 : subject.length)
+    if (size > remaining) continue
+    remaining -= size
+    allowed.set(id, { subject, topic })
+    if (!groups.has(subject)) groups.set(subject, [])
+    groups.get(subject).push(topic)
+    if (allowed.size >= 256) break
+  }
+  if (!allowed.size)
+    throw Object.assign(new Error('当前范围没有可练习的知识库考点。请检查学科和未学标记，或改用自由出题。'), { status: 400 })
+
+  // During streaming or a long model call, another tab may change the catalog.
+  // Re-read metadata only on a change and keep questions unaffected by it.
+  const versions = db.prepare(`
+    SELECT id, revision FROM materials WHERE spaceId=?
+    UNION ALL SELECT topicId, 0 FROM roadmap_exclusions WHERE userId=? AND spaceId=? ORDER BY 1
+  `)
+  let version = versions.all(spaceId, userId, spaceId)
+  let current = initial
+  return {
+    choices: Object.fromEntries(groups),
+    lookup: (subject, topic) => allowed.get(initial.identify(subject, topic)),
+    accept(subject, topic) {
+      const id = initial.identify(subject, topic)
+      if (!allowed.has(id)) return
+      const latest = versions.all(spaceId, userId, spaceId)
+      if (!isDeepStrictEqual(version, latest)) {
+        current = availableTopics(db, userId, spaceId, materialSkills(db, spaceId))
+        version = latest
+      }
+      if (!current.topics.has(id) || current.identify(subject, topic) !== id)
+        throw Object.assign(new Error('本题考点已不在可练习范围内，请重新出题。'), { status: 409 })
+      return allowed.get(id)
+    },
+  }
+}
+
+export function roadmap(db, core, userId, spaceId, parentChange) {
+  core.space(userId, spaceId)
+  const materials = materialSkills(db, spaceId)
   const { resolve, names } = aliasResolver(materials)
-  const excluded = db.prepare('SELECT topicId FROM roadmap_exclusions WHERE userId=? AND spaceId=?')
-    .all(userId, spaceId)
-  const ignored = new Set(excluded.map((row) => row.topicId))
+  const excluded = exclusions(db, userId, spaceId)
   const nodes = new Map()
   const edges = new Map()
   const parents = []
@@ -113,7 +185,7 @@ export function roadmap(db, core, userId, spaceId, parentChange) {
       node = {
         id: hash(id), subject, topic, aliases, stage: '', stageSource: '', books: [], chapters: [],
         materials: [], evidence: [],
-        excluded: ignored.has(hash(id)) || aliases.some((alias) => ignored.has(hash(key(subject, alias)))),
+        excluded: excluded(subject, id, aliases),
       }
       nodes.set(id, node)
     }

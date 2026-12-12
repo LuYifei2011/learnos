@@ -228,6 +228,67 @@ test('a correct choice with invalid working feeds review into the next AI exerci
   assert.equal(context.records[0].feedback, '草稿中弄错了符号。')
 })
 
+test('subject-only generation uses actual study topics, corrects unknown labels and respects personal exclusions', async t => {
+  const requests = []
+  const replies = ['空气的组成', '离子方程式判断', '物质的量', '物质的量']
+  const { client } = await setup(t, () => ({
+    ask(_, { prompt }) {
+      requests.push(JSON.parse(prompt))
+      return JSON.stringify({
+        subject: '化学', tags: [replies.shift(), '配平'], title: '配平',
+        question: { mode: 'text', kind: '简答题', prompt: '离子方程式需要满足哪些守恒关系？', answer: '原子和电荷守恒。' },
+      })
+    },
+  }))
+  const learner = client()
+  const space = (await learner('/me')).spaces[0].id
+  const add = item => learner('/spaces/' + space + '/materials', item)
+  const subject = '化学', topic = '离子方程式的正误判断'
+  await add({ title: '练习', subject, tags: ['辅助标签'], body: '目录不应包含正文',
+    meta: { roadmap: { topic, aliases: ['离子方程式判断'], prerequisites: ['电荷守恒'] } } })
+  await add({ title: '练习二', subject, tags: ['物质的量'] })
+  await add({ title: '向量', subject: '数学', tags: ['向量'] })
+  await learner('/roadmap/' + space + '/study', { subject, topic: '物质的量', excluded: true })
+  const { session, item } = await learner('/study/' + space, { config: { source: 'generate', subject } })
+  assert.deepEqual(requests[0].topicCatalog, { 化学: [topic] })
+  assert.deepEqual(requests[0].sources, [])
+  assert.deepEqual(item.tags, [topic, '配平'])
+  assert.equal(requests.length, 2)
+  const path = '/practice/' + session.id
+  await assert.rejects(learner(path + '/open', { position: 1 }), { status: 502 })
+  assert.deepEqual((await learner(path)).session.items, session.items)
+  await learner('/roadmap/' + space + '/study', { subject, topic, excluded: true })
+  await assert.rejects(learner(path + '/open', { position: 1 }), { status: 400 })
+  assert.equal(requests.length, 4)
+})
+
+test('worksheet catalogs validate subject and topic together without blocking deliberate free generation', async t => {
+  const requests = []
+  const { client } = await setup(t, () => ({
+    ask(_, { prompt }) {
+      const data = JSON.parse(prompt)
+      requests.push(data)
+      const item = { subject: '化学', tags: ['物质的量'], title: '计量',
+        question: { mode: 'text', kind: '简答题', prompt: '物质的量的单位是什么？', answer: '摩尔' } }
+      return JSON.stringify(data.slots ? { items: [item] } : item)
+    },
+  }))
+  const learner = client()
+  const space = (await learner('/me')).spaces[0].id
+  const start = options => learner('/study/' + space, { config: { source: 'generate', count: 1, ...options } })
+  await assert.rejects(start({ catalog: true }), { status: 400 })
+  await start({ subject: '化学' })
+  assert.equal(requests[0].topicCatalog, undefined)
+  await learner('/spaces/' + space + '/materials', { title: '单位', subject: '物理', tags: ['物质的量'] })
+  await learner('/spaces/' + space + '/materials', { title: '分散系', subject: '化学', tags: ['胶体'] })
+  await assert.rejects(start({ worksheet: true }), { status: 502 })
+  assert.deepEqual(requests[1].topicCatalog, { 化学: ['胶体'], 物理: ['物质的量'] })
+  await assert.rejects(start({ worksheet: true, subject: '化学', request: '难一些', catalog: true }), { status: 502 })
+  await start({ subject: '化学', catalog: false })
+  await start({ subject: '化学', request: '考查物质的量' })
+  await start({ subject: '化学', topic: '物质的量', catalog: true })
+})
+
 test('a new topic outside the bank excludes unrelated drills and stays in scope on subsequent questions', async t => {
   const config = { source: 'generate', subject: '英语', topic: '日常用语', kind: '中译英', count: 3 }
   const question = { kind: '中译英', mode: 'text', prompt: '请翻译：能刷卡吗？', answer: 'Can I pay by card?' }

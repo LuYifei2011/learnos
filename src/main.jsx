@@ -27,7 +27,7 @@ import './style.css'
 import { api, identify } from './api'
 import { Modal, sourceLabels, adaptiveEndLabel } from './ui'
 import { defaultLimit, mainGoal, repairGoal, repairLimit } from '../shared/adaptive'
-import { topicsOf, practiceTopics } from '../shared/topics'
+import { aliasResolver, canUseTopicCatalog, usesTopicCatalog, skillOf, topicKey, topicsOf, practiceTopics } from '../shared/topics'
 import { Assistant } from './Assistant'
 import { useMaterialRefs } from './MaterialRefs'
 import { useAttachments } from './Attachments'
@@ -440,7 +440,7 @@ function App() {
           initial={
             suggestion ||
             (page === 'practice' && !practice?.session.config.worksheet && !practice?.session.config.retry
-              ? { ...practice?.session.config, source: 'generate', materialIds: [], attachments: [] }
+              ? { ...practice?.session.config, source: 'generate', materialIds: [], attachments: [], catalog: undefined }
               : undefined)
           }
           {...{ spaceId, provider, start }}
@@ -586,6 +586,16 @@ function Setup({ spaceId, materials, initial, provider, start, onClose, configur
   const worksheet = generate && !!config.worksheet
   const planning = worksheet && config.planning
   const adaptive = generate && !worksheet && !!config.adaptive
+  const scope = {
+    ...config, worksheet, adaptive, planning,
+    examRef: planning ? config.examRef : undefined,
+    followupOf: planning ? config.followupOf : undefined,
+    attachments: config.source !== 'bank' ? files.attachments : [],
+    materialIds: config.source !== 'bank' ? refs.ids : [],
+  }
+  const chooseCatalog = !adaptive && canUseTopicCatalog(scope)
+  const automatic = usesTopicCatalog({ ...scope, catalog: undefined }, materials)
+  const catalog = chooseCatalog ? (config.catalog ?? automatic) : undefined
   const [limit, setLimit] = useState(initial?.adaptive ? initial.count ?? defaultLimit : defaultLimit)
   const needsAI = config.source !== 'bank' && !provider.ready
   const warmCatalog =
@@ -597,6 +607,18 @@ function Setup({ spaceId, materials, initial, provider, start, onClose, configur
   }, [warmCatalog])
   const pool = generate ? materials : materials.filter((m) => m.question)
   const subjects = pool.filter((m) => !config.subject || m.subject === config.subject)
+  // Free-form secondary tags still find bank questions, but suggesting them
+  // as the main topic of a new question would create an unrelated map node.
+  const primaryTopics = useMemo(() => {
+    const skills = materials.map(skillOf)
+    const { names, resolve } = aliasResolver(skills)
+    const subject = config.subject.trim().normalize('NFKC')
+    return skills.flatMap(s => {
+      if (!s.topic || (subject && s.subject.normalize('NFKC') !== subject)) return []
+      const topic = resolve(s.subject, s.topic)
+      return [topic, ...(names.get(topicKey(s.subject, topic)) || [])]
+    })
+  }, [materials, config.subject])
   const topicNames = useMemo(() => practiceTopics(materials), [materials])
   const topics = subjects.filter((m) => !config.topic || topicNames(m).includes(config.topic))
   const available = topics.filter(
@@ -628,6 +650,7 @@ function Setup({ spaceId, materials, initial, provider, start, onClose, configur
           <>
             <input
               list={field}
+              aria-label={title}
               {...props}
               required={adaptive && field === 'topic'}
               placeholder={adaptive && field === 'topic' ? '填写一个主线知识点' : '自由输入'}
@@ -651,15 +674,10 @@ function Setup({ spaceId, materials, initial, provider, start, onClose, configur
     blockNavigation?.(true)
     try {
       const options = {
-        ...config,
-        worksheet,
-        adaptive,
+        ...scope,
+        catalog,
         prefetch: !worksheet && config.prefetch,
-        examRef: planning ? config.examRef : undefined,
-        followupOf: planning ? config.followupOf : undefined,
         localGrading: !adaptive && config.localGrading,
-        attachments: config.source !== 'bank' ? files.attachments : [],
-        materialIds: config.source !== 'bank' ? refs.ids : [],
         count: planning && !config.count ? null : adaptive ? limit : generate ? config.count : Math.min(config.count, available),
       }
       if (planning && !proposal) {
@@ -714,7 +732,7 @@ function Setup({ spaceId, materials, initial, provider, start, onClose, configur
         {list(
           'topic',
           adaptive ? '主线知识点（必填）' : '知识点',
-          subjects.flatMap(topicNames),
+          generate ? primaryTopics : subjects.flatMap(topicNames),
           { kind: '' }
         )}
         {list(
@@ -766,6 +784,27 @@ function Setup({ spaceId, materials, initial, provider, start, onClose, configur
           主线连续独立答对 {mainGoal} 题达标。疑似薄弱点补练连对 {repairGoal} 题或练满 {repairLimit} 题后回主线验证。补练计入上限。
         </small>
       )}
+      {chooseCatalog && (
+        <div className="setup-scope">
+          <label htmlFor="topic-scope">考点范围</label>
+          <select id="topic-scope" value={config.catalog ?? 'auto'}
+            onChange={e => change({ catalog: e.target.value === 'auto' ? undefined : e.target.value === 'true' })}>
+            <option value="auto">自动 · {automatic ? '仅限知识库' : '允许库外'}</option>
+            <option value="true">仅限知识库</option>
+            <option value="false">自由出题</option>
+          </select>
+          <small className="muted" role="status">
+            {catalog ? '跳过标为未学的考点' : config.catalog === false ? '允许知识库外的考点' :
+              config.request.trim() ? '按练习要求自由选考点' : '没有匹配的知识库考点'}
+          </small>
+        </div>
+      )}
+      {generate && !planning && config.topic.trim() &&
+        !primaryTopics.some(t => t.normalize('NFKC') === config.topic.trim().normalize('NFKC')) && (
+          <small className="source-help muted" role="status">
+            知识库未匹配到这个主考点。按此名称出题后，学习地图会标为「库外」。
+          </small>
+        )}
       {config.source !== 'bank' && (
         <div className="field">
           <label htmlFor="requirements">练习要求</label>

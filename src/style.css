@@ -545,8 +545,26 @@ body:has(.exercise-footer, .history-selection) .toast {
   border-bottom: 1px solid var(--line);
   background: var(--surface);
 }
-/* Give WebKit an opaque top edge for the standalone status bar. */
+.pwa-top-edge {
+  display: none;
+}
 @media (display-mode: standalone) {
+  /* The header disappears in focus mode and when expanding the draft or map.
+     Keep a fixed edge outside those views for WebKit's fixedContainerEdges().
+     Above 10px it reads the CSS color directly. Clip to the empty text so the
+     edge never paints over controls, even when the safe area is zero. */
+  @supports (-webkit-touch-callout: none) {
+    .pwa-top-edge {
+      display: block;
+      position: fixed;
+      inset: 0 0 auto;
+      z-index: 30;
+      height: 11px;
+      pointer-events: none;
+      background-color: var(--surface);
+      background-clip: text;
+    }
+  }
   .site-header {
     position: sticky;
     top: 0;
@@ -787,6 +805,7 @@ body:has(.exercise-footer, .history-selection) .toast {
 }
 .shell.focused:has(.workspace) {
   height: 100dvh;
+  padding-top: var(--header-inset, 0px);
 }
 .workspace {
   flex: 1;
@@ -807,6 +826,12 @@ body:has(.exercise-footer, .history-selection) .toast {
   content: '';
   position: absolute;
   inset: 0 -6px;
+}
+.divider > span {
+  /* Widen the grip without covering the toolbars at either end. */
+  position: absolute;
+  width: 32px;
+  height: 72px;
 }
 .divider:after {
   content: '';

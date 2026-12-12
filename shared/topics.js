@@ -73,6 +73,20 @@ export function practiceTopics(materials) {
   return (item) => [...topicsOf(item), ...aliases(item)]
 }
 
+// A chosen topic, document or paper already defines the scope of a practice.
+export function canUseTopicCatalog(config) {
+  return config.source === 'generate' && !text(config.topic) && !config.materialIds?.length &&
+    !config.attachments?.length && !config.examRef && !config.followupOf && !config.plan && !config.planning
+}
+
+export function usesTopicCatalog(config, materials) {
+  if (!canUseTopicCatalog(config)) return false
+  if (typeof config.catalog === 'boolean') return config.catalog
+  const subject = text(config.subject).normalize('NFKC')
+  return !text(config.request) && materials.some(m =>
+    text(m.subject) && (!subject || text(m.subject).normalize('NFKC') === subject) && text(topicsOf(m)[0]))
+}
+
 // CO₂, CO_2 and CO_{2} are all commonly entered as CO2.
 export const searchText = (text) => text.normalize('NFKC').replace(/([a-z])_(?:\{(\d+)\}|(\d+))/gi, '$1$2$3')
 

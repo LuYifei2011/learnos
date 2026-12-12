@@ -583,6 +583,13 @@ function MapView({ space, openSetup, exam, places, placeKey, ...actions }) {
                       ? '「' + focus.topic + '」近期稳定，可以用新题回测「' + active.topic + '」。'
                       : active.reason}
                   </p>
+                  {!active.materials.length && (
+                    <p className="road-reason">
+                      {active.evidence.length
+                        ? '这个考点来自作答记录，未匹配到同学科资料的主知识点或别名。'
+                        : '该知识点由其他考点关联，暂无直接对应的资料。'}
+                    </p>
+                  )}
                   {nextTopic && (
                     <button className="link road-next" onClick={() => choose(nextTopic)}>
                       {retest ? '回测' : '先验证'}「{nextTopic.topic}」<ChevronRight size={15} />

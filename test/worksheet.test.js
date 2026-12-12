@@ -79,6 +79,39 @@ test('handing in a worksheet locks every answer, keeps ink evidence and resumes 
   assert.equal(grades, 2)
 })
 
+test('a topic excluded while streaming cannot be saved, and the sheet resumes with the new catalog', { timeout: 5000 }, async t => {
+  const finish = Promise.withResolvers()
+  t.after(() => finish.resolve())
+  const { client } = await setup(t, () => ({
+    async ask(_, { prompt, onDelta }) {
+      const { slots, topicCatalog } = JSON.parse(prompt)
+      if (slots[0].number === 1) {
+        onDelta('{"items":[' + JSON.stringify(question(2)) + ',')
+        await finish.promise
+        return JSON.stringify({ items: [question(2), { ...question(3), tags: ['负数'] }] })
+      }
+      assert.deepEqual(topicCatalog, { 数学: ['乘方'] })
+      return JSON.stringify({ items: [question(4)] })
+    },
+  }))
+  const user = client()
+  const space = (await user('/me')).spaces[0].id
+  for (const topic of ['乘方', '负数'])
+    await user('/spaces/' + space + '/materials', { subject: '数学', title: topic, tags: [topic] })
+  const { session } = await user('/study/' + space, { config: { ...base, topic: '', count: 2 } })
+  const path = '/practice/' + session.id
+  await user('/roadmap/' + space + '/study', { subject: '数学', topic: '负数', excluded: true })
+  finish.resolve()
+  const partial = (await user(path)).session
+  assert.equal(partial.generation.status, 'failed')
+  assert.deepEqual(partial.items, session.items)
+  await user(path + '/generate', {})
+  const done = (await user(path)).session
+  assert.equal(done.generation.status, 'done')
+  assert.equal(done.items[0].id, session.items[0].id)
+  assert.equal(done.items[1].prompt, question(4).question.prompt)
+})
+
 test('a truncated worksheet resumes from the first missing question while preserving ink and focus', { timeout: 5000 }, async t => {
   const cut = Promise.withResolvers(), finish = Promise.withResolvers()
   t.after(() => { cut.resolve(); finish.resolve() })

@@ -3,6 +3,7 @@ import { historyAt } from '../shared/ink.js'
 import { placeMark } from '../shared/draftMarks.js'
 import { inkRegions, labelRegions, regionTarget } from './inkRegions'
 import { pageBounds } from './draftViewport'
+import { drawPen } from './pen'
 
 export { historyAt, pageBounds }
 
@@ -21,7 +22,7 @@ export function inkColor(color, dark) {
   return dark ? (inkPalette[color.toLowerCase()]?.dark ?? color) : color
 }
 
-export function drawStroke(ctx, event, scale, dark, until = Infinity, placement, view) {
+export function drawStroke(ctx, event, scale, dark, until = Infinity, placement, view, live) {
   const { points, size, color, tool } = event
   if (!points.length) return
   ctx.save()
@@ -41,6 +42,11 @@ export function drawStroke(ctx, event, scale, dark, until = Infinity, placement,
   ctx.lineJoin = 'round'
   ctx.lineCap = 'round'
   ctx.strokeStyle = inkColor(color, dark)
+  if (event.smooth && tool === 'pen') {
+    drawPen(ctx, event, until, live)
+    ctx.restore()
+    return
+  }
   const thickness = (p) => (tool === 'pen' ? size * (0.45 + 1.1 * p) : size)
   ctx.lineWidth = thickness(points[0][2])
   ctx.beginPath()

@@ -561,6 +561,7 @@ function Timeline({ item }) {
 function Divider() {
   const [ratio, setRatio] = useState(() => Number(localStorage.getItem('divider')) || 58)
   const ref = useRef()
+  const drag = useRef()
   useLayoutEffect(() => {
     ref.current.parentElement.style.setProperty('--left', ratio + '%')
   }, [ratio])
@@ -568,6 +569,17 @@ function Divider() {
     const next = Math.max(32, Math.min(68, Math.round(value)))
     localStorage.setItem('divider', next)
     setRatio(next)
+  }
+  function move(e) {
+    const start = drag.current
+    if (start?.id !== e.pointerId) return
+    if (start.last === e.clientX) return
+    start.last = e.clientX
+    resize(100 * (e.clientX - start.offset) / start.width)
+  }
+  function end(e) {
+    if (e.type === 'pointerup') move(e)
+    if (drag.current?.id === e.pointerId) drag.current = null
   }
   return (
     <div
@@ -586,18 +598,22 @@ function Divider() {
         e.preventDefault()
         e.currentTarget.focus({ preventScroll: true })
         e.currentTarget.setPointerCapture(e.pointerId)
+        const container = e.currentTarget.parentElement.getBoundingClientRect()
+        const grab = e.clientX - e.currentTarget.getBoundingClientRect().left
+        drag.current = { id: e.pointerId, last: e.clientX, offset: container.left + grab, width: container.width }
       }}
-      onPointerMove={(e) => {
-        if (!e.currentTarget.hasPointerCapture(e.pointerId)) return
-        const rect = e.currentTarget.parentElement.getBoundingClientRect()
-        resize((100 * (e.clientX - rect.left)) / rect.width)
-      }}
+      onPointerMove={move}
+      onPointerUp={end}
+      onPointerCancel={end}
+      onLostPointerCapture={end}
       onDoubleClick={() => resize(58)}
       onKeyDown={(e) => {
         if (e.key === 'ArrowLeft') resize(ratio - 2)
         if (e.key === 'ArrowRight') resize(ratio + 2)
       }}
-    />
+    >
+      <span aria-hidden="true" />
+    </div>
   )
 }
 

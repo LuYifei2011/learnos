@@ -2,6 +2,15 @@
 .practice-mode label { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; font-size: var(--type-14); }
 .practice-mode input[type=radio] { margin: 0; width: 15px; height: 15px; accent-color: var(--blue); }
 .practice-mode label:has(:checked) { color: var(--blue); font-weight: 600; }
+.setup-scope {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  font-size: var(--type-14);
+}
+.setup-scope select { font-size: inherit; }
+.setup-scope small { font-size: var(--type-13); }
 .plan-preview { overflow-wrap: anywhere; font-size: var(--type-14); }
 .plan-preview summary { cursor: pointer; }
 .plan-preview details > div, .plan-preview details > p { margin: 10px 0; }

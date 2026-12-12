@@ -154,7 +154,11 @@ export function questionKey(question) {
   return createHash('sha256').update(JSON.stringify(content)).digest('hex')
 }
 
-export async function pickQuestion({ ai, core, userId, spaceId, config, materials, history, currentItems, materialId, path }) {
+const catalogTask =
+  'topicCatalog 按学科列出本次允许的主知识点，必须从中选择。逐字复制对应的学科到 subject、主知识点到 tags[0]。' +
+  '先选考点再设计对应题目，不要把目录之外的题贴上相近的标签。组内优先覆盖不同考点，结合既往作答安排复习。'
+
+export async function pickQuestion({ ai, core, userId, spaceId, config, materials, history, currentItems, materialId, path, catalog }) {
   const mainTopic = config.topic
   if (config.adaptive) {
     config = { ...config, subject: config.subject || currentItems[0]?.subject || '' }
@@ -191,6 +195,7 @@ export async function pickQuestion({ ai, core, userId, spaceId, config, material
     throw Object.assign(new Error('当前范围内没有更多题目。可以调整练习设置，或使用 AI 出题。'), { status: 400 })
   }
   const prior = practiceHistory(config, history, currentItems, required)
+    .filter(h => !catalog || catalog.lookup(h.subject, h.tags[0] || ''))
   // Review recent weaknesses before repeating mastered items. Start new learners in authored order.
   const scores = new Map()
   for (const m of candidates) {
@@ -258,12 +263,12 @@ export async function pickQuestion({ ai, core, userId, spaceId, config, material
   const questionNumber = currentItems.length + 1
   const task =
     `这一轮只生成第 ${questionNumber} 题。config.count 和 request 中的题量、顺序描述整组安排，按当前题号选取要求。直接返回这道题的对象，不要用 items 包装或输出其他题。` +
-    'sources 是可选参考，知识库和历史记录不限定出题范围。没有匹配资料也应根据自身知识出题，除非学生明确限定来源。' +
+    (catalog ? catalogTask : 'sources 是可选参考，知识库和历史记录不限定出题范围。没有匹配资料也应根据自身知识出题，除非学生明确限定来源。') +
     (config.adaptive ? adaptiveTask(path) : '') +
     'subject、tags[0]（主要知识点）、question.kind、question.level 分别原样使用 config 中非空的 subject、topic、kind、level。' +
     generationTask
   async function generate(correction = '') {
-    const reply = await run(task + correction, { sources, questionNumber }, assetPaths)
+    const reply = await run(task + correction, { sources, questionNumber, topicCatalog: catalog?.choices }, assetPaths)
     // A single wrapped item is unambiguous and still goes through every check.
     let item = reply
     if (Object.hasOwn(reply, 'items')) {
@@ -271,7 +276,7 @@ export async function pickQuestion({ ai, core, userId, spaceId, config, material
         throw new OutputFormatError('逐题练习每次只接收当前题号的一道题')
       item = reply.items[0]
     }
-    return generatedSnapshot(item, { core, config, urls, sources, required })
+    return generatedSnapshot(item, { core, config, urls, sources, required, catalog })
   }
   let snapshot
   try {
@@ -313,7 +318,7 @@ function brokenText(value) {
   return value !== null && typeof value === 'object' && Object.values(value).some(brokenText)
 }
 
-function generatedSnapshot(item, { core, config, urls, sources, required }) {
+function generatedSnapshot(item, { core, config, urls, sources, required, catalog }) {
   if (brokenText(item))
     throw new OutputFormatError('题目含有无法显示的字符，请检查公式转义')
   if (typeof item?.title !== 'string' || !item.title.trim()) throw new OutputFormatError('题目缺少标题')
@@ -331,6 +336,11 @@ function generatedSnapshot(item, { core, config, urls, sources, required }) {
   }
   if (!question.answer?.length) throw new OutputFormatError('缺少参考答案')
   if ((question.blocks || []).some((b) => b.type === 'image' && !urls.includes(b.url))) throw invalidImage()
+  if (catalog) {
+    const match = catalog.accept(item.subject.trim(), item.tags[0]?.trim() || '')
+    if (!match) throw new OutputFormatError('学科与主要知识点必须成对取自本次知识库目录')
+    item = { ...item, subject: match.subject, tags: [...new Set([match.topic, ...item.tags.slice(1)])] }
+  }
   checkScope(config, item, question)
   if (chemistry(item.subject)) formatChemistryQuestion(question)
   const references = [...required, ...sources].map(({ id, title }) => ({ id, title, manual: required.length > 0 }))
@@ -343,8 +353,7 @@ function generatedSnapshot(item, { core, config, urls, sources, required }) {
   return snapshot
 }
 
-export async function generateWorksheet({ ai, core, userId, spaceId, config, previous, mistakes, checkSource, offset = 0, onItem }) {
-  const materials = core.materials(userId, spaceId)
+export async function generateWorksheet({ ai, core, userId, spaceId, config, previous, mistakes, checkSource, offset = 0, onItem, materials, catalog }) {
   const required = requiredSources(materials, config.materialIds)
   const attached = core.fileContext(userId, config.attachments)
   const { subject, topic, request, count, level, kind, target } = config
@@ -357,7 +366,7 @@ export async function generateWorksheet({ ai, core, userId, spaceId, config, pre
     '按 config.request 和 slots 的顺序原创一份练习。各题独立，按整卷题号一题一题生成，每题检查完成即输出该对象。' +
     'slots 给出本批每题的题号、考点、题型、难度、训练目标和可选来源题号。题目标记 subject、tags[0]（主要知识点）、question.kind、question.level 分别原样使用该 slot 非空的 subject、topic、kind、level。' +
     '学生可能修改过方案。题量和各组要求以 slots 为准，保留 request 中与之相容的要求。' +
-    'required 和 files 是学生指定的素材，sources 是可选参考。没有合适资料时按目标使用通用知识，除非学生明确限定来源。' +
+    (catalog ? catalogTask : 'required 和 files 是学生指定的素材，sources 是可选参考。没有合适资料时按目标使用通用知识，除非学生明确限定来源。') +
     'mistakes 只提供原卷错题或待核实处。围绕真实错因设计变式与迁移题。避开 previous 中已有题目，不照搬原题。' +
     'goal 和 mistakes 只供命题使用。验证与回测题不在题干中点明具体解法、所考法则的内容或关键变换，学生应独立判断如何应用。' +
     '各题须可单独作答，不预填关键步骤，不能泄漏本题或其他题的答案。填空用 ___ 或公式里的 \\square。' +
@@ -381,7 +390,7 @@ export async function generateWorksheet({ ai, core, userId, spaceId, config, pre
       const i = delivered.length
       const original = JSON.stringify(item)
       const settings = { ...batch[i], worksheet: true }
-      const snapshot = generatedSnapshot(item, { core, config: settings, urls, sources, required })
+      const snapshot = generatedSnapshot(item, { core, config: settings, urls, sources, required, catalog })
       if (seen.has(snapshot.questionKey))
         throw Object.assign(new Error('AI 返回了重复的题目，请重新生成。'), { status: 502 })
       onItem(snapshot, offset + i)
@@ -395,7 +404,7 @@ export async function generateWorksheet({ ai, core, userId, spaceId, config, pre
       if (delivered.length < batch.length - 1) publish(item)
     })
     const { items } = await structured(ai, userId, task, {
-      config: { subject, topic, request, count, target }, slots: batch,
+      config: { subject, topic, request, count, target }, slots: batch, topicCatalog: catalog?.choices,
       previous: covered, mistakes: mistakes?.filter((item) => numbers.has(item.number)),
       sources, required, files: attached.files, urls,
     }, images, { onDelta })
