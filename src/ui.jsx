@@ -23,6 +23,9 @@ export function Modal({ title, onClose, children, wide }) {
         if (e.target === e.currentTarget) onClose?.()
       }}
     >
+      {/* showModal puts the backdrop above the page's fixed edge. Give
+          WebKit the same sampling target in each dialog's top layer. */}
+      <div className="pwa-top-edge" aria-hidden="true" />
       <div className="modal-inner">
         <div className="modal-head">
           <h2 tabIndex={-1} id={heading}>
