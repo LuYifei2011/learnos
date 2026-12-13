@@ -40,6 +40,8 @@ import { PlanPreview, PlanningOptions } from './Planning'
 import { needsReview } from '../shared/worksheet'
 import { usePageHistory } from './usePageHistory'
 
+if (window.webkit?.messageHandlers?.learnOS) document.documentElement.dataset.ipad = ''
+
 const pages = [
   ['dashboard', LayoutGrid, '学习概览'],
   ['practice', PenLine, '智能练习'],
@@ -72,6 +74,7 @@ function App() {
   const historyPlaces = useRef(new Map())
   const libraryPlaces = useRef(new Map())
   const timeout = useRef()
+  const noticeVersion = useRef(0)
   const actions = useRef()
   useEffect(() => {
     document.title = 'LearnOS · ' + pages.find(([key]) => key === page)[2]
@@ -93,10 +96,19 @@ function App() {
       setFocus(false)
     }),
   })
-  function notify(text) {
-    setNotice(text)
+  function notify(text = '') {
+    const version = ++noticeVersion.current
     clearTimeout(timeout.current)
-    timeout.current = setTimeout(() => setNotice(''), 6000)
+    function showToast() {
+      if (version !== noticeVersion.current) return
+      setNotice(text)
+      if (text) timeout.current = setTimeout(() => setNotice(''), 6000)
+    }
+    // Send every occurrence, including repeated messages, above the native ink views.
+    const handler = window.webkit?.messageHandlers?.learnOSNotice
+    if (!handler) return showToast()
+    setNotice('')
+    handler.postMessage({ text }).catch(showToast)
   }
   async function run(fn) {
     if (lock.current) return
@@ -216,7 +228,7 @@ function App() {
     })
   }
   function openExercise(view) {
-    setNotice('')
+    notify('')
     setPractice(view)
     setPage('practice')
     setModal('')
@@ -490,7 +502,7 @@ function App() {
       {notice && (
         <div className="toast" role="status">
           {notice}
-          <button aria-label="关闭通知" onClick={() => setNotice('')}>
+          <button aria-label="关闭通知" onClick={() => notify('')}>
             <X size={16} />
           </button>
         </div>

@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { collectSamples } from '../src/pen.js'
 import { nativeEvents, nativePaper } from '../src/nativeInk.js'
+import { strokeBounds } from '../src/draftViewport.js'
 import { historyAt } from '../shared/ink.js'
 
 test('zoomed pen input saves every real sample and replaces a predicted tip on a sharp turn', () => {
@@ -32,6 +33,8 @@ test('editing a native layer preserves older web work, earlier review versions a
   const log = [web, { ...web, page: 1 }]
   const open = (flatten = false) => nativePaper(log, historyAt(log, 2).strokes, 'draft', 2, flatten)
   log.push(...nativeEvents(open(), { id: 'original', strokes: [stroke(20), stroke(30)] }, 2))
+  // Earlier archives stored only the ID and stroke count.
+  log.at(-1).native = { id: 'original', count: 2 }
   const saved = log.length
   const changed = nativeEvents(open(), { id: 'edited', strokes: [stroke(30)] }, 3)
   log.push(...changed)
@@ -47,6 +50,49 @@ test('editing a native layer preserves older web work, earlier review versions a
   log.push({ layer: 'draft', page: 2, type: 'redo', at: 5 })
   assert.equal(open().request.id, undefined)
   assert.equal(open().backdrop.length, 2)
+})
+
+test('an extended draft reopens in PencilKit coordinates after a masked first stroke, append and erase', () => {
+  const log = []
+  const open = () => nativePaper(log, historyAt(log, 1).strokes, 'draft', 1)
+  const paper = open()
+  paper.left = -100.5
+  paper.request.width = 480
+  const wide = {
+    tool: 'pen', size: 2, color: '#273149', points: [[-32000.5, 15, 0.5, 0], [1200.5, 15, 0.5, 50]],
+    clip: {
+      rule: 'evenodd', bounds: [-32000, 14, 1200, 16],
+      path: [['M', -32000, 14], ['L', 1200, 14], ['Q', 1201, 15, 1200, 16],
+        ['C', 0.1, 16, -30000, 16, -32000, 16], ['Z']],
+    },
+  }
+  log.push(...nativeEvents(paper, { id: 'a', strokes: [wide] }, 1))
+  assert.deepEqual(strokeBounds(log[0]), { left: -32100.5, top: 14, right: 1099.5, bottom: 16 })
+  const { paperX, clip: { path: [move, line, quad, cubic] } } = log[0]
+  assert.deepEqual([paperX + move[1], paperX + line[1], paperX + quad[1], paperX + quad[3]],
+    [-32100.5, 1099.5, 1100.5, 1099.5])
+  assert.deepEqual([paperX + cubic[3], paperX + cubic[5], cubic[6]], [-30100.5, -32100.5, 16])
+  const reopened = open()
+  assert.equal(reopened.left, -100.5)
+  assert.equal(reopened.request.width, 480)
+  assert.deepEqual(reopened.previous[0].points, wide.points)
+  assert.deepEqual(reopened.previous[0].clip.bounds, wide.clip.bounds)
+  assert.ok(Math.abs(reopened.previous[0].clip.path[3][1] - 0.1) < 1e-9)
+
+  const right = { tool: 'pen', size: 2, color: '#273149', points: [[32500, 20, 0.5, 0]] }
+  log.push(...nativeEvents(reopened, { id: 'b', append: true, strokes: [...reopened.previous, right] }, 2))
+  assert.equal(log.length, 2)
+  assert.deepEqual(strokeBounds(log[1]), { left: 32397.5, top: 18, right: 32401.5, bottom: 22 })
+  assert.deepEqual(open().previous[1].points, right.points)
+  const restored = structuredClone(wide)
+  restored.clip.path[0][1] -= 0.01
+  restored.clip.bounds[0] -= 0.01
+  const erase = nativeEvents(open(), { id: 'c', strokes: [restored] }, 3)
+  assert.deepEqual(erase.map(e => e.type), ['undo'])
+  log.push(...erase)
+  assert.equal(open().request.id, 'c')
+  assert.equal(open().request.width, 480)
+  assert.deepEqual(open().previous[0].points, wide.points)
 })
 
 test('a partial erase changes replay even when the centerline has not moved', () => {

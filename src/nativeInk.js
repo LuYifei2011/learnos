@@ -1,5 +1,52 @@
 import { pageBounds } from './draftViewport.js'
 
+// PencilKit keeps one origin as the student pans beyond either edge. Web
+// strokes are clipped to their own local rectangle, so move the mask and
+// the centerline together. Keep the native page and previous events intact.
+function shiftInk(stroke, dx) {
+  if (!dx) return stroke
+  const { points, clip } = stroke
+  const shifted = {
+    ...stroke,
+    points: points.map(([x, ...rest]) => [x + dx, ...rest]),
+  }
+  if (clip) {
+    shifted.clip = {
+      ...clip,
+      bounds: clip.bounds.map((n, i) => i % 2 === 0 ? n + dx : n),
+      // M/L/Q/C start with an opcode followed by x,y pairs. Z has no pairs.
+      path: clip.path.map(command => command.map((n, i) => i % 2 ? n + dx : n)),
+    }
+  }
+  return shifted
+}
+
+function draftStroke(stroke, left, width) {
+  let min = Infinity, max = -Infinity
+  for (const [x] of stroke.points) {
+    min = Math.min(min, x)
+    max = Math.max(max, x)
+  }
+  // Move only far enough to fit the whole stroke including the pen tip.
+  // A stroke crossing both edges can be wider than the original sheet.
+  const start = Math.floor(min - stroke.size)
+  const end = Math.ceil(max + stroke.size)
+  const offset = Math.min(start, Math.max(0, Math.ceil(end - width)))
+  return { ...shiftInk(stroke, -offset), paperX: left + offset, width: Math.max(width, end - offset) }
+}
+
+// Archiving and restoring a translated PencilKit mask can round its edges
+// by 0.01 pt. Ignore that drift without losing actual pressure/point changes.
+const maskTolerance = 0.010001
+function sameRow(a, b, tolerance = 1e-9) {
+  return a === b || (a && b && a.length === b.length &&
+    a.every((n, i) => n === b[i] || Math.abs(n - b[i]) < tolerance))
+}
+
+function sameRows(a, b, tolerance) {
+  return a === b || (a && b && a.length === b.length && a.every((row, i) => sameRow(row, b[i], tolerance)))
+}
+
 // Archive IDs tie editable PencilKit layers to a precise journal revision.
 // A subsequent web edit, even an undo, invalidates that relationship.
 export function nativePaper(log, strokes, layer, page, flatten = false) {
@@ -13,14 +60,20 @@ export function nativePaper(log, strokes, layer, page, flatten = false) {
   const prior = previous[0]
   const draft = layer === 'draft'
   const bounds = pageBounds(backdrop, page)
-  const width = prior?.width ?? Math.ceil(Math.max(draft ? 768 : 500, bounds.width + 16))
+  // The first journal stroke may itself be on an extension. Archives made
+  // before horizontal panning used the original page rectangle on every stroke.
+  const extended = draft && editable && Number.isFinite(tag.left) && Number.isFinite(tag.width)
+  const width = extended ? tag.width : prior?.width ?? Math.ceil(Math.max(draft ? 768 : 500, bounds.width + 16))
   const height = prior?.height ?? Math.ceil(Math.max(draft ? 1664 : 136, bounds.height + 16))
-  const left = prior?.paperX ?? (draft ? bounds.left : 0)
+  const left = extended ? tag.left : prior?.paperX ?? (draft ? bounds.left : 0)
   const top = prior?.paperY ?? (draft ? bounds.top : 0)
   if (width > 8192 || height > 8192)
     throw new Error('这页笔迹范围过大，请在网页继续书写或添加一页草稿。')
   return {
-    previous, backdrop, left, top, count: entries.length,
+    previous: extended ? previous.map(s => ({
+      ...shiftInk(s, Math.round(s.paperX - left)), paperX: left, width,
+    })) : previous,
+    backdrop, left, top, count: entries.length,
     request: {
       layer, page, width, height, ...(editable && { id: tag.id }),
       version: [entries.length, last?.at ?? 0, left, top].join('/'),
@@ -41,22 +94,23 @@ export function nativeEvents(paper, result, at) {
     const a = previous[common], b = strokes[common]
     if (a.tool !== b.tool || a.size !== b.size || a.color !== b.color ||
         a.clip?.rule !== b.clip?.rule ||
-        JSON.stringify(a.clip?.bounds) !== JSON.stringify(b.clip?.bounds) ||
-        JSON.stringify(a.clip?.path) !== JSON.stringify(b.clip?.path) ||
-        JSON.stringify(a.points) !== JSON.stringify(b.points)) break
+        !sameRow(a.clip?.bounds, b.clip?.bounds, maskTolerance) ||
+        !sameRows(a.clip?.path, b.clip?.path, maskTolerance) ||
+        !sameRows(a.points, b.points)) break
   }
   // A different PKDrawing may still have an identical sampled outline.
   // Attach the new archive ID to a real operation in that case too.
   if (common && common === previous.length && common === strokes.length) common--
   for (let i = common; i < previous.length; i++) events.push({ layer, page, type: 'undo', at })
   for (const { tool, size, color, points, clip } of strokes.slice(common)) {
-    events.push({
+    const event = {
       layer, page, type: 'stroke', at, tool, size, color, points, width, height,
       ...(clip && { clip }),
-      ...(layer === 'draft' && { paperX: left, paperY: top }),
+      ...(layer === 'draft' && { paperY: top }),
       ...(tool === 'pen' && { smooth: true }),
-    })
+    }
+    events.push(layer === 'draft' ? draftStroke(event, left, width) : event)
   }
-  if (strokes.length) events.at(-1).native = { id, count: strokes.length }
+  if (strokes.length) events.at(-1).native = { id, count: strokes.length, ...(layer === 'draft' && { left, width }) }
   return events
 }

@@ -140,9 +140,9 @@ export function useNativeInk({ native, enabled, board, content, layer, page, log
       })
       if (closed) return
       if (result?.missing && !flatten) return mount(true)
-      const flush = () => post('flush').then(accept)
+      const flush = (automatic = false) => post('flush', { automatic }).then(accept)
       sessions.set(token, {
-        flush, save: () => flush().catch(notify),
+        flush, save: () => flush(true).catch(notify),
         scroll: dy => node.closest('.question-scroll')?.scrollBy(0, dy),
       })
       tracking.current = track(node, slot, current, post, fail)

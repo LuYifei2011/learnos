@@ -73,7 +73,8 @@ final class InkSession {
                   let data = Data(base64Encoded: encoded) else { throw Failure.missing }
             drawing = try PKDrawing(data: data)
         }
-        surface = InkSurface(layer: layer, width: width, height: height, drawing: drawing ?? PKDrawing(), dark: dark)
+        surface = InkSurface(layer: layer, width: width, height: height, drawing: drawing ?? PKDrawing(), dark: dark,
+                             position: layer == "draft" ? archive.position : nil)
         surface.setBackdrop(try Self.image(body["background"]))
         board.addSubview(surface)
         tools.addSubview(surface.toolbar)
@@ -142,21 +143,28 @@ final class InkSession {
     }
 
     func backup() {
-        if changed { _ = try? archive.checkpoint(surface.drawing, base: base) }
+        if let position = surface.position { archive.remember(position) }
+        if changed { _ = try? archive.checkpoint(surface.archiveDrawing, base: base) }
     }
 
     // The web view may request a flush at the same time as the pen-up signal.
     // Return the same sequence until the journal has accepted it.
-    func flush() throws -> [String: Any]? {
-        guard !surface.isDrawing else { throw Failure.busy }
+    func flush(automatic: Bool = false) throws -> [String: Any]? {
+        if surface.isDrawing {
+            // A second stroke can begin during the round trip to WebKit.
+            // Defer the background save without interrupting the writer.
+            guard automatic else { throw Failure.busy }
+            if changed { schedule() }
+            return nil
+        }
         guard changed else { return outstanding }
         timer?.cancel()
-        let drawing = surface.drawing
         let id = UUID().uuidString
-        let data = try archive.checkpoint(drawing, id: id, base: base)
+        let data = try archive.checkpoint(surface.archiveDrawing, id: id, base: base)
         guard data.count <= 6 * 1024 * 1024 else { throw Failure.tooLarge }
         if outstanding != nil { export = InkExport.Page() }
-        let (append, strokes) = try export.export(drawing, width: width, height: height)
+        let (append, strokes) = try export.export(surface.drawing, width: width, height: height,
+                                                  horizontalInset: surface.horizontalInset)
         sequence += 1
         outstanding = ["seq": sequence, "id": id, "data": data.base64EncodedString(),
                        "append": append, "strokes": strokes]

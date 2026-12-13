@@ -545,6 +545,31 @@ body:has(.exercise-footer, .history-selection) .toast {
   border-bottom: 1px solid var(--line);
   background: var(--surface);
 }
+/* WKWebView owns the outer viewport. Scroll the active pane in practice
+   and keep ordinary document scrolling on dashboard and library pages. */
+:root[data-ipad],
+:root[data-ipad] :is(.question-scroll, .chat-scroll, .ink-area.ink-graded, .modal) {
+  overscroll-behavior: none;
+}
+:root[data-ipad] .site-header {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+}
+:root[data-ipad]:has(.workspace) {
+  overflow: hidden;
+}
+:root[data-ipad] #root:has(.workspace) {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  overflow: clip;
+}
+:root[data-ipad] .shell:has(.workspace) {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+}
 .pwa-top-edge {
   display: none;
 }
@@ -801,13 +826,15 @@ body:has(.exercise-footer, .history-selection) .toast {
   flex-direction: column;
   height: calc(100dvh - var(--nav-height) - var(--header-inset, 0px) - 1px);
   min-height: 380px;
-  padding-bottom: env(safe-area-inset-bottom);
 }
 .shell.focused:has(.workspace) {
   height: 100dvh;
   padding-top: var(--header-inset, 0px);
 }
 .workspace {
+  /* Extend both panes and their divider to the edge. Reserve the gesture
+     area inside whichever controls actually occupy the bottom row. */
+  --pane-bottom: env(safe-area-inset-bottom, 0px);
   flex: 1;
   min-height: 0;
   display: grid;
@@ -1204,6 +1231,9 @@ div.blank-answer:focus-visible > .ink {
   border-top: 1px solid var(--line);
   padding: 9px 16px;
 }
+.workspace .exercise-footer {
+  padding-bottom: max(10px, var(--pane-bottom));
+}
 .exercise-footer .btn {
   min-height: 37px;
   font-size: var(--type-14);
@@ -1332,9 +1362,10 @@ div.blank-answer:focus-visible > .ink {
   visibility: hidden;
 }
 .side.expanded {
+  --pane-bottom: env(safe-area-inset-bottom, 0px);
   position: fixed;
   inset: 0;
-  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
   background: var(--surface);
   z-index: 20;
 }
@@ -1404,7 +1435,7 @@ div.blank-answer:focus-visible > .ink {
 }
 .composer {
   padding: 10px 14px;
-  margin: 4px 16px 16px;
+  margin: 4px 16px max(16px, var(--pane-bottom, 0px));
   border: 1px solid var(--stroke);
   border-radius: 12px;
 }
@@ -1756,6 +1787,7 @@ div.blank-answer:focus-visible > .ink {
     width: 29px;
   }
   .workspace {
+    --pane-bottom: 0px;
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr) minmax(46px, auto);
   }
@@ -1781,6 +1813,8 @@ div.blank-answer:focus-visible > .ink {
   }
   .mobile-switch {
     padding-inline: 6px;
+    padding-bottom: env(safe-area-inset-bottom);
+    min-height: calc(46px + env(safe-area-inset-bottom));
     border-top: 1px solid var(--line);
     display: flex;
     justify-content: space-around;

@@ -59,15 +59,19 @@ mask.windingRule = .evenOdd
 let clipped = try maskedExport(mask)
 precondition(JSONSerialization.isValidJSONObject(clipped))
 let clip = clipped[0]["clip"] as! [String: Any]
-let region = CGMutablePath()
-for command in clip["path"] as! [[Any]] {
-    switch command[0] as! String {
-    case "M": region.move(to: CGPoint(x: command[1] as! Double, y: command[2] as! Double))
-    case "L": region.addLine(to: CGPoint(x: command[1] as! Double, y: command[2] as! Double))
-    case "Z": region.closeSubpath()
-    default: fatalError("Unexpected segment in rectangular clipping path")
+func maskRegion(_ clip: [String: Any]) -> CGPath {
+    let region = CGMutablePath()
+    for command in clip["path"] as! [[Any]] {
+        switch command[0] as! String {
+        case "M": region.move(to: CGPoint(x: command[1] as! Double, y: command[2] as! Double))
+        case "L": region.addLine(to: CGPoint(x: command[1] as! Double, y: command[2] as! Double))
+        case "Z": region.closeSubpath()
+        default: fatalError("Unexpected segment in rectangular clipping path")
+        }
     }
+    return region
 }
+let region = maskRegion(clip)
 let rule: CGPathFillRule = clip["rule"] as! String == "evenodd" ? .evenOdd : .winding
 precondition(region.contains(CGPoint(x: 50, y: 25), using: rule))
 precondition(!region.contains(CGPoint(x: 50, y: 30), using: rule))
@@ -75,6 +79,30 @@ precondition(region.contains(CGPoint(x: 50, y: 35), using: rule))
 precondition(abs((clip["bounds"] as! [Double])[1] - 22) < 0.01)
 let erased = try maskedExport(NSBezierPath(rect: NSRect(x: 0, y: 7, width: 10, height: 5)))
 precondition(erased.isEmpty)
+
+// The centered draft canvas allows writing either side of the initial page.
+// Its native offset must disappear from the journal, including a moved mask.
+var left = stroke
+left.transform.tx = 32_733
+left.mask = mask
+var right = stroke
+right.transform.tx = 32_900
+var draft = InkExport.Page()
+let leftPage = PKDrawing(strokes: [left])
+let leftInk = try draft.export(leftPage, width: 100, height: 100, horizontalInset: 32_768).strokes[0]
+precondition((leftInk["points"] as! [[Double]]).first == [-35, 20, 0.5, 0])
+let leftClip = leftInk["clip"] as! [String: Any]
+let leftRegion = maskRegion(leftClip)
+precondition(leftRegion.contains(CGPoint(x: -35, y: 25), using: rule))
+precondition(!leftRegion.contains(CGPoint(x: -35, y: 30), using: rule))
+let leftBounds = leftClip["bounds"] as! [Double]
+precondition(leftBounds[0] < -35 && leftBounds[2] > -35 && leftBounds[2] < 0)
+let extended = try draft.export(leftPage.appending(PKDrawing(strokes: [right])),
+                                width: 100, height: 100, horizontalInset: 32_768)
+precondition((extended.strokes.last!["points"] as! [[Double]]).first == [132, 20, 0.5, 0])
+right.transform.ty = 200
+let outside = try? draft.export(PKDrawing(strokes: [right]), width: 100, height: 100, horizontalInset: 32_768)
+precondition(outside == nil)
 
 let local = ServerAddress("http://192.168.1.2:3000")!
 precondition(local.contains(URL(string: "http://192.168.1.2:3000/#practice")))

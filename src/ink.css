@@ -103,7 +103,7 @@
   grid-area: 3 / 1 / 4 / 3;
   border-top: 1px solid var(--line);
   justify-content: center;
-  padding: 1px 6px;
+  padding: 1px 6px max(1px, var(--pane-bottom, 0px));
   background: var(--bar);
 }
 .ink-pages span {
@@ -435,6 +435,7 @@
   }
   .ink-pages {
     grid-area: 1 / 2;
+    padding-bottom: 1px;
     border-top: 0;
     border-bottom: 1px solid var(--line);
   }

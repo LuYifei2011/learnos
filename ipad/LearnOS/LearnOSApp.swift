@@ -38,7 +38,7 @@ private struct Workspace: View {
                     }
                 } else {
                     StudyView(server: server, settings: { settings = true }, failed: { failure = $0 })
-                        .ignoresSafeArea(.container, edges: .bottom)
+                        .ignoresSafeArea(.container, edges: .vertical)
                         .id(retry)
                 }
             } else {

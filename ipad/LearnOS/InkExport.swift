@@ -27,20 +27,27 @@ enum InkExport {
     @MainActor
     struct Page {
         private var prior: [PKStroke] = []
+        private var priorPaper: CGRect?
         private var pointsLeft = 180_000
         private var commandsLeft = 40_000
 
-        mutating func export(_ drawing: PKDrawing, width: Double, height: Double) throws
+        mutating func export(_ drawing: PKDrawing, width: Double, height: Double, horizontalInset: Double = 0) throws
             -> (append: Bool, strokes: [[String: Any]]) {
+            let span = width + 2 * horizontalInset
+            guard width > 0, height.isFinite, height > 0, horizontalInset >= 0, span.isFinite else {
+                throw Failure.invalid
+            }
+            let paper = CGRect(x: -horizontalInset, y: 0, width: span, height: height)
             let strokes = drawing.strokes
             guard strokes.count <= 4096 else { throw Failure.tooLarge }
-            let append = !prior.isEmpty && strokes.count > prior.count &&
+            let append = priorPaper == paper && !prior.isEmpty && strokes.count > prior.count &&
                 zip(prior, strokes).allSatisfy { ($0 as AnyObject) === ($1 as AnyObject) }
             var points = append ? pointsLeft : 180_000
             var commands = append ? commandsLeft : 40_000
             let tail = strokes.dropFirst(append ? prior.count : 0)
-            let result = try convert(tail, width: width, height: height, remaining: &points, commands: &commands)
+            let result = try convert(tail, paper: paper, remaining: &points, commands: &commands)
             prior = strokes
+            priorPaper = paper
             pointsLeft = points
             commandsLeft = commands
             return (append, result)
@@ -52,19 +59,22 @@ enum InkExport {
         return try page.export(drawing, width: width, height: height).strokes
     }
 
-    private static func convert(_ strokes: ArraySlice<PKStroke>, width: Double, height: Double,
+    private static func convert(_ strokes: ArraySlice<PKStroke>, paper: CGRect,
                                 remaining: inout Int, commands: inout Int) throws -> [[String: Any]] {
-        guard width.isFinite, width > 0, height.isFinite, height > 0 else { throw Failure.invalid }
-        let paper = CGRect(x: 0, y: 0, width: width, height: height)
         return try strokes.compactMap { stroke in
             let type = stroke.ink.inkType
             guard type == .pen || type == .marker else { throw Failure.unsupported }
             let path = stroke.path
-            let transform = stroke.transform
+            // Remove the canvas inset in paper space, after any lasso rotation
+            // or scaling. Apply the same translation to the eraser mask below.
+            var transform = stroke.transform
+            transform.tx += paper.minX
             let scale = sqrt(abs(transform.a * transform.d - transform.b * transform.c))
             guard let first = path.first, scale.isFinite, scale > 0 else { throw Failure.invalid }
             let mask = stroke.mask
-            guard mask != nil || stroke.renderBounds.intersects(paper) else { throw Failure.outsidePaper }
+            guard mask != nil || stroke.renderBounds.offsetBy(dx: paper.minX, dy: 0).intersects(paper) else {
+                throw Failure.outsidePaper
+            }
 
             var points = [[Double]]()
             var totalWidth = 0.0

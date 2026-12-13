@@ -21,6 +21,25 @@ struct InkArchive {
         }
     }
 
+    struct Position: Codable {
+        let x: CGFloat
+        let y: CGFloat
+        let zoom: CGFloat
+    }
+
+    // Device-local navigation is separate from the journal and never makes
+    // a panning gesture dirty an answer or change its server revision.
+    private var viewFile: URL { saved.appendingPathExtension("position") }
+
+    var position: Position? {
+        guard let data = try? Data(contentsOf: viewFile) else { return nil }
+        return try? PropertyListDecoder().decode(Position.self, from: data)
+    }
+
+    func remember(_ position: Position) {
+        try? PropertyListEncoder().encode(position).write(to: viewFile, options: [.atomic, .completeFileProtection])
+    }
+
     private let saved: URL
     private let pending: URL
     private let base: String

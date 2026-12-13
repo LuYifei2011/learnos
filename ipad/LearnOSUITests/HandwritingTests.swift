@@ -3,7 +3,7 @@ import XCTest
 @MainActor
 final class HandwritingTests: XCTestCase {
     func snapshot(_ title: String) {
-        let preview = XCTAttachment(screenshot: XCUIApplication().screenshot())
+        let preview = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         preview.name = title
         preview.lifetime = .keepAlways
         add(preview)
@@ -13,14 +13,30 @@ final class HandwritingTests: XCTestCase {
     func testPencilKitRoundTrip() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
+        XCUIDevice.shared.orientation = .landscapeLeft
+        defer { XCUIDevice.shared.orientation = .portrait }
         app.launchArguments = ["-server", "http://127.0.0.1:31987/", "-AppleLanguages", "(zh-Hans)"]
         app.launch()
         let web = app.webViews.firstMatch
         let sample = web.buttons["试做一道例题"]
         XCTAssertTrue(sample.waitForExistence(timeout: 75), "请先启动空白的本地测试库")
+        web.buttons["主题"].firstMatch.tap()
+        web.buttons["深色"].firstMatch.tap()
         sample.tap()
         let touch = app.buttons["ink.draft.finger"]
         XCTAssertTrue(touch.waitForExistence(timeout: 12))
+        let header = web.buttons["学习概览"].firstMatch
+        let before = header.frame
+        let top = app.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.3))
+        top.press(forDuration: 0.1, thenDragTo: top.withOffset(CGVector(dx: 0, dy: 230)),
+                  withVelocity: .slow, thenHoldForDuration: 2)
+        XCTAssertEqual(header.frame.minY, before.minY, accuracy: 1)
+        web.buttons["提交答案"].firstMatch.tap()
+        let close = app.buttons["notice.close"]
+        XCTAssertTrue(close.waitForExistence(timeout: 5))
+        snapshot("Notice")
+        close.tap()
+        XCTAssertTrue(close.waitForNonExistence(timeout: 5))
         touch.tap()
         let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.66, dy: 0.43))
         start.press(forDuration: 0.15, thenDragTo: start.withOffset(CGVector(dx: 150, dy: 0)))
@@ -59,12 +75,30 @@ final class HandwritingTests: XCTestCase {
         snapshot("Question")
         web.descendants(matching: .any)["完成圈画"].firstMatch.tap()
         XCTAssertTrue(app.buttons["ink.question.finger"].waitForNonExistence(timeout: 8))
+        // Move past the old right edge with the default finger gesture,
+        // then enable finger writing to simulate the next Pencil stroke.
+        let right = app.coordinate(withNormalizedOffset: CGVector(dx: 0.89, dy: 0.55))
+        let left = app.coordinate(withNormalizedOffset: CGVector(dx: 0.65, dy: 0.55))
+        right.press(forDuration: 0.1, thenDragTo: left, withVelocity: .slow, thenHoldForDuration: 0.35)
+        touch.tap()
+        right.press(forDuration: 0.15, thenDragTo: right.withOffset(CGVector(dx: 55, dy: 35)))
+        XCTAssertTrue(app.buttons["ink.draft.undo"].wait(for: \.isEnabled, toEqual: true, timeout: 8))
+        snapshot("Extended")
         web.buttons["添加草稿纸"].tap()
         XCTAssertTrue(web.buttons["上一页"].wait(for: \.isEnabled, toEqual: true, timeout: 8))
         web.buttons["上一页"].tap()
         XCTAssertTrue(web.buttons["下一页"].wait(for: \.isEnabled, toEqual: true, timeout: 8))
         XCTAssertTrue(touch.waitForExistence(timeout: 10))
         snapshot("Restored")
+        left.press(forDuration: 0.1, thenDragTo: right, withVelocity: .slow, thenHoldForDuration: 0.35)
+        left.press(forDuration: 0.1, thenDragTo: right, withVelocity: .slow, thenHoldForDuration: 0.35)
+        touch.tap()
+        left.press(forDuration: 0.15, thenDragTo: left.withOffset(CGVector(dx: 40, dy: 20)))
+        XCTAssertTrue(app.buttons["ink.draft.undo"].wait(for: \.isEnabled, toEqual: true, timeout: 8))
+        snapshot("Left")
+        replay.tap()
+        XCTAssertTrue(touch.waitForNonExistence(timeout: 8))
+        snapshot("WideReplay")
         web.buttons["学习概览"].firstMatch.tap()
         XCTAssertTrue(touch.waitForNonExistence(timeout: 10))
     }

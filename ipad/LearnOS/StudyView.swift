@@ -18,6 +18,8 @@ final class StudyController: UIViewController, WKNavigationDelegate, WKUIDelegat
     private let site: StudyView
     private let browser = WKWebView()
     private let spinner = UIActivityIndicatorView(style: .large)
+    private let handlers = ["learnOS", "learnOSInk", "learnOSNotice"]
+    private let notice = StudyNotice()
     private var surfaces: [String: InkSession] = [:]
 
     init(_ site: StudyView) {
@@ -32,12 +34,18 @@ final class StudyController: UIViewController, WKNavigationDelegate, WKUIDelegat
         view.backgroundColor = .systemBackground
         browser.navigationDelegate = self
         browser.uiDelegate = self
-        for name in ["learnOS", "learnOSInk"] {
+        for name in handlers {
             browser.configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: name)
         }
         NotificationCenter.default.addObserver(self, selector: #selector(backup),
             name: UIApplication.willResignActiveNotification, object: nil)
         browser.scrollView.contentInsetAdjustmentBehavior = .never
+        // The question, chat and PencilKit have their own scrollers. Stop
+        // rubber-banding the entire WebKit viewport above/below those views.
+        browser.scrollView.bounces = false
+        browser.scrollView.bouncesZoom = false
+        browser.scrollView.alwaysBounceVertical = false
+        browser.scrollView.alwaysBounceHorizontal = false
         browser.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(browser)
         spinner.translatesAutoresizingMaskIntoConstraints = false
@@ -51,6 +59,7 @@ final class StudyController: UIViewController, WKNavigationDelegate, WKUIDelegat
             spinner.centerXAnchor.constraint(equalTo: view.centerXAnchor),
             spinner.centerYAnchor.constraint(equalTo: view.centerYAnchor)
         ])
+        notice.install(in: view)
         spinner.startAnimating()
         browser.load(URLRequest(url: site.server.url, cachePolicy: .reloadIgnoringLocalCacheData))
     }
@@ -60,13 +69,14 @@ final class StudyController: UIViewController, WKNavigationDelegate, WKUIDelegat
     }
 
     private func clearSurfaces() {
+        notice.close()
         for surface in surfaces.values { surface.remove() }
         surfaces.removeAll()
     }
 
     func disconnect() {
         clearSurfaces()
-        for name in ["learnOS", "learnOSInk"] {
+        for name in handlers {
             browser.configuration.userContentController.removeScriptMessageHandler(forName: name, contentWorld: .page)
         }
         browser.navigationDelegate = nil
@@ -143,6 +153,12 @@ final class StudyController: UIViewController, WKNavigationDelegate, WKUIDelegat
             replyHandler(nil, "无法从此页面打开手写。")
             return
         }
+        if message.name == "learnOSNotice" {
+            guard let text = body["text"] as? String else { replyHandler(nil, "无效的通知。"); return }
+            notice.show(text)
+            replyHandler(nil, nil)
+            return
+        }
         if message.name == "learnOSInk" {
             do {
                 replyHandler(try ink(body), nil)
@@ -180,6 +196,7 @@ final class StudyController: UIViewController, WKNavigationDelegate, WKUIDelegat
             let color = dark ? UIColor(red: 32/255, green: 34/255, blue: 38/255, alpha: 1) : .white
             view.backgroundColor = color
             browser.underPageBackgroundColor = color
+            notice.overrideUserInterfaceStyle = dark ? .dark : .light
             return nil
         }
         guard let token = body["token"] as? String, (1...128).contains(token.utf8.count) else {
@@ -188,12 +205,13 @@ final class StudyController: UIViewController, WKNavigationDelegate, WKUIDelegat
         if action == "mount" {
             guard surfaces[token] == nil, surfaces.count < 102 else { throw InkSession.Failure.invalid }
             surfaces[token] = try InkSession(token: token, body: body, server: site.server, browser: browser)
+            view.bringSubviewToFront(notice)
             return nil
         }
         guard let surface = surfaces[token] else { return nil }
         switch action {
         case "layout": try surface.layout(body)
-        case "flush": return try surface.flush()
+        case "flush": return try surface.flush(automatic: body["automatic"] as? Bool == true)
         case "ack": surface.acknowledge(body)
         case "remove":
             defer { surfaces.removeValue(forKey: token)?.remove() }
@@ -201,5 +219,88 @@ final class StudyController: UIViewController, WKNavigationDelegate, WKUIDelegat
         default: throw InkSession.Failure.invalid
         }
         return nil
+    }
+}
+
+// The web view and PencilKit are siblings. Keep feedback above both, over the
+// header where possible, without intercepting input outside the banner.
+private final class StudyNotice: UIView {
+    private let label = UILabel()
+    private let scroll = UIScrollView()
+    private var timeout: Task<Void, Never>?
+
+    func install(in host: UIView) {
+        isHidden = true
+        backgroundColor = .secondarySystemGroupedBackground
+        layer.cornerRadius = 14
+        layer.cornerCurve = .continuous
+        layer.shadowOpacity = 0.18
+        layer.shadowOffset = CGSize(width: 0, height: 3)
+        layer.shadowRadius = 10
+        layer.borderWidth = 0.5
+        layer.borderColor = UIColor.systemGray.withAlphaComponent(0.4).cgColor
+
+        label.font = .preferredFont(forTextStyle: .callout)
+        label.adjustsFontForContentSizeCategory = true
+        label.numberOfLines = 0
+        label.accessibilityIdentifier = "notice.message"
+        label.setContentCompressionResistancePriority(.required, for: .vertical)
+        scroll.contentInsetAdjustmentBehavior = .never
+        let button = UIButton(type: .close)
+        button.accessibilityIdentifier = "notice.close"
+        button.accessibilityLabel = "关闭通知"
+        button.addTarget(self, action: #selector(close), for: .touchUpInside)
+        for view in [self, scroll, label, button] { view.translatesAutoresizingMaskIntoConstraints = false }
+        host.addSubview(self)
+        addSubview(scroll)
+        scroll.addSubview(label)
+        addSubview(button)
+
+        let safe = host.safeAreaLayoutGuide
+        let content = scroll.contentLayoutGuide
+        let fit = heightAnchor.constraint(equalTo: content.heightAnchor)
+        fit.priority = .defaultHigh
+        NSLayoutConstraint.activate([
+            topAnchor.constraint(equalTo: safe.topAnchor, constant: 6),
+            centerXAnchor.constraint(equalTo: safe.centerXAnchor),
+            widthAnchor.constraint(lessThanOrEqualTo: safe.widthAnchor, constant: -24),
+            widthAnchor.constraint(lessThanOrEqualToConstant: 560),
+            heightAnchor.constraint(lessThanOrEqualTo: safe.heightAnchor, multiplier: 0.35),
+            fit,
+            button.topAnchor.constraint(equalTo: topAnchor),
+            button.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -2),
+            button.bottomAnchor.constraint(lessThanOrEqualTo: bottomAnchor),
+            button.widthAnchor.constraint(equalToConstant: 44),
+            button.heightAnchor.constraint(equalToConstant: 44),
+            scroll.topAnchor.constraint(equalTo: topAnchor),
+            scroll.bottomAnchor.constraint(equalTo: bottomAnchor),
+            scroll.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
+            scroll.trailingAnchor.constraint(equalTo: button.leadingAnchor, constant: -4),
+            label.topAnchor.constraint(equalTo: content.topAnchor, constant: 12),
+            label.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -12),
+            label.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            label.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+            label.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor)
+        ])
+    }
+
+    func show(_ text: String) {
+        close()
+        guard !text.isEmpty else { return }
+        label.text = text
+        scroll.contentOffset = .zero
+        isHidden = false
+        UIAccessibility.post(notification: .announcement, argument: text)
+        timeout = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(6)) } catch { return }
+            self?.close()
+        }
+    }
+
+    @objc func close() {
+        timeout?.cancel()
+        timeout = nil
+        isHidden = true
+        label.text = nil
     }
 }

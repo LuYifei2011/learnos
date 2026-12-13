@@ -7,6 +7,18 @@ final class InkSurface: UIView, PKCanvasViewDelegate, UIPencilInteractionDelegat
     var onChange: ((PKDrawing) -> Void)?
     var onScroll: ((CGFloat) -> Void)?
     var drawing: PKDrawing { canvas.drawing }
+    // PencilKit's scrollable tile space starts at zero. Keep the previous
+    // paper origin in the middle without moving any strokes while scrolling.
+    let horizontalInset: CGFloat
+    var archiveDrawing: PKDrawing {
+        horizontalInset == 0 ? drawing : drawing.transformed(using: CGAffineTransform(translationX: -horizontalInset, y: 0))
+    }
+    var position: InkArchive.Position? {
+        guard kind == "draft", viewport != .zero, !drawing.strokes.isEmpty else { return nil }
+        return InkArchive.Position(x: canvas.contentOffset.x / canvas.zoomScale - horizontalInset,
+                                   y: canvas.contentOffset.y / canvas.zoomScale, zoom: canvas.zoomScale)
+    }
+    private var initialPosition: InkArchive.Position?
     private(set) var isDrawing = false
 
     private let kind: String
@@ -43,10 +55,14 @@ final class InkSurface: UIView, PKCanvasViewDelegate, UIPencilInteractionDelegat
     private var eraserWidth = PKEraserTool.EraserType.fixedWidthBitmap.defaultWidth
     private var penWidth = UserDefaults.standard.object(forKey: "penWidth") as? Double ?? 2.5
 
-    init(layer: String, width: Double, height: Double, drawing: PKDrawing, dark: Bool) {
+    init(layer: String, width: Double, height: Double, drawing: PKDrawing, dark: Bool,
+         position: InkArchive.Position?) {
         kind = layer
         page = CGSize(width: width, height: height)
-        lastDrawing = drawing
+        horizontalInset = layer == "draft" ? 32_768 : 0
+        initialPosition = position
+        lastDrawing = horizontalInset == 0 ? drawing :
+            drawing.transformed(using: CGAffineTransform(translationX: horizontalInset, y: 0))
         super.init(frame: .zero)
 
         accessibilityIdentifier = "ink.\(layer).surface"
@@ -60,9 +76,9 @@ final class InkSurface: UIView, PKCanvasViewDelegate, UIPencilInteractionDelegat
         canvas.bounces = false
         canvas.bouncesZoom = false
         canvas.frame = CGRect(origin: .zero, size: page)
-        canvas.contentSize = page
+        canvas.contentSize = CGSize(width: page.width + 2 * horizontalInset, height: page.height)
         canvas.drawingPolicy = .pencilOnly
-        canvas.drawing = drawing
+        canvas.drawing = lastDrawing
         if layer == "draft" {
             backgroundColor = .systemGroupedBackground
             paper.backgroundColor = .systemBackground
@@ -71,6 +87,9 @@ final class InkSurface: UIView, PKCanvasViewDelegate, UIPencilInteractionDelegat
             paper.addSubview(backdrop)
             paper.addSubview(canvas)
             canvas.maximumZoomScale = 8
+            canvas.minimumZoomScale = 0.125
+            canvas.showsHorizontalScrollIndicator = false
+            canvas.panGestureRecognizer.minimumNumberOfTouches = 1
         } else {
             // The surrounding web page owns scrolling and changes in layout.
             if layer == "blank" { addSubview(backdrop) }
@@ -107,10 +126,26 @@ final class InkSurface: UIView, PKCanvasViewDelegate, UIPencilInteractionDelegat
         let old = viewport
         viewport = bounds.size
         if kind == "draft" {
-            let fitWidth = old == .zero || abs(canvas.zoomScale * page.width - old.width) < 1
-            canvas.minimumZoomScale = min(bounds.width / page.width, bounds.height / page.height)
-            if fitWidth { canvas.zoomScale = bounds.width / page.width }
+            let visible = canvas.contentOffset
             layoutPaper()
+            if old == .zero {
+                if let start = initialPosition, !drawing.strokes.isEmpty {
+                    move(to: CGPoint(x: horizontalInset + start.x, y: start.y), zoom: start.zoom)
+                } else {
+                    let home = CGRect(origin: CGPoint(x: horizontalInset, y: 0), size: bounds.size)
+                    if let last = drawing.strokes.last?.renderBounds, !home.intersects(last) {
+                        move(to: CGPoint(x: last.midX - bounds.midX, y: last.midY - bounds.midY), zoom: 1)
+                    } else {
+                        move(to: home.origin, zoom: 1)
+                    }
+                }
+                initialPosition = nil
+            } else {
+                // Retain the working area while rotating or resizing a split.
+                let scale = canvas.zoomScale
+                move(to: CGPoint(x: (visible.x + (old.width - bounds.width) / 2) / scale,
+                                 y: visible.y / scale), zoom: scale)
+            }
         } else {
             // Keep the web renderer's top-left origin when a blank is resized.
             let scale = min(bounds.width / page.width, bounds.height / page.height)
@@ -122,18 +157,45 @@ final class InkSurface: UIView, PKCanvasViewDelegate, UIPencilInteractionDelegat
 
     private func layoutPaper() {
         guard kind == "draft", !bounds.isEmpty else { return }
-        let width = min(bounds.width, page.width * canvas.zoomScale)
+        // Only allocate backing views the size of the visible pane.
         let height = min(bounds.height, page.height * canvas.zoomScale)
-        paper.frame = CGRect(x: bounds.midX - width / 2, y: bounds.midY - height / 2, width: width, height: height)
+        paper.frame = CGRect(x: 0, y: bounds.midY - height / 2, width: bounds.width, height: height)
         canvas.frame = paper.bounds
         alignPaper()
     }
 
+    private func move(to origin: CGPoint, zoom: CGFloat) {
+        guard zoom.isFinite, origin.x.isFinite, origin.y.isFinite else { return }
+        canvas.zoomScale = max(canvas.minimumZoomScale, min(canvas.maximumZoomScale, zoom))
+        let scale = canvas.zoomScale
+        layoutPaper()
+        canvas.contentOffset = CGPoint(
+            x: max(0, min(origin.x * scale, canvas.contentSize.width - canvas.bounds.width)),
+            y: max(0, min(origin.y * scale, canvas.contentSize.height - canvas.bounds.height))
+        )
+        alignPaper()
+    }
+
+    private func fitDrawing() {
+        var extent = drawing.bounds
+        if backdrop.image != nil {
+            extent = extent.union(CGRect(origin: CGPoint(x: horizontalInset, y: 0), size: page))
+        }
+        guard !extent.isEmpty else {
+            move(to: CGPoint(x: horizontalInset, y: 0), zoom: 1)
+            return
+        }
+        let scale = min(1, bounds.width / (extent.width + 40), bounds.height / (extent.height + 40))
+        canvas.minimumZoomScale = min(0.125, scale)
+        move(to: CGPoint(x: extent.midX - bounds.midX / scale, y: extent.midY - bounds.midY / scale), zoom: scale)
+    }
+
     private func alignPaper() {
         guard kind == "draft" else { return }
-        paper.align(zoom: canvas.zoomScale, offset: canvas.contentOffset)
+        let offset = CGPoint(x: canvas.contentOffset.x - horizontalInset * canvas.zoomScale, y: canvas.contentOffset.y)
+        paper.align(zoom: canvas.zoomScale, offset: offset)
         guard backdrop.image != nil else { return }
-        backdrop.frame = CGRect(x: -canvas.contentOffset.x, y: -canvas.contentOffset.y,
+        backdrop.frame = CGRect(x: -offset.x, y: -offset.y,
                                 width: page.width * canvas.zoomScale, height: page.height * canvas.zoomScale)
     }
 
@@ -203,6 +265,7 @@ final class InkSurface: UIView, PKCanvasViewDelegate, UIPencilInteractionDelegat
         let enabled = canvas.drawingPolicy == .pencilOnly
         canvas.drawingPolicy = enabled ? .anyInput : .pencilOnly
         scroll.isEnabled = !enabled
+        if kind == "draft" { canvas.panGestureRecognizer.minimumNumberOfTouches = enabled ? 2 : 1 }
         buttons["finger"]?.accessibilityLabel = enabled ? "仅用 Apple Pencil 书写" : "允许手指书写"
         buttons["finger"]?.isSelected = enabled
     }
@@ -263,13 +326,12 @@ final class InkSurface: UIView, PKCanvasViewDelegate, UIPencilInteractionDelegat
             UIMenu(title: "橡皮擦", image: UIImage(systemName: "eraser"), children: erasers)
         ]
         if kind == "draft" {
-            actions.append(UIAction(title: "适合宽度", image: UIImage(systemName: "arrow.left.and.right")) { [weak self] _ in
+            actions.append(UIAction(title: "回到起点", image: UIImage(systemName: "arrow.uturn.backward.circle")) { [weak self] _ in
                 guard let self else { return }
-                canvas.zoomScale = bounds.width / page.width
+                move(to: CGPoint(x: horizontalInset, y: 0), zoom: 1)
             })
-            actions.append(UIAction(title: "显示整页", image: UIImage(systemName: "arrow.down.right.and.arrow.up.left")) { [weak self] _ in
-                guard let self else { return }
-                canvas.zoomScale = canvas.minimumZoomScale
+            actions.append(UIAction(title: "显示全部笔迹", image: UIImage(systemName: "arrow.up.left.and.arrow.down.right")) { [weak self] _ in
+                self?.fitDrawing()
             })
         }
         let clear = UIAction(title: "确认清空", attributes: .destructive) { [weak self] _ in self?.replace(PKDrawing()) }
