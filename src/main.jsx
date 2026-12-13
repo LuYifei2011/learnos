@@ -15,6 +15,7 @@ import {
   House,
   LogOut,
   RefreshCw,
+  Server,
   X,
   ArrowRight,
   Layers,
@@ -234,6 +235,13 @@ function App() {
     setFocus(false)
     notify('已提交 ' + session.items.length + ' 题 · ' + (adaptiveEndLabel(session) || '本组练习完成'))
   }
+  const native = window.webkit?.messageHandlers?.learnOS
+  const serverSettings = native && (
+    <button className={error ? 'btn' : undefined} onClick={() => run(() => native.postMessage({ action: 'settings' }))}>
+      <Server />
+      更改服务器
+    </button>
+  )
   if (error || !space)
     return (
       <div className="boot stack">
@@ -245,6 +253,7 @@ function App() {
             重新连接
           </button>
         )}
+        {error && serverSettings}
       </div>
     )
   return (
@@ -373,6 +382,7 @@ function App() {
                   <Settings />
                   AI 设置
                 </button>
+                {serverSettings}
                 {!user.guest && (
                   <button onClick={() => run(async () => boot(await api('/logout', {})))}>
                     <LogOut />

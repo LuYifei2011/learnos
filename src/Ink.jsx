@@ -15,6 +15,7 @@ import {
   MessagesSquare,
   Pause,
   Pen,
+  PencilLine,
   Play,
   Plus,
   Redo2,
@@ -22,7 +23,9 @@ import {
   Undo2,
   X,
 } from 'lucide-react'
-import { buffer, captureHistory, drawStroke, historyAt, inkColor, inkPalette, pageBounds } from './inkHistory'
+import { buffer, captureHistory, drawStroke, historyAt, inkColor, inkPalette, lockedInk, pageBounds, questionReference } from './inkHistory'
+import { nativeEvents, nativePaper } from './nativeInk'
+import { Modal } from './ui'
 import { fitPage, homeView, minZoom, maxZoom, strokeBounds } from './draftViewport'
 import { useDraftViewport } from './useDraftViewport'
 import { collectSamples } from './pen'
@@ -214,6 +217,7 @@ export function Ink({
   blank,
   events,
   onEvent,
+  native,
   active,
   readOnly,
   toolbarSlot,
@@ -233,6 +237,7 @@ export function Ink({
     () => events.filter((e) => e.layer === layer && (!blank || e.page === blank)),
     [events, layer, blank]
   )
+  const [editing, setEditing] = useState(false)
   const [tool, setTool] = useState('pen')
   const [styles, setStyles] = useState(() => loadBrushes(layer))
   const [reviewPage, setReviewPage] = useState(null)
@@ -325,7 +330,7 @@ export function Ink({
   )
   const lastWritten = draft && !readOnly && history.strokes.at(-1)
   // Resume close enough to read the latest work even if two notes are miles apart.
-  const initialView = lastWritten && lastWritten.paperX !== undefined && width
+  const initialView = lastWritten && !step?.native && lastWritten.paperX !== undefined && width
     ? { left: lastWritten.paperX, top: lastWritten.paperY, scale: Math.min(maxZoom, width / lastWritten.width) }
     : overview
   const viewport = useDraftViewport(board, navigable, page + '/' + !!readOnly, initialView, current)
@@ -589,6 +594,7 @@ export function Ink({
 
   useImperativeHandle(ref, () => ({
     flush: finish,
+    reference: () => questionReference(content.current, board.current),
     page,
     showBoard: openBoard,
     showAnnotations(target) {
@@ -703,6 +709,42 @@ export function Ink({
     finish()
   }
 
+  async function editNative() {
+    if (editing || !drawable || current.current) return
+    setEditing(true)
+    const node = board.current
+    try {
+      let paper = nativePaper(log, history.strokes, layer, page)
+      // The question is a local reference. Offline or unavailable assets
+      // must not prevent opening the native drawing.
+      const reference = await Promise.race([
+        native.reference().catch(() => null),
+        new Promise(resolve => setTimeout(() => resolve(null), 2500)),
+      ])
+      const open = () => native.bridge.postMessage({
+        action: 'edit', item: native.item, dark, ...paper.request,
+        reference: reference ?? null, background: lockedInk(paper, dark) ?? null,
+      })
+      if (!node.isConnected) return
+      let result = await open()
+      if (result?.missing) {
+        paper = nativePaper(log, history.strokes, layer, page, true)
+        result = await open()
+      }
+      const changes = nativeEvents(paper, result, Date.now())
+      if (!node.isConnected || !changes.length) return
+      onEvent(changes)
+      if (draft) {
+        const visible = historyAt([...log, ...changes], page).strokes
+        viewport.setView(fitPage(pageBounds(visible, page), width, height))
+      }
+    } catch (error) {
+      native.notify(error.message || '无法打开 Apple Pencil，请在网页继续书写。')
+    } finally {
+      setEditing(false)
+    }
+  }
+
   function record(type, target = page) {
     if (current.current) return
     if (readOnly || selection) {
@@ -757,6 +799,13 @@ export function Ink({
         <>
           {drawable && (
             <>
+              {native && !question && (
+                <button type="button" className="ink-native" aria-label={'用 Apple Pencil 打开' + label}
+                  disabled={editing} onClick={editNative}>
+                  <PencilLine size={17} />
+                  Pencil
+                </button>
+              )}
               <Brushes
                 tool={tool}
                 setTool={(name) => {
@@ -847,6 +896,7 @@ export function Ink({
   )
   return (
     <div className={'ink ink-' + layer}>
+      {editing && createPortal(<Modal title="正在打开手写…" />, document.body)}
       {question ? toolbarSlot && createPortal(toolbar, toolbarSlot) : toolbar}
       <div className={'ink-area' + (reviewing ? ' ink-graded' : '')} ref={area}>
         {lesson?.historical && (

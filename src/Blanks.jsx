@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef } from 'react'
 import { Keyboard, PenLine } from 'lucide-react'
 import { Ink } from './Ink'
 
-export function Blanks({ value, onChange, readOnly, handwritten, onMode, boards, events, onEvent, local }) {
+export function Blanks({ value, onChange, readOnly, handwritten, onMode, boards, events, onEvent, native, local }) {
   const fields = useRef(null)
   const switched = useRef(null)
   useLayoutEffect(() => {
@@ -63,6 +63,7 @@ export function Blanks({ value, onChange, readOnly, handwritten, onMode, boards,
                       boards.current[i] = node
                     }}
                     layer="blank"
+                    native={native}
                     blank={blank}
                     events={events}
                     onEvent={onEvent}

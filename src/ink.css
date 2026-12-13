@@ -539,3 +539,18 @@
   background: var(--tint);
   color: var(--blue);
 }
+
+.ink-tools:has(.ink-native) {
+  flex-wrap: wrap;
+  height: auto;
+  padding-block: 3px;
+}
+.ink-tools button.ink-native {
+  width: auto;
+  min-height: 38px;
+  padding-inline: 9px;
+  margin-right: 3px;
+  color: var(--blue);
+  font-weight: 600;
+  background: var(--tint);
+}

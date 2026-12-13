@@ -3,3 +3,7 @@ dist/
 data/
 .env*
 .DS_Store
+xcuserdata/
+*.xcuserstate
+ipad/DerivedData/
+ipad/build/

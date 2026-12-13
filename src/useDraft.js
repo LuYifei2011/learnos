@@ -57,8 +57,11 @@ export function useDraft(item, blocking, submitted = false) {
     b.version++
     b.dirty = true
     if (event) {
-      b.events = [...b.events, event]
-      setEvents((list) => [...list, event])
+      // Back up a complete PencilKit edit in one packet, including any
+      // undos before the new strokes. Never sync an intermediate page.
+      const changes = Array.isArray(event) ? event : [event]
+      b.events = [...b.events, ...changes]
+      setEvents((list) => [...list, ...changes])
     }
     if (Object.keys(patch).length) {
       const type = 'paused' in patch ? (patch.paused ? 'pause' : 'resume') : Object.keys(patch)[0]

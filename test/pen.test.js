@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { collectSamples } from '../src/pen.js'
+import { nativeEvents, nativePaper } from '../src/nativeInk.js'
+import { historyAt } from '../shared/ink.js'
 
 test('zoomed pen input saves every real sample and replaces a predicted tip on a sharp turn', () => {
   const rect = { left: 30, top: 10, width: 400, height: 300 }
@@ -21,4 +23,28 @@ test('zoomed pen input saves every real sample and replaces a predicted tip on a
   assert.deepEqual(stroke.points, [
     [10, 5, 0.2, 0], [21, 5, 0.6, 4], [25, 5, 0.7, 8], [25, 11, 0.35, 16], [25, 15, 0.35, 20],
   ])
+})
+
+test('editing a native layer preserves older web work, earlier review versions and sibling pages', () => {
+  const stroke = x => ({ tool: 'pen', color: '#273149', points: [[x, 10, 0.5, 0]], size: 2 })
+  const web = { layer: 'draft', page: 2, type: 'stroke', at: 1, ...stroke(10), width: 300, height: 400,
+    paperX: -150, paperY: -80 }
+  const log = [web, { ...web, page: 1 }]
+  const open = (flatten = false) => nativePaper(log, historyAt(log, 2).strokes, 'draft', 2, flatten)
+  log.push(...nativeEvents(open(), { id: 'original', strokes: [stroke(20), stroke(30)] }, 2))
+  const saved = log.length
+  const changed = nativeEvents(open(), { id: 'edited', strokes: [stroke(30)] }, 3)
+  log.push(...changed)
+  assert.deepEqual(historyAt(log, 2, saved).strokes.map(s => s.points[0][0]), [10, 20, 30])
+  assert.deepEqual(historyAt(log, 2).strokes.map(s => s.points[0][0]), [10, 30])
+  assert.equal(historyAt(log, 1).strokes.length, 1)
+  assert.equal(open().left, -150)
+  assert.deepEqual(open().backdrop, [web])
+  assert.equal(open().request.id, 'edited')
+  assert.equal(open(true).backdrop.length, 2)
+  log.push(...nativeEvents(open(), { id: 'erased', strokes: [] }, 4))
+  assert.deepEqual(historyAt(log, 2).strokes, [web])
+  log.push({ layer: 'draft', page: 2, type: 'redo', at: 5 })
+  assert.equal(open().request.id, undefined)
+  assert.equal(open().backdrop.length, 2)
 })

@@ -8,6 +8,7 @@ export default defineConfig({
       output: {
         codeSplitting: {
           groups: [
+            { name: 'capture', test: /node_modules\/html-to-image\// },
             { name: 'math', test: /node_modules\/katex\// },
             { name: 'react', test: /node_modules\/(react|react-dom|scheduler)\// },
           ],

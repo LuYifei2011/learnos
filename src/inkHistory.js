@@ -1,3 +1,4 @@
+import { toCanvas } from 'html-to-image'
 import { questionPlacement } from './questionInk'
 import { historyAt } from '../shared/ink.js'
 import { placeMark } from '../shared/draftMarks.js'
@@ -158,6 +159,52 @@ function visibleInk(ctx) {
   return false
 }
 
+async function questionImage(content) {
+  await document.fonts.ready
+  await Promise.all([...content.querySelectorAll('img')].map((image) => image.decode()))
+  const layout = content.getBoundingClientRect()
+  const background = await toCanvas(content, {
+    pixelRatio: Math.min(2, 1536 / Math.max(content.offsetWidth, content.offsetHeight)),
+    // Keep KaTeX's typeset HTML. Its hidden accessibility tree is only needed in the live page.
+    filter: (node) =>
+      !node.matches?.('.katex-mathml, [data-snapshot-ignore], .ink-blank .ink-tools > *, .ink-blank canvas'),
+  })
+  // WebKit can omit canvases embedded inside the exported question DOM.
+  const ctx = background.getContext('2d')
+  const sx = background.width / layout.width
+  const sy = background.height / layout.height
+  for (const pad of content.querySelectorAll('.ink-blank canvas')) {
+    const rect = pad.getBoundingClientRect()
+    ctx.drawImage(pad, (rect.x - layout.x) * sx, (rect.y - layout.y) * sy, rect.width * sx, rect.height * sy)
+  }
+  return background
+}
+
+export async function questionReference(content, marks) {
+  if (!content?.offsetWidth || !content.offsetHeight) return
+  const image = await questionImage(content)
+  const ctx = image.getContext('2d')
+  ctx.drawImage(marks, 0, 0, image.width, image.height)
+  ctx.globalCompositeOperation = 'destination-over'
+  ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--surface').trim() || 'white'
+  ctx.fillRect(0, 0, image.width, image.height)
+  const jpeg = image.toDataURL('image/jpeg', 0.9).split(',')[1]
+  image.width = 0
+  return jpeg
+}
+
+export function lockedInk({ backdrop, left, top, request: { width, height } }, dark) {
+  if (!backdrop.length) return
+  const scale = Math.min(2, 2048 / Math.max(width, height))
+  const image = buffer(width * scale, height * scale)
+  const ctx = image.getContext('2d')
+  for (const stroke of backdrop) drawStroke(ctx, stroke, scale, dark, Infinity, undefined, { left, top })
+  const png = image.toDataURL('image/png').split(',')[1]
+  image.width = 0
+  if (!png) throw new Error('无法生成已有笔迹的底图。')
+  return png
+}
+
 export async function captureHistory(events, content, maxImages, dark, finalOnly = false) {
   const frames = keyframes(events, maxImages, finalOnly)
   if (!frames.length) return []
@@ -167,26 +214,10 @@ export async function captureHistory(events, content, maxImages, dark, finalOnly
   let background, layout, placement
   if (content) {
     if (!content.offsetWidth) throw new Error('题目不可见，请展开题目后重试')
-    const { toCanvas } = await import('html-to-image')
-    await document.fonts.ready
-    await Promise.all([...content.querySelectorAll('img')].map((image) => image.decode()))
+    background = await questionImage(content)
     layout = content.getBoundingClientRect()
     placement = questionPlacement(content)
     for (const e of events) if (e.type === 'stroke') placement(e)
-    background = await toCanvas(content, {
-      pixelRatio: Math.min(2, 1536 / Math.max(content.offsetWidth, content.offsetHeight)),
-      // Keep KaTeX's typeset HTML. Its hidden accessibility tree is only needed in the live page.
-      filter: (node) =>
-        !node.matches?.('.katex-mathml, [data-snapshot-ignore], .ink-blank .ink-tools > *, .ink-blank canvas'),
-    })
-    // WebKit can omit canvases embedded inside the exported question DOM.
-    const ctx = background.getContext('2d')
-    const sx = background.width / layout.width
-    const sy = background.height / layout.height
-    for (const pad of content.querySelectorAll('.ink-blank canvas')) {
-      const rect = pad.getBoundingClientRect()
-      ctx.drawImage(pad, (rect.x - layout.x) * sx, (rect.y - layout.y) * sy, rect.width * sx, rect.height * sy)
-    }
   }
   const captures = []
   for (const { index, final } of frames) {

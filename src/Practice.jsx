@@ -55,6 +55,25 @@ export function registerAnswer(mode, component) {
 }
 const answerText = (value) => (typeof value === 'string' ? value : JSON.stringify(value))
 
+function DraftDownload({ draft, children, notify }) {
+  const bridge = window.webkit?.messageHandlers?.learnOS
+  if (bridge) {
+    return (
+      <button className="btn" onClick={() => {
+        bridge.postMessage({ action: 'export', json: draft.exportDraft() }).catch(e => notify(e.message))
+      }}>
+        {children}
+      </button>
+    )
+  }
+  return (
+    <a className="btn" download="draft.json"
+      href={'data:application/json;charset=utf-8,' + encodeURIComponent(draft.exportDraft())}>
+      {children}
+    </a>
+  )
+}
+
 function Choices({ q, value, onChange, onSubmit, submitTitle, readOnly, result, showNotes = true }) {
   const multi = q.mode === 'multiple'
   const list = useRef(null)
@@ -716,7 +735,11 @@ export function Practice({
   const readOnly = !!result || submitted
   const summary = result && feedbackSummary(item, worksheet)
   const localGrading = config.localGrading || !provider.ready
-  const inkProps = { events, onEvent: (e) => update({}, e), readOnly }
+  const bridge = window.webkit?.messageHandlers?.learnOS
+  const inkProps = {
+    events, onEvent: (e) => update({}, e), readOnly,
+    native: bridge && { bridge, item: item.id, reference: () => questionRef.current.reference(), notify },
+  }
   const latest = position + 1 === items.length
   const last = position + 1 === config.count || (latest && progress?.done)
   const nextIndex = justSubmitted || last ? nextUnanswered(session, position) : position + 1
@@ -1339,13 +1362,9 @@ export function Practice({
             <button className="btn primary" disabled={busy} onClick={retry}>
               另存并继续本机练习
             </button>
-            <a
-              className="btn"
-              download="draft.json"
-              href={'data:application/json;charset=utf-8,' + encodeURIComponent(draft.exportDraft())}
-            >
+            <DraftDownload draft={draft} notify={notify}>
               下载本机记录
-            </a>
+            </DraftDownload>
             <button
               className="btn"
               disabled={busy}
@@ -1477,14 +1496,10 @@ export function Practice({
               <RefreshCw />
               重试同步
             </button>
-            <a
-              className="btn"
-              download="draft.json"
-              href={'data:application/json;charset=utf-8,' + encodeURIComponent(draft.exportDraft())}
-            >
+            <DraftDownload draft={draft} notify={notify}>
               <Download />
               导出本页进度
-            </a>
+            </DraftDownload>
             <button className="btn" onClick={() => location.reload()}>
               重新载入服务器进度
             </button>
