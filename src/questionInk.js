@@ -95,6 +95,10 @@ function locate(content, origin, { path, offset, fraction = 0.5 }) {
 
 const boxes = new WeakMap()
 function bounds(stroke) {
+  if (stroke.clip) {
+    const [left, top, right, bottom] = stroke.clip.bounds
+    return { left, top, right, bottom }
+  }
   if (!boxes.has(stroke)) {
     let left = stroke.width,
       top = stroke.height,

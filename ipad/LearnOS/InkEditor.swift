@@ -2,236 +2,312 @@ import PencilKit
 import UIKit
 
 @MainActor
-final class InkEditor: UIViewController, PKCanvasViewDelegate, UIPencilInteractionDelegate {
-    private let request: InkRequest
-    private let onFinish: (PKDrawing?) -> Void
-    var onDrawingChanged: ((PKDrawing) -> Void)?
+final class InkSurface: UIView, PKCanvasViewDelegate, UIPencilInteractionDelegate, @preconcurrency UIEditMenuInteractionDelegate {
+    let toolbar = InkToolbar()
+    var onChange: ((PKDrawing) -> Void)?
+    var onScroll: ((CGFloat) -> Void)?
+    var drawing: PKDrawing { canvas.drawing }
+    private(set) var isDrawing = false
 
+    private let kind: String
+    private let page: CGSize
     private let canvas = PKCanvasView()
     private let paper = DottedPaper()
     private let backdrop = UIImageView()
-    private let notice = UILabel()
-    private let question = QuestionImage()
-    private var showQuestion: Bool?
-    private let questionButton = UIBarButtonItem()
-    private let options = UIBarButtonItem()
-    private let touch = UIBarButtonItem()
-    private let tools = UISegmentedControl()
-    private lazy var undoButton = UIBarButtonItem(barButtonSystemItem: .undo, target: self, action: #selector(undo))
-    private lazy var redoButton = UIBarButtonItem(barButtonSystemItem: .redo, target: self, action: #selector(redo))
     private let history = UndoManager()
     override var undoManager: UndoManager? { history }
+    private var lastDrawing: PKDrawing
+    private var viewport = CGSize.zero
+    private let scroll = UIPanGestureRecognizer()
+    private lazy var palette = UIEditMenuInteraction(delegate: self)
+    private static weak var active: InkSurface?
 
-    private enum Brush: Int, CaseIterable {
+    private enum Brush: String, CaseIterable {
         case pen, blue, marker, eraser, lasso
 
-        var title: String {
+        var symbol: String {
             switch self {
-            case .pen: "墨笔"
-            case .blue: "蓝笔"
-            case .marker: "荧光笔"
-            case .eraser: "整笔擦除"
-            case .lasso: "套索"
+            case .pen: "pencil.tip"
+            case .blue: "pencil.line"
+            case .marker: "highlighter"
+            case .eraser: "eraser"
+            case .lasso: "lasso"
             }
         }
     }
+
+    private var buttons = [String: UIButton]()
     private var brush = Brush.pen
     private var previous = Brush.eraser
+    private var wholeStroke = false
+    private var eraserWidth = PKEraserTool.EraserType.fixedWidthBitmap.defaultWidth
     private var penWidth = UserDefaults.standard.object(forKey: "penWidth") as? Double ?? 2.5
-    private var writingArea = CGRect.zero
 
-    init(request: InkRequest, onFinish: @escaping (PKDrawing?) -> Void) {
-        self.request = request
-        self.onFinish = onFinish
-        super.init(nibName: nil, bundle: nil)
+    init(layer: String, width: Double, height: Double, drawing: PKDrawing, dark: Bool) {
+        kind = layer
+        page = CGSize(width: width, height: height)
+        lastDrawing = drawing
+        super.init(frame: .zero)
+
+        accessibilityIdentifier = "ink.\(layer).surface"
+        canvas.accessibilityIdentifier = "ink.\(layer).canvas"
+        toolbar.accessibilityIdentifier = "ink.\(layer).toolbar"
+        clipsToBounds = true
+        setDark(dark)
+        canvas.backgroundColor = .clear
+        canvas.isOpaque = false
+        canvas.contentInsetAdjustmentBehavior = .never
+        canvas.bounces = false
+        canvas.bouncesZoom = false
+        canvas.frame = CGRect(origin: .zero, size: page)
+        canvas.contentSize = page
+        canvas.drawingPolicy = .pencilOnly
+        canvas.drawing = drawing
+        if layer == "draft" {
+            backgroundColor = .systemGroupedBackground
+            paper.backgroundColor = .systemBackground
+            paper.clipsToBounds = true
+            addSubview(paper)
+            paper.addSubview(backdrop)
+            paper.addSubview(canvas)
+            canvas.maximumZoomScale = 8
+        } else {
+            // The surrounding web page owns scrolling and changes in layout.
+            if layer == "blank" { addSubview(backdrop) }
+            addSubview(canvas)
+            canvas.isScrollEnabled = false
+            scroll.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
+            scroll.addTarget(self, action: #selector(scrollQuestion))
+            addGestureRecognizer(scroll)
+        }
+        canvas.delegate = self
+        let pencil = UIPencilInteraction()
+        pencil.delegate = self
+        addInteraction(pencil)
+        addInteraction(palette)
+        configureToolbar()
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    override func viewDidLoad() {
-        super.viewDidLoad()
-        title = request.layer == "draft" ? "草稿第 \(request.page) 页" : "第 \(request.page) 空"
-        view.backgroundColor = .systemGroupedBackground
-        let cancel = UIBarButtonItem(barButtonSystemItem: .cancel, target: self, action: #selector(self.cancel))
-        navigationItem.leftBarButtonItem = cancel
-        let done = UIBarButtonItem(barButtonSystemItem: .done, target: self, action: #selector(save))
-        done.accessibilityIdentifier = "finishInk"
-        touch.target = self
-        touch.action = #selector(toggleTouch)
-        navigationItem.rightBarButtonItems = [done, options, touch]
-        if let image = request.reference {
-            question.setImage(image)
-            questionButton.title = "题目"
-            questionButton.target = self
-            questionButton.action = #selector(toggleQuestion)
-            navigationItem.leftBarButtonItems = [cancel, questionButton]
-            view.addSubview(question)
-        }
-
-        if request.recovered || request.background != nil {
-            notice.text = (request.recovered ? "已恢复上次未完成的书写。" : "")
-                + (request.background != nil ? "底图已锁定，可回到练习页修改。" : "")
-            notice.font = .preferredFont(forTextStyle: .footnote)
-            notice.textColor = .secondaryLabel
-            notice.adjustsFontForContentSizeCategory = true
-            notice.numberOfLines = 2
-            view.addSubview(notice)
-        }
-
-        // Use the same appearance as the captured page for the lifetime of this drawing.
-        paper.overrideUserInterfaceStyle = request.dark ? .dark : .light
-        paper.backgroundColor = .systemBackground
-        paper.clipsToBounds = true
-        view.addSubview(paper)
-        backdrop.image = request.background
-        paper.addSubview(backdrop)
-        canvas.backgroundColor = .clear
-        canvas.isOpaque = false
-        canvas.bounces = false
-        canvas.bouncesZoom = false
-        canvas.contentInsetAdjustmentBehavior = .never
-        canvas.contentSize = CGSize(width: request.width, height: request.height)
-        canvas.maximumZoomScale = 8
-        canvas.drawingPolicy = .pencilOnly
-        if let drawing = request.drawing { canvas.drawing = drawing }
-        canvas.delegate = self
-        paper.addSubview(canvas)
-
-        let pencil = UIPencilInteraction()
-        pencil.delegate = self
-        canvas.addInteraction(pencil)
-        configureTools()
+    func setDark(_ dark: Bool) {
+        overrideUserInterfaceStyle = dark ? .dark : .light
+        toolbar.overrideUserInterfaceStyle = overrideUserInterfaceStyle
     }
 
-    private func configureTools() {
-        let icons = ["pencil.tip", "pencil.line", "highlighter", "eraser", "lasso"]
-        for tool in Brush.allCases {
-            var icon = UIImage(systemName: icons[tool.rawValue])
-            if tool == .blue { icon = icon?.withTintColor(.systemBlue, renderingMode: .alwaysOriginal) }
-            icon?.accessibilityLabel = tool.title
-            tools.insertSegment(with: icon, at: tool.rawValue, animated: false)
-            tools.setWidth(38, forSegmentAt: tool.rawValue)
+    func setBackdrop(_ image: UIImage?) {
+        backdrop.image = image
+        alignPaper()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard !bounds.isEmpty, viewport != bounds.size else { return }
+        let old = viewport
+        viewport = bounds.size
+        if kind == "draft" {
+            let fitWidth = old == .zero || abs(canvas.zoomScale * page.width - old.width) < 1
+            canvas.minimumZoomScale = min(bounds.width / page.width, bounds.height / page.height)
+            if fitWidth { canvas.zoomScale = bounds.width / page.width }
+            layoutPaper()
+        } else {
+            // Keep the web renderer's top-left origin when a blank is resized.
+            let scale = min(bounds.width / page.width, bounds.height / page.height)
+            canvas.transform = CGAffineTransform(scaleX: scale, y: scale)
+            canvas.center = CGPoint(x: page.width * scale / 2, y: page.height * scale / 2)
+            backdrop.frame = canvas.frame
         }
-        tools.addTarget(self, action: #selector(pickBrush), for: .valueChanged)
-        toolbarItems = [undoButton, .flexibleSpace(), UIBarButtonItem(customView: tools), .flexibleSpace(), redoButton]
-        navigationController?.setToolbarHidden(false, animated: false)
+    }
+
+    private func layoutPaper() {
+        guard kind == "draft", !bounds.isEmpty else { return }
+        let width = min(bounds.width, page.width * canvas.zoomScale)
+        let height = min(bounds.height, page.height * canvas.zoomScale)
+        paper.frame = CGRect(x: bounds.midX - width / 2, y: bounds.midY - height / 2, width: width, height: height)
+        canvas.frame = paper.bounds
+        alignPaper()
+    }
+
+    private func alignPaper() {
+        guard kind == "draft" else { return }
+        paper.align(zoom: canvas.zoomScale, offset: canvas.contentOffset)
+        guard backdrop.image != nil else { return }
+        backdrop.frame = CGRect(x: -canvas.contentOffset.x, y: -canvas.contentOffset.y,
+                                width: page.width * canvas.zoomScale, height: page.height * canvas.zoomScale)
+    }
+
+    func scrollViewDidZoom(_ scrollView: UIScrollView) { layoutPaper() }
+    func scrollViewDidScroll(_ scrollView: UIScrollView) { alignPaper() }
+
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        if kind != "draft", canvas.drawingPolicy == .pencilOnly {
+            if event?.type == .scroll { return nil }
+            if let touch = event?.allTouches?.first(where: { $0.phase == .began }), touch.type != .pencil {
+                return nil
+            }
+        }
+        return super.hitTest(point, with: event)
+    }
+
+    // UIKit can hit-test before populating allTouches. Forward finger drags in
+    // that case without making a Pencil stroke compete with the web scroller.
+    @objc private func scrollQuestion() {
+        let dy = scroll.translation(in: self).y
+        scroll.setTranslation(.zero, in: self)
+        if dy != 0 { onScroll?(-dy) }
+    }
+
+    private func title(_ tool: Brush) -> String {
+        switch tool {
+        case .pen: kind == "question" ? "红笔" : "墨笔"
+        case .blue: "蓝笔"
+        case .marker: "荧光笔"
+        case .eraser: wholeStroke ? "整笔擦除" : "局部擦除"
+        case .lasso: "套索"
+        }
+    }
+
+    private func configureToolbar() {
+        toolbar.backgroundColor = .clear
+        func add(_ id: String, _ name: String, _ symbol: String, secondary: Bool = false,
+                 _ action: @escaping (InkSurface) -> Void) {
+            let button = UIButton(type: .system)
+            button.setImage(UIImage(systemName: symbol), for: .normal)
+            button.accessibilityLabel = name
+            button.accessibilityIdentifier = "ink.\(kind).\(id)"
+            button.addAction(UIAction { [weak self] _ in
+                guard let self else { return }
+                Self.active = self
+                action(self)
+            }, for: .touchUpInside)
+            buttons[id] = button
+            toolbar.add(button, secondary: secondary)
+        }
+        for tool in Brush.allCases {
+            add(tool.rawValue, title(tool), tool.symbol, secondary: tool != .pen && tool != .eraser) { $0.select(tool) }
+        }
+        buttons["pen"]?.tintColor = kind == "question" ? .systemRed : .label
+        buttons["blue"]?.tintColor = .systemBlue
+        buttons["marker"]?.tintColor = .systemOrange
+        add("undo", "撤销", "arrow.uturn.backward") { $0.canvas.undoManager?.undo() }
+        add("redo", "重做", "arrow.uturn.forward") { $0.canvas.undoManager?.redo() }
+        add("finger", "允许手指书写", "hand.draw") { $0.toggleFinger() }
+        add("more", "书写选项", "ellipsis.circle") { _ in }
+        buttons["more"]?.showsMenuAsPrimaryAction = true
         select(.pen)
         updateHistory()
-        options.image = UIImage(systemName: "ellipsis.circle")
-        options.accessibilityLabel = "书写选项"
-        updateTouch()
-        updateMenu()
     }
 
-    @objc private func toggleTouch() {
-        canvas.drawingPolicy = canvas.drawingPolicy == .anyInput ? .pencilOnly : .anyInput
-        updateTouch()
+    private func toggleFinger() {
+        let enabled = canvas.drawingPolicy == .pencilOnly
+        canvas.drawingPolicy = enabled ? .anyInput : .pencilOnly
+        scroll.isEnabled = !enabled
+        buttons["finger"]?.accessibilityLabel = enabled ? "仅用 Apple Pencil 书写" : "允许手指书写"
+        buttons["finger"]?.isSelected = enabled
     }
 
-    private func updateTouch() {
-        let enabled = canvas.drawingPolicy == .anyInput
-        touch.image = UIImage(systemName: enabled ? "hand.draw.fill" : "hand.draw")
-        touch.accessibilityLabel = enabled ? "仅用 Apple Pencil 书写" : "允许手指书写"
-        touch.isSelected = enabled
+    private func select(_ tool: Brush) {
+        if brush != tool { previous = brush }
+        brush = tool
+        switch tool {
+        case .pen:
+            let red = UIColor(red: 225/255, green: 67/255, blue: 71/255, alpha: 1)
+            canvas.tool = PKInkingTool(.pen, color: kind == "question" ? red : .black, width: penWidth)
+        case .blue:
+            canvas.tool = PKInkingTool(.pen, color: UIColor(red: 49/255, green: 92/255, blue: 245/255, alpha: 1), width: penWidth)
+        case .marker:
+            canvas.tool = PKInkingTool(.marker, color: UIColor(red: 1, green: 196/255, blue: 18/255, alpha: 1), width: 16)
+        case .eraser:
+            canvas.tool = wholeStroke ? PKEraserTool(.vector) : PKEraserTool(.fixedWidthBitmap, width: eraserWidth)
+        case .lasso:
+            canvas.tool = PKLassoTool()
+        }
+        for option in Brush.allCases {
+            buttons[option.rawValue]?.isSelected = option == tool
+            buttons[option.rawValue]?.accessibilityLabel = title(option)
+        }
+        buttons["more"]?.menu = toolMenu()
     }
 
-    private func updateMenu() {
+    private func toolMenu(showBrushes: Bool = false) -> UIMenu {
+        let choices = Brush.allCases.map { tool in
+            UIAction(title: title(tool), image: UIImage(systemName: tool.symbol),
+                     state: tool == brush ? .on : .off) { [weak self] _ in self?.select(tool) }
+        }
         let widths = [("细", 1.5), ("中", 2.5), ("粗", 4.0)].map { label, width in
             UIAction(title: label, state: width == penWidth ? .on : .off) { [weak self] _ in
                 guard let self else { return }
                 penWidth = width
                 UserDefaults.standard.set(width, forKey: "penWidth")
                 select(brush == .blue ? .blue : .pen)
-                updateMenu()
             }
         }
-        options.menu = UIMenu(children: [
+        let range = PKEraserTool.EraserType.fixedWidthBitmap.validWidthRange
+        let medium = PKEraserTool.EraserType.fixedWidthBitmap.defaultWidth
+        var erasers = [("局部 · 小", range.lowerBound), ("局部 · 中", medium), ("局部 · 大", range.upperBound)].map { label, width in
+            UIAction(title: label, state: !wholeStroke && eraserWidth == width ? .on : .off) { [weak self] _ in
+                self?.eraserWidth = width
+                self?.wholeStroke = false
+                self?.select(.eraser)
+            }
+        }
+        erasers.append(UIAction(title: "整笔擦除", state: wholeStroke ? .on : .off) { [weak self] _ in
+            self?.wholeStroke = true
+            self?.select(.eraser)
+        })
+        var actions: [UIMenuElement] = [
+            UIMenu(title: "工具", image: UIImage(systemName: brush.symbol),
+                   options: showBrushes ? .displayInline : [], children: choices),
             UIMenu(title: "笔尖粗细", image: UIImage(systemName: "pencil.tip"), children: widths),
-            UIAction(title: "适合宽度", image: UIImage(systemName: "arrow.left.and.right")) { [weak self] _ in
+            UIMenu(title: "橡皮擦", image: UIImage(systemName: "eraser"), children: erasers)
+        ]
+        if kind == "draft" {
+            actions.append(UIAction(title: "适合宽度", image: UIImage(systemName: "arrow.left.and.right")) { [weak self] _ in
                 guard let self else { return }
-                canvas.zoomScale = writingArea.width / request.width
-            },
-            UIAction(title: "显示整页", image: UIImage(systemName: "arrow.down.right.and.arrow.up.left")) { [weak self] _ in
+                canvas.zoomScale = bounds.width / page.width
+            })
+            actions.append(UIAction(title: "显示整页", image: UIImage(systemName: "arrow.down.right.and.arrow.up.left")) { [weak self] _ in
                 guard let self else { return }
                 canvas.zoomScale = canvas.minimumZoomScale
-            },
-        ])
-    }
-
-    @objc private func toggleQuestion() {
-        showQuestion = question.isHidden
-        view.setNeedsLayout()
-    }
-
-    override func viewDidLayoutSubviews() {
-        super.viewDidLayoutSubviews()
-        var area = view.safeAreaLayoutGuide.layoutFrame.insetBy(dx: 8, dy: 8)
-        guard area.width > 0, area.height > 0 else { return }
-        let wide = area.width >= 720
-        question.isHidden = request.reference == nil || !(showQuestion ?? wide)
-        questionButton.accessibilityLabel = question.isHidden ? "显示题目" : "收起题目"
-        if !question.isHidden {
-            let (pane, rest) = area.divided(atDistance: wide ? area.width * 0.38 : area.height * 0.32,
-                                           from: wide ? .minXEdge : .minYEdge)
-            question.frame = pane
-            area = rest.divided(atDistance: 8, from: wide ? .minXEdge : .minYEdge).remainder
+            })
         }
-        if notice.text != nil {
-            let size = notice.sizeThatFits(area.size)
-            (notice.frame, area) = area.divided(atDistance: min(size.height + 8, area.height / 3), from: .minYEdge)
+        let clear = UIAction(title: "确认清空", attributes: .destructive) { [weak self] _ in self?.replace(PKDrawing()) }
+        actions.append(UIMenu(title: "清空笔迹", image: UIImage(systemName: "trash"), children: [clear]))
+        return UIMenu(children: actions)
+    }
+
+    private func replace(_ value: PKDrawing) {
+        let original = drawing
+        guard original != value else { return }
+        canvas.undoManager?.registerUndo(withTarget: self) { $0.replace(original) }
+        canvas.drawing = value
+        canvasViewDrawingDidChange(canvas)
+    }
+
+    func canvasViewDidBeginUsingTool(_ canvasView: PKCanvasView) {
+        Self.active = self
+        isDrawing = true
+        toolbar.isUserInteractionEnabled = false
+    }
+
+    func canvasViewDidEndUsingTool(_ canvasView: PKCanvasView) {
+        isDrawing = false
+        toolbar.isUserInteractionEnabled = true
+    }
+
+    func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {
+        if drawing != lastDrawing {
+            lastDrawing = drawing
+            onChange?(lastDrawing)
         }
-        guard area.width > 0, area.height > 0 else { return }
-        if writingArea != area {
-            let fitWidth = writingArea.isEmpty || abs(canvas.zoomScale * request.width - writingArea.width) < 1
-            writingArea = area
-            canvas.minimumZoomScale = min(area.width / request.width, area.height / request.height)
-            if fitWidth { canvas.zoomScale = area.width / request.width }
-        }
-        layoutPaper()
+        // Undo registration can finish after the drawing delegate callback.
+        DispatchQueue.main.async { [weak self] in self?.updateHistory() }
     }
 
-    // PencilKit owns zoom and pan. Only resize its viewport, never the drawing.
-    // Clip both layers to the same paper edge, including when the page is zoomed out.
-    private func layoutPaper() {
-        guard !writingArea.isEmpty else { return }
-        let width = min(writingArea.width, request.width * canvas.zoomScale)
-        let height = min(writingArea.height, request.height * canvas.zoomScale)
-        paper.frame = CGRect(x: writingArea.midX - width / 2, y: writingArea.midY - height / 2, width: width, height: height)
-        canvas.frame = paper.bounds
-        alignBackground()
-    }
-
-    private func alignBackground() {
-        paper.align(zoom: canvas.zoomScale, offset: canvas.contentOffset)
-        guard request.background != nil else { return }
-        backdrop.frame = CGRect(x: -canvas.contentOffset.x, y: -canvas.contentOffset.y,
-                                width: request.width * canvas.zoomScale, height: request.height * canvas.zoomScale)
-    }
-
-    func scrollViewDidZoom(_ scrollView: UIScrollView) { layoutPaper() }
-    func scrollViewDidScroll(_ scrollView: UIScrollView) { alignBackground() }
-
-    @objc private func pickBrush() {
-        if let selected = Brush(rawValue: tools.selectedSegmentIndex) { select(selected) }
-    }
-
-    private func select(_ tool: Brush) {
-        if brush != tool { previous = brush }
-        brush = tool
-        tools.selectedSegmentIndex = tool.rawValue
-        switch tool {
-        case .pen:
-            canvas.tool = PKInkingTool(.pen, color: .black, width: penWidth)
-        case .blue:
-            canvas.tool = PKInkingTool(.pen, color: UIColor(red: 49/255, green: 92/255, blue: 245/255, alpha: 1), width: penWidth)
-        case .marker:
-            canvas.tool = PKInkingTool(.marker, color: UIColor(red: 1, green: 196/255, blue: 18/255, alpha: 1), width: 16)
-        case .eraser:
-            canvas.tool = PKEraserTool(.vector)
-        case .lasso:
-            canvas.tool = PKLassoTool()
-        }
+    private func updateHistory() {
+        buttons["undo"]?.isEnabled = canvas.undoManager?.canUndo == true
+        buttons["redo"]?.isEnabled = canvas.undoManager?.canRedo == true
     }
 
     func pencilInteractionDidTap(_ interaction: UIPencilInteraction) {
@@ -251,58 +327,48 @@ final class InkEditor: UIViewController, PKCanvasViewDelegate, UIPencilInteracti
     }
 
     private func handlePencil(_ action: UIPencilPreferredAction, at point: CGPoint?) {
-        guard presentedViewController == nil else { return }
+        guard !isHidden, !isDrawing else { return }
+        if let point {
+            guard bounds.contains(point) else { return }
+        } else if Self.active !== self && !(Self.active == nil && kind == "draft") { return }
         switch action {
         case .switchEraser: select(brush == .eraser ? previous : .eraser)
         case .switchPrevious: select(previous)
         case .ignore: break
         default:
             if #available(iOS 17.5, *), action == .runSystemShortcut { return }
-            let menu = UIAlertController(title: nil, message: nil, preferredStyle: .actionSheet)
-            for tool in Brush.allCases {
-                menu.addAction(UIAlertAction(title: tool.title, style: .default) { [weak self] _ in self?.select(tool) })
-            }
-            menu.addAction(UIAlertAction(title: "取消", style: .cancel))
-            menu.popoverPresentationController?.sourceView = canvas
-            menu.popoverPresentationController?.sourceRect = CGRect(
-                origin: point ?? CGPoint(x: canvas.bounds.midX, y: canvas.bounds.midY), size: CGSize(width: 1, height: 1)
-            )
-            present(menu, animated: true)
+            let anchor = point ?? CGPoint(x: bounds.midX, y: bounds.midY)
+            palette.presentEditMenu(with: UIEditMenuConfiguration(identifier: nil, sourcePoint: anchor))
         }
     }
 
-    func canvasViewDidBeginUsingTool(_ canvasView: PKCanvasView) {
-        navigationItem.rightBarButtonItem?.isEnabled = false
-        navigationItem.leftBarButtonItem?.isEnabled = false
+    func editMenuInteraction(_ interaction: UIEditMenuInteraction, menuFor configuration: UIEditMenuConfiguration,
+                             suggestedActions: [UIMenuElement]) -> UIMenu? { toolMenu(showBrushes: true) }
+}
+
+// Collapse secondary tools into the menu on narrow worksheets and blank fields.
+final class InkToolbar: UIView {
+    private var controls: [(button: UIButton, secondary: Bool)] = []
+
+    fileprivate func add(_ button: UIButton, secondary: Bool) {
+        controls.append((button, secondary))
+        addSubview(button)
     }
 
-    func canvasViewDidEndUsingTool(_ canvasView: PKCanvasView) {
-        navigationItem.rightBarButtonItem?.isEnabled = true
-        navigationItem.leftBarButtonItem?.isEnabled = true
-    }
-
-    func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {
-        onDrawingChanged?(canvasView.drawing)
-        // Undo registration can finish after the drawing delegate callback.
-        DispatchQueue.main.async { [weak self] in self?.updateHistory() }
-    }
-
-    private func updateHistory() {
-        undoButton.isEnabled = canvas.undoManager?.canUndo == true
-        redoButton.isEnabled = canvas.undoManager?.canRedo == true
-    }
-
-    @objc private func undo() { canvas.undoManager?.undo() }
-    @objc private func redo() { canvas.undoManager?.redo() }
-    @objc private func save() { onFinish(canvas.drawing) }
-
-    @objc private func cancel() {
-        guard request.recovered || canvas.drawing != (request.drawing ?? PKDrawing()) else { return onFinish(nil) }
-        let message = request.recovered ? "恢复的笔迹和本次修改都会丢失。" : "本次修改不会保留。"
-        let alert = UIAlertController(title: "放弃这次书写？", message: message, preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "继续书写", style: .cancel))
-        alert.addAction(UIAlertAction(title: "放弃修改", style: .destructive) { [weak self] _ in self?.onFinish(nil) })
-        present(alert, animated: true)
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let visible = controls.compactMap { button, secondary -> UIButton? in
+            button.isHidden = secondary && bounds.width < 320
+            return button.isHidden ? nil : button
+        }
+        let width = min(48, bounds.width / CGFloat(max(1, visible.count)))
+        var x = (bounds.width - width * CGFloat(visible.count)) / 2
+        for button in visible {
+            button.frame = CGRect(x: x, y: 0, width: width, height: bounds.height).insetBy(dx: 2, dy: 3)
+            button.layer.cornerRadius = 8
+            button.clipsToBounds = true
+            x += width
+        }
     }
 }
 
@@ -328,33 +394,4 @@ private final class DottedPaper: UIView {
             }
         }
     }
-}
-
-private final class QuestionImage: UIScrollView, UIScrollViewDelegate {
-    private let imageView = UIImageView()
-    private var fittedWidth: CGFloat = 0
-
-    func setImage(_ image: UIImage) {
-        contentInsetAdjustmentBehavior = .never
-        delegate = self
-        backgroundColor = .systemBackground
-        imageView.image = image
-        imageView.frame = CGRect(origin: .zero, size: image.size)
-        imageView.isAccessibilityElement = true
-        imageView.accessibilityLabel = "题目快照"
-        addSubview(imageView)
-        contentSize = image.size
-    }
-
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        guard fittedWidth != bounds.width, bounds.width > 0, let image = imageView.image else { return }
-        let fit = fittedWidth == 0 || abs(zoomScale - minimumZoomScale) < 0.001
-        fittedWidth = bounds.width
-        maximumZoomScale = max(4, bounds.width / image.size.width * 4)
-        minimumZoomScale = bounds.width / image.size.width
-        if fit { zoomScale = minimumZoomScale }
-    }
-
-    func viewForZooming(in scrollView: UIScrollView) -> UIView? { imageView }
 }

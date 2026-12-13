@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef } from 'react'
 import { Keyboard, PenLine } from 'lucide-react'
 import { Ink } from './Ink'
+import { flushNativeInk } from './useNativeInk'
 
 export function Blanks({ value, onChange, readOnly, handwritten, onMode, boards, events, onEvent, native, local }) {
   const fields = useRef(null)
@@ -22,7 +23,10 @@ export function Blanks({ value, onChange, readOnly, handwritten, onMode, boards,
           const title = '第 ' + blank + ' 空'
           const writing = handwritten.includes(blank)
           const method = writing ? '键盘' : '手写'
-          function toggle() {
+          async function toggle() {
+            if (writing && native) {
+              try { await flushNativeInk() } catch (error) { return native.notify(error.message) }
+            }
             boards.current[i]?.flush()
             switched.current = i
             onMode(

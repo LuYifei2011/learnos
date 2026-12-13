@@ -12,6 +12,7 @@ function apply() {
   const dark = choice === 'dark' || (choice === 'system' && preference.matches)
   document.documentElement.dataset.theme = dark ? 'dark' : 'light'
   document.querySelector('meta[name=theme-color]').content = dark ? '#202226' : '#ffffff'
+  window.webkit?.messageHandlers?.learnOSInk?.postMessage({ action: 'theme', dark }).catch(() => {})
   subscribers.forEach((render) => render())
 }
 function subscribe(listener) {

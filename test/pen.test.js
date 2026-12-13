@@ -48,3 +48,21 @@ test('editing a native layer preserves older web work, earlier review versions a
   assert.equal(open().request.id, undefined)
   assert.equal(open().backdrop.length, 2)
 })
+
+test('a partial erase changes replay even when the centerline has not moved', () => {
+  const path = { tool: 'pen', size: 2, color: '#273149', points: [[10, 15, 0.5, 0], [100, 15, 0.5, 50]] }
+  const end = { ...path, points: [[150, 35, 0.6, 0]] }
+  const open = log => nativePaper(log, historyAt(log, 1).strokes, 'draft', 1)
+  const log = nativeEvents(open([]), { id: 'initial', strokes: [path, end] }, 1)
+  const clip = {
+    rule: 'nonzero', bounds: [10, 14, 35, 16],
+    path: [['M', 10, 14], ['L', 35, 14], ['L', 35, 16], ['L', 10, 16], ['Z']],
+  }
+  const erased = nativeEvents(open(log), { id: 'erased', strokes: [{ ...path, clip }, end] }, 2)
+  assert.equal(historyAt(log, 1).strokes[0].clip, undefined)
+  const result = open([...log, ...erased])
+  assert.equal(result.request.id, 'erased')
+  assert.equal(result.previous.length, 2)
+  assert.deepEqual(result.previous[0].clip, clip)
+  assert.deepEqual(result.previous[1].points, end.points)
+})

@@ -2,6 +2,16 @@ import SwiftUI
 
 @main
 struct LearnOSApp: App {
+    init() {
+        // A developer install can seed the address once. Keep any server
+        // already selected on this iPad and never persist UI test overrides.
+        let defaults = UserDefaults.standard
+        if defaults.string(forKey: "server")?.isEmpty != false,
+           let initial = defaults.string(forKey: "initialServer"), let server = ServerAddress(initial) {
+            defaults.set(server.url.absoluteString, forKey: "server")
+        }
+    }
+
     var body: some Scene {
         WindowGroup { Workspace() }
     }
@@ -28,6 +38,7 @@ private struct Workspace: View {
                     }
                 } else {
                     StudyView(server: server, settings: { settings = true }, failed: { failure = $0 })
+                        .ignoresSafeArea(.container, edges: .bottom)
                         .id(retry)
                 }
             } else {

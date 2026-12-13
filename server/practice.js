@@ -128,6 +128,18 @@ function validHandwritten(question, pages) {
   )
 }
 
+const clipLengths = new Map([['M', 3], ['L', 3], ['Q', 5], ['C', 7], ['Z', 1]])
+
+function validClip(clip) {
+  if (!record(clip)) return false
+  const { path, rule, bounds } = clip
+  return (rule === 'evenodd' || rule === 'nonzero') &&
+    Array.isArray(bounds) && bounds.length === 4 && bounds.every(Number.isFinite) &&
+    bounds[0] < bounds[2] && bounds[1] < bounds[3] &&
+    Array.isArray(path) && path.length <= 40000 && path[0]?.[0] === 'M' &&
+    path.every(c => Array.isArray(c) && c.length === clipLengths.get(c[0]) && c.slice(1).every(Number.isFinite))
+}
+
 function validateEvent(event, question) {
   expect(
     validInkPage(question, event?.layer, event?.page) &&
@@ -142,6 +154,7 @@ function validateEvent(event, question) {
   }
   expect(
     ['pen', 'marker', 'eraser'].includes(event.tool) &&
+      (event.clip === undefined || validClip(event.clip)) &&
       [event.width, event.height, event.size].every((n) => Number.isFinite(n) && n > 0) &&
       ((event.paperX === undefined && event.paperY === undefined) ||
         (event.layer === 'draft' && Number.isFinite(event.paperX) && Number.isFinite(event.paperY))) &&
@@ -162,7 +175,34 @@ function validateEvent(event, question) {
   )
 }
 
-function validateSave(row, state, events, timeline) {
+// Only the final non-navigation operation per page can refer to an editable
+// archive. Editing on an older web client also retires that page's archive.
+function drawingChanges(question, events, drawings = {}) {
+  expect(record(drawings), '无效的原生笔迹')
+  const last = new Map()
+  for (const e of events) {
+    if (e.type !== 'page') last.set(e.layer + '/' + e.page, e.native)
+  }
+  for (const [key, drawing] of Object.entries(drawings)) {
+    const match = /^(draft|question|blank)\/([1-9]\d*)$/.exec(key)
+    expect(match && validInkPage(question, match[1], Number(match[2])), '无效的原生笔迹页码')
+    if (drawing === null) {
+      last.set(key, null)
+      continue
+    }
+    const tag = last.get(key)
+    expect(record(drawing) && Object.keys(drawing).length === 6 &&
+      typeof drawing.id === 'string' && /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(drawing.id) &&
+      tag?.id === drawing.id && Number.isSafeInteger(tag.count) && tag.count > 0 &&
+      [drawing.width, drawing.height].every(n => Number.isFinite(n) && n >= 1 && n <= 8192) &&
+      Number.isFinite(drawing.left) && Number.isFinite(drawing.top) &&
+      typeof drawing.data === 'string' && drawing.data.length > 0 && drawing.data.length <= 8 * 1024 * 1024 &&
+      Buffer.from(drawing.data, 'base64').toString('base64') === drawing.data, '无效的原生笔迹')
+  }
+  return Array.from(last.keys(), key => [key, drawings[key] ?? null])
+}
+
+function validateSave(row, state, events, timeline, drawings) {
   const { question } = decode(row.snapshot)
   const prior = readState(row.state)
   // A queued save from an older client may omit the confidence field.
@@ -215,6 +255,7 @@ function validateSave(row, state, events, timeline) {
       timeline.push({ at: Date.now(), type, patch: { [key]: state[key] } })
     }
   }
+  return drawingChanges(question, events, drawings)
 }
 
 export function initPractice(app, db, core, ai) {
@@ -232,6 +273,11 @@ export function initPractice(app, db, core, ai) {
       seq INTEGER PRIMARY KEY, itemId TEXT REFERENCES attempts(id), kind TEXT, entry TEXT
     );
     CREATE INDEX IF NOT EXISTS item_events ON journal(itemId);
+    CREATE TABLE IF NOT EXISTS item_drawings (
+      itemId TEXT REFERENCES attempts(id) ON DELETE CASCADE,
+      page TEXT NOT NULL, drawing TEXT NOT NULL,
+      PRIMARY KEY(itemId, page)
+    ) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS worksheet_ink (
       itemId TEXT PRIMARY KEY REFERENCES attempts(id) ON DELETE CASCADE,
       visible INTEGER NOT NULL, frames TEXT
@@ -256,6 +302,12 @@ export function initPractice(app, db, core, ai) {
   }
   function log(id, kind, entry) {
     sql('INSERT INTO journal(itemId,kind,entry) VALUES(?,?,?)').run(id, kind, encode(entry))
+  }
+  function saveDrawings(id, changes) {
+    for (const [key, drawing] of changes) {
+      if (drawing) sql('INSERT OR REPLACE INTO item_drawings VALUES(?,?,?)').run(id, key, encode(drawing))
+      else sql('DELETE FROM item_drawings WHERE itemId=? AND page=?').run(id, key)
+    }
   }
   function summarize(row, config, history) {
     const { title, tags, subject, materialId, path, questionKey: key, question } = decode(row.snapshot)
@@ -384,6 +436,12 @@ export function initPractice(app, db, core, ai) {
   function view(userId, practiceId, itemId) {
     const session = practice(userId, practiceId)
     const item = detail(attempt(userId, itemId || session.currentId))
+    // Only a client opening this question needs PencilKit data. Keep the
+    // opaque archives out of summaries, grading, tutoring and worksheet scans.
+    for (const { page, drawing } of sql('SELECT page,drawing FROM item_drawings WHERE itemId=?').iterate(item.id)) {
+      item.drawings ??= {}
+      item.drawings[page] = decode(drawing)
+    }
     if (session.config.worksheet && !item.result) {
       delete item.question.answer
       delete item.question.solution
@@ -631,16 +689,18 @@ export function initPractice(app, db, core, ai) {
     const { mode, blankCount, answer } = snapshot.question
     const initial = mode === 'multiple' ? [] : mode === 'blanks' ? Array(blankCount || answer?.length || 1).fill('') : ''
     const state = { answer: initial, elapsed: 0, flag: false, uncertain: false, paused: false, values: {} }
-    if (recovery)
-      validateSave({ snapshot: encode(snapshot), state: encode(state) }, recovery.state, recovery.events, recovery.timeline)
+    const drawings = recovery && validateSave({ snapshot: encode(snapshot), state: encode(state) },
+      recovery.state, recovery.events, recovery.timeline, recovery.drawings)
     sql('INSERT INTO attempts(id,practiceId,position,snapshot,state) VALUES (?,?,?,?,?)').run(
       id, practiceId, position, encode(snapshot), encode(recovery?.state || state)
     )
     log(id, 'timeline', { type: recovery ? 'recover' : 'start', at: Date.now() })
-    if (recovery)
+    if (recovery) {
+      saveDrawings(id, drawings)
       for (const key of ['events', 'timeline', 'chat']) {
         for (const entry of recovery[key]) log(id, key, entry)
       }
+    }
     return id
   }
 
@@ -675,8 +735,8 @@ export function initPractice(app, db, core, ai) {
     }
     let recovery
     if (req.body.recovery) {
-      const { state, events, timeline } = req.body.recovery
-      recovery = { state, events, timeline, chat: detail(row).chat.filter((c) => !c.after) }
+      const { state, events, timeline, drawings } = req.body.recovery
+      recovery = { state, events, timeline, drawings, chat: detail(row).chat.filter((c) => !c.after) }
     }
     res.json(createAttempt(userId, row.spaceId, config, snapshot, null, recovery))
   })
@@ -803,9 +863,10 @@ export function initPractice(app, db, core, ai) {
     if (row.saveId === saveId) return res.json({ revision: row.revision })
     verify(row, revision)
     expect(!row.result && !row.submittedAt, '已提交的答案不可更改', 409)
-    validateSave(row, state, events, timeline)
+    const drawings = validateSave(row, state, events, timeline, req.body.drawings)
     transaction(() => {
       sql('UPDATE attempts SET revision=revision+1,saveId=?,state=? WHERE id=?').run(saveId, encode(state), id)
+      saveDrawings(id, drawings)
       for (const event of events) log(id, 'events', event)
       for (const event of timeline) log(id, 'timeline', event)
       if (decode(row.config).worksheet) updateWorksheetInk(row, state, events)

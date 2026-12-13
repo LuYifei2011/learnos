@@ -1,57 +1,90 @@
 import ImageIO
 import PencilKit
 import UIKit
+import WebKit
 
-struct InkRequest {
-    let layer: String
-    let page: Int
-    let width: Double
-    let height: Double
-    let dark: Bool
-    let background: UIImage?
-    let reference: UIImage?
-    let drawing: PKDrawing?
-    let recovered: Bool
+// Clip a native surface to its visible DOM scrollport without moving the
+// drawing's origin or intercepting touches that belong to the web view.
+private final class InkClip: UIView {
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        let hit = super.hitTest(point, with: event)
+        return hit === self ? nil : hit
+    }
+
+    func place(_ child: UIView, frame: CGRect, within visible: CGRect) {
+        let clipped = frame.intersection(visible)
+        isHidden = clipped.isEmpty
+        guard !isHidden else { return }
+        self.frame = clipped
+        child.frame = frame.offsetBy(dx: -clipped.minX, dy: -clipped.minY)
+    }
 }
 
-// PKDrawing never crosses the web boundary. The site's journal references
-// the last editable layer by ID and remains usable without the local file.
 @MainActor
 final class InkSession {
     enum Failure: LocalizedError {
-        case invalid, missing
-        var errorDescription: String? { "手写页面无效，请返回练习页后重试。" }
+        case invalid, missing, busy, tooLarge
+        var errorDescription: String? {
+            switch self {
+            case .busy: "请先抬笔再切换页面。"
+            case .tooLarge: "笔迹超出单页限制，请撤销最近的编辑并另起一页。"
+            default: "手写页面无效，请返回练习页后重试。"
+            }
+        }
     }
 
-    private let request: InkRequest
+    private let token: String
+    private weak var browser: WKWebView?
+    private let board = InkClip()
+    private let tools = InkClip()
+    private let surface: InkSurface
+    private let width: Double
+    private let height: Double
     private let archive: InkArchive
-    private var latest: PKDrawing?
+    private var base: String
+    private var changed = false
+    private var sequence = 0
+    private var export = InkExport.Page()
+    private var outstanding: [String: Any]?
     private var timer: Task<Void, Never>?
-    private weak var activeEditor: InkEditor?
 
-    init(body: [String: Any], server: ServerAddress) throws {
-        guard body["action"] as? String == "edit",
+    init(token: String, body: [String: Any], server: ServerAddress, browser: WKWebView) throws {
+        guard let host = browser.superview,
               let item = body["item"] as? String, (1...128).contains(item.utf8.count),
-              let layer = body["layer"] as? String, ["draft", "blank"].contains(layer),
+              let layer = body["layer"] as? String, ["draft", "blank", "question"].contains(layer),
               let page = body["page"] as? Int, (1...(layer == "draft" ? 8 : 100)).contains(page),
-              let width = body["width"] as? Double, (100...4096).contains(width),
-              let height = body["height"] as? Double, (100...4096).contains(height),
+              let width = body["width"] as? Double, (1...8192).contains(width),
+              let height = body["height"] as? Double, (1...8192).contains(height),
               let dark = body["dark"] as? Bool,
               let version = body["version"] as? String, (1...256).contains(version.utf8.count)
         else { throw Failure.invalid }
-
+        self.token = token
+        self.browser = browser
+        self.width = width
+        self.height = height
         let key = [server.url.absoluteString, item, layer, String(page)].joined(separator: "\n")
         let directory = URL.applicationSupportDirectory.appending(path: "Ink", directoryHint: .isDirectory)
         let id = body["id"] as? String
-        let base = [version, id ?? "", String(width), String(height)].joined(separator: "/")
+        base = [version, id ?? "", String(width), String(height)].joined(separator: "/")
         archive = try InkArchive(directory: directory, key: key, base: base, id: id)
-        if id != nil && archive.drawing == nil { throw Failure.missing }
-
-        request = try InkRequest(layer: layer, page: page, width: width, height: height, dark: dark,
-                                 background: Self.image(body["background"]), reference: Self.image(body["reference"]),
-                                 drawing: archive.drawing, recovered: archive.recovered)
-        NotificationCenter.default.addObserver(self, selector: #selector(backup),
-            name: UIApplication.willResignActiveNotification, object: nil)
+        var drawing = archive.drawing
+        if id != nil && drawing == nil {
+            guard let encoded = body["data"] as? String, encoded.utf8.count <= 8 * 1024 * 1024,
+                  let data = Data(base64Encoded: encoded) else { throw Failure.missing }
+            drawing = try PKDrawing(data: data)
+        }
+        surface = InkSurface(layer: layer, width: width, height: height, drawing: drawing ?? PKDrawing(), dark: dark)
+        surface.setBackdrop(try Self.image(body["background"]))
+        board.addSubview(surface)
+        tools.addSubview(surface.toolbar)
+        for clip in [board, tools] {
+            clip.clipsToBounds = true
+            clip.isHidden = true
+            host.addSubview(clip)
+        }
+        surface.onScroll = { [weak self] distance in self?.signal(distance) }
+        surface.onChange = { [weak self] _ in self?.schedule() }
+        if archive.recovered { schedule() }
     }
 
     private static func image(_ payload: Any?) throws -> UIImage? {
@@ -67,52 +100,75 @@ final class InkSession {
         return image
     }
 
-    func editor(finish: @escaping ([String: Any]?) -> Void) -> InkEditor {
-        let editor = InkEditor(request: request) { [weak self] drawing in
-            guard let self else { return }
-            timer?.cancel()
-            do {
-                var result: [String: Any]?
-                if let drawing, request.recovered || drawing != (request.drawing ?? PKDrawing()) {
-                    let strokes = try InkExport.strokes(drawing, width: request.width, height: request.height)
-                    let id = UUID().uuidString
-                    try archive.checkpoint(drawing, id: id)
-                    result = ["strokes": strokes, "id": id]
-                } else {
-                    try archive.discard()
-                }
-                latest = nil
-                finish(result)
-            } catch {
-                backup()
-                showError(error)
-            }
+    func layout(_ body: [String: Any]) throws {
+        guard let browser, let viewport = body["viewport"] as? CGFloat, viewport >= 1,
+              let dark = body["dark"] as? Bool else { throw Failure.invalid }
+        let scale = browser.bounds.width / viewport
+        func rect(_ field: String) throws -> CGRect {
+            guard let r = body[field] as? [CGFloat], r.count == 4,
+                  r.allSatisfy({ abs($0) < 1_000_000 }), r[2] >= 0, r[3] >= 0,
+                  r[2] * scale < 32768, r[3] * scale < 32768 else { throw Failure.invalid }
+            return CGRect(x: browser.frame.minX + r[0] * scale, y: browser.frame.minY + r[1] * scale,
+                          width: r[2] * scale, height: r[3] * scale)
         }
-        activeEditor = editor
-        editor.onDrawingChanged = { [weak self] drawing in
-            guard let self else { return }
-            latest = drawing
-            timer?.cancel()
-            timer = Task { [weak self] in
-                try? await Task.sleep(for: .milliseconds(450))
-                if !Task.isCancelled { self?.backup() }
-            }
-        }
-        return editor
+        let visible = try rect("clip").intersection(browser.frame)
+        surface.setDark(dark)
+        board.place(surface, frame: try rect("board"), within: visible)
+        tools.place(surface.toolbar, frame: try rect("tools"), within: try rect("toolClip").intersection(browser.frame))
     }
 
-    @objc func backup() {
-        guard let latest else { return }
-        do {
-            try archive.checkpoint(latest)
-            self.latest = nil
-        } catch { showError(error) }
+    func remove() {
+        timer?.cancel()
+        backup()
+        board.removeFromSuperview()
+        tools.removeFromSuperview()
     }
 
-    private func showError(_ error: Error) {
-        guard let editor = activeEditor, editor.presentedViewController == nil else { return }
-        let alert = UIAlertController(title: "未能保存手写", message: error.localizedDescription, preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "返回书写", style: .default))
-        editor.present(alert, animated: true)
+    private func signal(_ scroll: CGFloat = 0) {
+        browser?.callAsyncJavaScript("window.learnOSInkChanged?.(token, scroll)",
+                                     arguments: ["token": token, "scroll": scroll],
+                                     in: nil, in: .page, completionHandler: nil)
+    }
+
+    private func schedule() {
+        changed = true
+        timer?.cancel()
+        timer = Task { [weak self] in
+            repeat {
+                do { try await Task.sleep(for: .milliseconds(90)) } catch { return }
+            } while self?.surface.isDrawing == true
+            self?.signal()
+        }
+    }
+
+    func backup() {
+        if changed { _ = try? archive.checkpoint(surface.drawing, base: base) }
+    }
+
+    // The web view may request a flush at the same time as the pen-up signal.
+    // Return the same sequence until the journal has accepted it.
+    func flush() throws -> [String: Any]? {
+        guard !surface.isDrawing else { throw Failure.busy }
+        guard changed else { return outstanding }
+        timer?.cancel()
+        let drawing = surface.drawing
+        let id = UUID().uuidString
+        let data = try archive.checkpoint(drawing, id: id, base: base)
+        guard data.count <= 6 * 1024 * 1024 else { throw Failure.tooLarge }
+        if outstanding != nil { export = InkExport.Page() }
+        let (append, strokes) = try export.export(drawing, width: width, height: height)
+        sequence += 1
+        outstanding = ["seq": sequence, "id": id, "data": data.base64EncodedString(),
+                       "append": append, "strokes": strokes]
+        changed = false
+        return outstanding
+    }
+
+    func acknowledge(_ body: [String: Any]) {
+        guard body["seq"] as? Int == sequence, let sent = outstanding,
+              let version = body["version"] as? String, version.utf8.count <= 256 else { return }
+        let id = body["empty"] as? Bool == true ? "" : sent["id"] as? String ?? ""
+        base = [version, id, String(width), String(height)].joined(separator: "/")
+        outstanding = nil
     }
 }

@@ -38,6 +38,21 @@ export function drawStroke(ctx, event, scale, dark, until = Infinity, placement,
   ctx.beginPath()
   ctx.rect(0, 0, event.width, event.height)
   ctx.clip()
+  // PencilKit's bitmap eraser clips only the affected stroke. Reapply the
+  // mask even during partial replay, leaving earlier ink underneath intact.
+  if (event.clip) {
+    ctx.beginPath()
+    for (const [op, a, b, c, d, e, f] of event.clip.path) {
+      switch (op) {
+        case 'M': ctx.moveTo(a, b); break
+        case 'L': ctx.lineTo(a, b); break
+        case 'Q': ctx.quadraticCurveTo(a, b, c, d); break
+        case 'C': ctx.bezierCurveTo(a, b, c, d, e, f); break
+        case 'Z': ctx.closePath(); break
+      }
+    }
+    ctx.clip(event.clip.rule)
+  }
   ctx.globalCompositeOperation = tool === 'eraser' ? 'destination-out' : 'source-over'
   ctx.globalAlpha = tool === 'marker' ? 0.34 : 1
   ctx.lineJoin = 'round'
@@ -178,19 +193,6 @@ async function questionImage(content) {
     ctx.drawImage(pad, (rect.x - layout.x) * sx, (rect.y - layout.y) * sy, rect.width * sx, rect.height * sy)
   }
   return background
-}
-
-export async function questionReference(content, marks) {
-  if (!content?.offsetWidth || !content.offsetHeight) return
-  const image = await questionImage(content)
-  const ctx = image.getContext('2d')
-  ctx.drawImage(marks, 0, 0, image.width, image.height)
-  ctx.globalCompositeOperation = 'destination-over'
-  ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--surface').trim() || 'white'
-  ctx.fillRect(0, 0, image.width, image.height)
-  const jpeg = image.toDataURL('image/jpeg', 0.9).split(',')[1]
-  image.width = 0
-  return jpeg
 }
 
 export function lockedInk({ backdrop, left, top, request: { width, height } }, dark) {

@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
 import { setup, withBank } from '../fixtures/server.js'
 import { grade } from '../server/tutor.js'
 import { pendingMistakes } from '../shared/study.js'
@@ -21,6 +22,61 @@ test('a first example keeps personal progress without importing material or need
 })
 
 const picture = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
+
+function drawing(text) {
+  return { id: randomUUID(), data: Buffer.from(text).toString('base64'), width: 500, height: 136, left: 0, top: 0 }
+}
+
+test('editable drawings follow the latest page edit and survive conflict recovery separately from replay', async t => {
+  const { client } = await setup(t)
+  const learner = client()
+  const study = '/study/' + (await learner('/me')).spaces[0].id
+  const { item, session } = await learner(study + '/example', {})
+  const path = '/items/' + item.id
+  const read = async () => (await learner('/practice/' + session.id)).item
+  const save = body => learner(path, { state: item.state, ...body }, 'PUT')
+  const draft = { ...drawing('draft'), left: -12 }
+  const question = drawing('question')
+  const drawings = { 'draft/1': draft, 'question/1': question }
+  const clip = {
+    rule: 'evenodd', bounds: [1, 1, 20, 15],
+    path: [['M', 1, 1], ['L', 20, 1], ['Q', 20, 10, 12, 12], ['C', 11, 15, 1, 13, 1, 8], ['Z']],
+  }
+  const stroke = {
+    type: 'stroke', layer: 'draft', tool: 'pen', page: 1, at: 1, clip,
+    width: 500, height: 136, size: 2, color: '#000000', points: [[10, 10, 0.7, 0]],
+    native: { id: draft.id, count: 1 },
+  }
+  const events = [stroke, { ...stroke, layer: 'question', native: { id: question.id, count: 1 } },
+    { type: 'page', layer: 'draft', page: 1, at: 2 }]
+  const initial = { saveId: 'draw', revision: 0, events, drawings }
+  for (const invalid of [question, { ...draft, data: 'bad!' }, { ...draft, width: 0 }]) {
+    await assert.rejects(save({ ...initial, drawings: { 'draft/1': invalid } }), { status: 400 })
+  }
+  await save(initial)
+  await save(initial)
+  assert.deepEqual((await read()).events, events)
+  assert.deepEqual((await read()).drawings, drawings)
+  assert.ok(!JSON.stringify(await learner(study)).includes(draft.data))
+
+  const undo = { type: 'undo', layer: 'draft', page: 1, at: 3 }
+  const edit = { saveId: 'edit', revision: 1, events: [undo] }
+  await assert.rejects(save({ ...edit, events: [stroke, undo], drawings: { 'draft/1': draft } }), { status: 400 })
+  await assert.rejects(save({ ...edit, drawings: { 'blank/1': null } }), { status: 400 })
+  await assert.rejects(save({ ...edit, events: [{ ...stroke, clip: { ...clip, path: [['M', 2, 3], ['Q', 1]] } }] }),
+    { status: 400 })
+  await save(edit)
+  assert.deepEqual((await read()).drawings, { 'question/1': question })
+
+  const recovery = { state: item.state, events, drawings, timeline: [] }
+  const recovered = await learner(path + '/retry', { recovery })
+  assert.deepEqual(recovered.item.drawings, drawings)
+  assert.deepEqual(recovered.item.events, events)
+  assert.equal((await learner(path + '/retry', {})).item.drawings, undefined)
+  await save({ revision: 2, saveId: 'forget', drawings: { 'question/1': null } })
+  assert.equal((await read()).drawings, undefined)
+  assert.deepEqual((await read()).events, [...events, undo])
+})
 
 test('retrying selected attempts preserves question snapshots in order with fresh, local grading', async t => {
   let calls = 0
@@ -461,12 +517,15 @@ test('mixed blanks preserve both inputs, but tutor and grader see only the activ
   }))
   const state = { ...item.state, answer: [item.question.answer[0], '先前的文字'], handwritten: [2] }
   const mode = { at: 3, type: 'handwritten', patch: { handwritten: [2] } }
-  const save = { revision: item.revision, saveId: 'mixed', state, events, timeline: [mode] }
-  await assert.rejects(learner(path, { ...save, events: [{ ...events[0], page: 3 }] }, 'PUT'), { status: 400 })
+  const archive = drawing('native pencilkit archive')
+  events[1].native = { id: archive.id, count: 1 }
+  const save = { revision: item.revision, saveId: 'mixed', state, events, timeline: [mode], drawings: { 'blank/2': archive } }
+  await assert.rejects(learner(path, { ...save, events: [...events, { ...events[0], page: 3 }] }, 'PUT'), { status: 400 })
   await learner(path, save, 'PUT')
   const restored = (await learner('/practice/' + session.id)).item
   assert.deepEqual(restored.state, state)
   assert.deepEqual(restored.events, events)
+  assert.deepEqual(restored.drawings, save.drawings)
   assert.deepEqual(restored.timeline.find(e => e.type === 'handwritten'), mode)
   const captures = events.map(({ page, at }) => ({ layer: 'blank', page, at, final: true, url: picture }))
   await learner(path + '/chat', { requestId: 'help', message: '第二空怎么检查？', captures })
@@ -477,6 +536,7 @@ test('mixed blanks preserve both inputs, but tutor and grader see only the activ
   assert.equal(reviewed.item.result.mastery, 'mastered')
   for (const { prompt, images } of requests) {
     const data = JSON.parse(prompt)
+    assert.ok(!prompt.includes(archive.data))
     assert.deepEqual(data.answer, [state.answer[0], null])
     assert.deepEqual(data.imageOrder, [{ layer: 'blank', page: 2, at: 2, final: true }])
     assert.deepEqual(images, [picture])

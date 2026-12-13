@@ -18,7 +18,7 @@ final class StudyController: UIViewController, WKNavigationDelegate, WKUIDelegat
     private let site: StudyView
     private let browser = WKWebView()
     private let spinner = UIActivityIndicatorView(style: .large)
-    private var inkSession: InkSession?
+    private var surfaces: [String: InkSession] = [:]
 
     init(_ site: StudyView) {
         self.site = site
@@ -32,7 +32,12 @@ final class StudyController: UIViewController, WKNavigationDelegate, WKUIDelegat
         view.backgroundColor = .systemBackground
         browser.navigationDelegate = self
         browser.uiDelegate = self
-        browser.configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "learnOS")
+        for name in ["learnOS", "learnOSInk"] {
+            browser.configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: name)
+        }
+        NotificationCenter.default.addObserver(self, selector: #selector(backup),
+            name: UIApplication.willResignActiveNotification, object: nil)
+        browser.scrollView.contentInsetAdjustmentBehavior = .never
         browser.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(browser)
         spinner.translatesAutoresizingMaskIntoConstraints = false
@@ -40,7 +45,7 @@ final class StudyController: UIViewController, WKNavigationDelegate, WKUIDelegat
         let safe = view.safeAreaLayoutGuide
         NSLayoutConstraint.activate([
             browser.topAnchor.constraint(equalTo: safe.topAnchor),
-            browser.bottomAnchor.constraint(equalTo: safe.bottomAnchor),
+            browser.bottomAnchor.constraint(equalTo: view.bottomAnchor),
             browser.leadingAnchor.constraint(equalTo: safe.leadingAnchor),
             browser.trailingAnchor.constraint(equalTo: safe.trailingAnchor),
             spinner.centerXAnchor.constraint(equalTo: view.centerXAnchor),
@@ -50,8 +55,20 @@ final class StudyController: UIViewController, WKNavigationDelegate, WKUIDelegat
         browser.load(URLRequest(url: site.server.url, cachePolicy: .reloadIgnoringLocalCacheData))
     }
 
+    @objc private func backup() {
+        for surface in surfaces.values { surface.backup() }
+    }
+
+    private func clearSurfaces() {
+        for surface in surfaces.values { surface.remove() }
+        surfaces.removeAll()
+    }
+
     func disconnect() {
-        browser.configuration.userContentController.removeScriptMessageHandler(forName: "learnOS", contentWorld: .page)
+        clearSurfaces()
+        for name in ["learnOS", "learnOSInk"] {
+            browser.configuration.userContentController.removeScriptMessageHandler(forName: name, contentWorld: .page)
+        }
         browser.navigationDelegate = nil
         browser.stopLoading()
     }
@@ -59,7 +76,7 @@ final class StudyController: UIViewController, WKNavigationDelegate, WKUIDelegat
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         let url = action.request.url
-        if action.targetFrame?.isMainFrame == true, site.server.contains(url), inkSession == nil {
+        if action.targetFrame?.isMainFrame == true, site.server.contains(url) {
             decisionHandler(.allow)
             return
         }
@@ -69,6 +86,10 @@ final class StudyController: UIViewController, WKNavigationDelegate, WKUIDelegat
         } else if spinner.isAnimating, action.targetFrame?.isMainFrame == true {
             site.failed("站点跳转到了其他服务器。请直接填写最终的 LearnOS 地址。")
         }
+    }
+
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        clearSurfaces()
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
@@ -88,10 +109,9 @@ final class StudyController: UIViewController, WKNavigationDelegate, WKUIDelegat
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-        inkSession?.backup()
-        inkSession = nil
+        clearSurfaces()
         dismiss(animated: false)
-        site.failed("页面已停止运行。重新连接后，回到原题打开 Pencil 可继续未完成的手写。")
+        site.failed("页面已停止运行。重新连接后，回到原题可继续未完成的手写。")
     }
 
     func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
@@ -119,11 +139,21 @@ final class StudyController: UIViewController, WKNavigationDelegate, WKUIDelegat
         let origin = message.frameInfo.securityOrigin
         guard message.frameInfo.isMainFrame, site.server.contains(browser.url),
               site.server.matches(origin.protocol, origin.host, origin.port == 0 ? nil : origin.port),
-              presentedViewController == nil, inkSession == nil,
               let body = message.body as? [String: Any] else {
             replyHandler(nil, "无法从此页面打开手写。")
             return
         }
+        if message.name == "learnOSInk" {
+            do {
+                replyHandler(try ink(body), nil)
+            } catch InkSession.Failure.missing {
+                replyHandler(["missing": true], nil)
+            } catch {
+                replyHandler(nil, error.localizedDescription)
+            }
+            return
+        }
+        guard presentedViewController == nil else { replyHandler(nil, "请先关闭当前窗口。"); return }
         if body["action"] as? String == "settings" {
             replyHandler(nil, nil)
             site.settings()
@@ -138,21 +168,38 @@ final class StudyController: UIViewController, WKNavigationDelegate, WKUIDelegat
                 replyHandler(nil, nil)
                 return
             }
-            let session = try InkSession(body: body, server: site.server)
-            let editor = session.editor { [weak self] result in
-                self?.inkSession = nil
-                self?.dismiss(animated: true)
-                replyHandler(result, nil)
-            }
-            inkSession = session
-            let navigation = UINavigationController(rootViewController: editor)
-            navigation.modalPresentationStyle = .fullScreen
-            browser.endEditing(true)
-            present(navigation, animated: true)
-        } catch InkSession.Failure.missing {
-            replyHandler(["missing": true], nil)
+            replyHandler(nil, "请刷新 LearnOS 页面。")
         } catch {
             replyHandler(nil, error.localizedDescription)
         }
+    }
+
+    private func ink(_ body: [String: Any]) throws -> Any? {
+        let action = body["action"] as? String
+        if action == "theme", let dark = body["dark"] as? Bool {
+            let color = dark ? UIColor(red: 32/255, green: 34/255, blue: 38/255, alpha: 1) : .white
+            view.backgroundColor = color
+            browser.underPageBackgroundColor = color
+            return nil
+        }
+        guard let token = body["token"] as? String, (1...128).contains(token.utf8.count) else {
+            throw InkSession.Failure.invalid
+        }
+        if action == "mount" {
+            guard surfaces[token] == nil, surfaces.count < 102 else { throw InkSession.Failure.invalid }
+            surfaces[token] = try InkSession(token: token, body: body, server: site.server, browser: browser)
+            return nil
+        }
+        guard let surface = surfaces[token] else { return nil }
+        switch action {
+        case "layout": try surface.layout(body)
+        case "flush": return try surface.flush()
+        case "ack": surface.acknowledge(body)
+        case "remove":
+            defer { surfaces.removeValue(forKey: token)?.remove() }
+            return try surface.flush()
+        default: throw InkSession.Failure.invalid
+        }
+        return nil
     }
 }

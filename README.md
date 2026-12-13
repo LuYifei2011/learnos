@@ -16,7 +16,7 @@ npm start
 
 ## iPad 客户端
 
-用 Xcode 打开 [LearnOS.xcodeproj](ipad/LearnOS.xcodeproj)，连接已更新的 LearnOS 站点。在草稿纸或手写填空工具栏点「Pencil」，可对照题目使用原生 PencilKit 书写。点「完成」后同步到现有练习，支持网页回放和批改。详见 [iPad 安装、手写与同步说明](docs/ipad.md)。
+用 Xcode 打开 [LearnOS.xcodeproj](ipad/LearnOS.xcodeproj)，连接已更新的 LearnOS 站点。在草稿纸、手写填空和题面圈画区域直接使用 PencilKit 书写，默认局部擦除。抬笔自动保存，支持跨设备继续编辑、网页回放和批改。详见 [iPad 安装、手写与同步说明](docs/ipad.md)。
 
 ## 查找记录与重练原题
 

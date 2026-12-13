@@ -10,7 +10,7 @@ enum InkExport {
         var errorDescription: String? {
             switch self {
             case .unsupported:
-                return "有无法同步的笔刷或局部擦除。请撤销这次编辑，改用墨笔、荧光笔或整笔擦除。"
+                return "有无法同步的笔刷。请撤销这次编辑，改用墨笔或荧光笔。"
             case .invalid:
                 return "笔迹数据异常。请撤销最近的编辑后重试。"
             case .outsidePaper:
@@ -21,22 +21,50 @@ enum InkExport {
         }
     }
 
+    // PencilKit can share immutable stroke objects between successive drawings.
+    // Only skip an acknowledged prefix if every object is still identical.
+    // Undo, erasing, lasso changes and copies fall back to a complete export.
+    @MainActor
+    struct Page {
+        private var prior: [PKStroke] = []
+        private var pointsLeft = 180_000
+        private var commandsLeft = 40_000
+
+        mutating func export(_ drawing: PKDrawing, width: Double, height: Double) throws
+            -> (append: Bool, strokes: [[String: Any]]) {
+            let strokes = drawing.strokes
+            guard strokes.count <= 4096 else { throw Failure.tooLarge }
+            let append = !prior.isEmpty && strokes.count > prior.count &&
+                zip(prior, strokes).allSatisfy { ($0 as AnyObject) === ($1 as AnyObject) }
+            var points = append ? pointsLeft : 180_000
+            var commands = append ? commandsLeft : 40_000
+            let tail = strokes.dropFirst(append ? prior.count : 0)
+            let result = try convert(tail, width: width, height: height, remaining: &points, commands: &commands)
+            prior = strokes
+            pointsLeft = points
+            commandsLeft = commands
+            return (append, result)
+        }
+    }
+
     static func strokes(_ drawing: PKDrawing, width: Double, height: Double) throws -> [[String: Any]] {
+        var page = Page()
+        return try page.export(drawing, width: width, height: height).strokes
+    }
+
+    private static func convert(_ strokes: ArraySlice<PKStroke>, width: Double, height: Double,
+                                remaining: inout Int, commands: inout Int) throws -> [[String: Any]] {
         guard width.isFinite, width > 0, height.isFinite, height > 0 else { throw Failure.invalid }
         let paper = CGRect(x: 0, y: 0, width: width, height: height)
-        let strokes = drawing.strokes
-        guard strokes.count <= 4096 else { throw Failure.tooLarge }
-        // Bound the whole bridge reply, including very long uninterrupted lines.
-        var remaining = 180_000
-        return try strokes.map { stroke in
+        return try strokes.compactMap { stroke in
             let type = stroke.ink.inkType
-            // Sampling the full path of a masked stroke would restore erased ink.
-            guard stroke.mask == nil, type == .pen || type == .marker else { throw Failure.unsupported }
+            guard type == .pen || type == .marker else { throw Failure.unsupported }
             let path = stroke.path
             let transform = stroke.transform
             let scale = sqrt(abs(transform.a * transform.d - transform.b * transform.c))
             guard let first = path.first, scale.isFinite, scale > 0 else { throw Failure.invalid }
-            guard stroke.renderBounds.intersects(paper) else { throw Failure.outsidePaper }
+            let mask = stroke.mask
+            guard mask != nil || stroke.renderBounds.intersects(paper) else { throw Failure.outsidePaper }
 
             var points = [[Double]]()
             var totalWidth = 0.0
@@ -62,13 +90,73 @@ enum InkExport {
             guard !points.isEmpty, totalWidth.isFinite else { throw Failure.invalid }
             // The web renderer uses one nominal diameter and varies it with pressure.
             let size = max(0.5, (totalWidth / Double(points.count) * 10).rounded() / 10)
-            return [
+            var event: [String: Any] = [
                 "tool": type == .marker ? "marker" : "pen",
                 "color": try color(stroke.ink.color.cgColor),
                 "size": size,
                 "points": points,
             ]
+            if let mask {
+                // PencilKit stores the mask before the lasso transform. The web
+                // canvas draws both the stroke and its clipping path in paper units.
+                var matrix = transform
+                guard let clip = mask.cgPath.copy(using: &matrix) else { throw Failure.invalid }
+                #if os(macOS)
+                let evenOdd = mask.windingRule == .evenOdd
+                #else
+                let evenOdd = mask.usesEvenOddFillRule
+                #endif
+                let path = try encode(clip, remaining: &commands)
+                // A bitmap eraser can leave only part of the stroke's thickness.
+                // Looking at visible centerline ranges alone would lose that edge.
+                let line = CGMutablePath()
+                line.move(to: CGPoint(x: points[0][0], y: points[0][1]))
+                line.addLine(to: CGPoint(x: points[0][0] + 0.01, y: points[0][1]))
+                for p in points.dropFirst() { line.addLine(to: CGPoint(x: p[0], y: p[1])) }
+                let outline = line.copy(strokingWithWidth: type == .marker ? size : size * 1.35,
+                                        lineCap: .round, lineJoin: .round, miterLimit: 1)
+                let region = evenOdd ? clip.normalized(using: .evenOdd) : clip
+                let visible = region.intersection(outline).boundingBoxOfPath
+                if visible.isEmpty { return nil }
+                let bounds = visible.intersection(paper)
+                guard !bounds.isEmpty else { throw Failure.outsidePaper }
+                event["clip"] = [
+                    "path": path, "rule": evenOdd ? "evenodd" : "nonzero",
+                    "bounds": [bounds.minX, bounds.minY, bounds.maxX, bounds.maxY].map { Double($0) },
+                ] as [String: Any]
+            }
+            return event
         }
+    }
+
+    private static func encode(_ path: CGPath, remaining: inout Int) throws -> [[Any]] {
+        var commands = [[Any]]()
+        var failure: Failure?
+        path.applyWithBlock { pointer in
+            guard failure == nil else { return }
+            guard remaining > 0 else { failure = .tooLarge; return }
+            remaining -= 1
+            let element = pointer.pointee
+            let (name, count): (String, Int)
+            switch element.type {
+            case .moveToPoint: (name, count) = ("M", 1)
+            case .addLineToPoint: (name, count) = ("L", 1)
+            case .addQuadCurveToPoint: (name, count) = ("Q", 2)
+            case .addCurveToPoint: (name, count) = ("C", 3)
+            case .closeSubpath: (name, count) = ("Z", 0)
+            @unknown default: failure = .invalid; return
+            }
+            var command: [Any] = [name]
+            for i in 0..<count {
+                let point = element.points[i]
+                guard point.x.isFinite, point.y.isFinite else { failure = .invalid; return }
+                command.append(Double(point.x))
+                command.append(Double(point.y))
+            }
+            commands.append(command)
+        }
+        if let failure { throw failure }
+        return commands
     }
 
     private static func color(_ input: CGColor) throws -> String {

@@ -15,7 +15,6 @@ import {
   MessagesSquare,
   Pause,
   Pen,
-  PencilLine,
   Play,
   Plus,
   Redo2,
@@ -23,9 +22,8 @@ import {
   Undo2,
   X,
 } from 'lucide-react'
-import { buffer, captureHistory, drawStroke, historyAt, inkColor, inkPalette, lockedInk, pageBounds, questionReference } from './inkHistory'
-import { nativeEvents, nativePaper } from './nativeInk'
-import { Modal } from './ui'
+import { buffer, captureHistory, drawStroke, historyAt, inkColor, inkPalette, pageBounds } from './inkHistory'
+import { useNativeInk, flushNativeInk } from './useNativeInk'
 import { fitPage, homeView, minZoom, maxZoom, strokeBounds } from './draftViewport'
 import { useDraftViewport } from './useDraftViewport'
 import { collectSamples } from './pen'
@@ -237,7 +235,6 @@ export function Ink({
     () => events.filter((e) => e.layer === layer && (!blank || e.page === blank)),
     [events, layer, blank]
   )
-  const [editing, setEditing] = useState(false)
   const [tool, setTool] = useState('pen')
   const [styles, setStyles] = useState(() => loadBrushes(layer))
   const [reviewPage, setReviewPage] = useState(null)
@@ -323,7 +320,12 @@ export function Ink({
   const dimensions = useDimensions(area)
   const { width, height } = dimensions
 
-  const navigable = draft && active && !reviewing && !selection && !replay
+  const inline = useNativeInk({
+    native, enabled: drawable || (draft && !readOnly && !selection && !replay),
+    board, content, layer, page, log, strokes: history.strokes, dark, onEvent, dimensions, toolbarSlot,
+  })
+  const visibleStrokes = question && inline.backdrop ? inline.backdrop : history.strokes
+  const navigable = draft && active && !reviewing && !selection && !replay && !inline.active
   const overview = useMemo(
     () => draft && history.strokes.some((s) => s.tool !== 'eraser') ? fitPage(bounds, width, height) : homeView,
     [draft, history.strokes, bounds, width, height]
@@ -475,13 +477,13 @@ export function Ink({
       scale === pixelScale.current &&
       origin.left === renderedOrigin.current.left && origin.top === renderedOrigin.current.top &&
       dark === renderedDark.current &&
-      rendered.current.every((s, i) => history.strokes[i] === s)
+      rendered.current.every((s, i) => visibleStrokes[i] === s)
     pixelScale.current = scale
     renderedOrigin.current = origin
     renderedDark.current = dark
     if (!extendsPage) ctx.clearRect(0, 0, w, h)
-    for (let i = extendsPage ? rendered.current.length : 0; i < history.strokes.length; i++) {
-      const stroke = history.strokes[i]
+    for (let i = extendsPage ? rendered.current.length : 0; i < visibleStrokes.length; i++) {
+      const stroke = visibleStrokes[i]
       if (navigable) {
         const box = strokeBounds(stroke)
         if (
@@ -491,9 +493,9 @@ export function Ink({
       }
       drawStroke(ctx, stroke, scale, dark, Infinity, placement.current?.(stroke), origin)
     }
-    rendered.current = history.strokes
+    rendered.current = visibleStrokes
     paint()
-  }, [history, dimensions, fit, drawable, playing, dark, trim, origin.left, origin.top, navigable])
+  }, [visibleStrokes, dimensions, fit, drawable, playing, dark, trim, origin.left, origin.top, navigable])
 
   // Replay the recorded pressure and relative timing inside each stroke.
   // Compress long pauses between operations.
@@ -594,7 +596,6 @@ export function Ink({
 
   useImperativeHandle(ref, () => ({
     flush: finish,
-    reference: () => questionReference(content.current, board.current),
     page,
     showBoard: openBoard,
     showAnnotations(target) {
@@ -614,6 +615,7 @@ export function Ink({
   }))
 
   function start(e) {
+    if (inline.active) return
     const kind = e.pointerType
     const erasing = kind === 'pen' && (e.buttons & 32 || e.button === 5)
     if ((!drawable && !navigable) || (!erasing && e.button !== 0 && !(navigable && e.button === 1))) return
@@ -709,40 +711,11 @@ export function Ink({
     finish()
   }
 
-  async function editNative() {
-    if (editing || !drawable || current.current) return
-    setEditing(true)
-    const node = board.current
-    try {
-      let paper = nativePaper(log, history.strokes, layer, page)
-      // The question is a local reference. Offline or unavailable assets
-      // must not prevent opening the native drawing.
-      const reference = await Promise.race([
-        native.reference().catch(() => null),
-        new Promise(resolve => setTimeout(() => resolve(null), 2500)),
-      ])
-      const open = () => native.bridge.postMessage({
-        action: 'edit', item: native.item, dark, ...paper.request,
-        reference: reference ?? null, background: lockedInk(paper, dark) ?? null,
-      })
-      if (!node.isConnected) return
-      let result = await open()
-      if (result?.missing) {
-        paper = nativePaper(log, history.strokes, layer, page, true)
-        result = await open()
-      }
-      const changes = nativeEvents(paper, result, Date.now())
-      if (!node.isConnected || !changes.length) return
-      onEvent(changes)
-      if (draft) {
-        const visible = historyAt([...log, ...changes], page).strokes
-        viewport.setView(fitPage(pageBounds(visible, page), width, height))
-      }
-    } catch (error) {
-      native.notify(error.message || '无法打开 Apple Pencil，请在网页继续书写。')
-    } finally {
-      setEditing(false)
+  async function switchView(action) {
+    if (inline.active) {
+      try { await flushNativeInk() } catch (error) { return native.notify(error.message) }
     }
+    action()
   }
 
   function record(type, target = page) {
@@ -750,7 +723,7 @@ export function Ink({
     if (readOnly || selection) {
       setNote(null)
       setReviewPage(target)
-    } else onEvent({ layer, page: target, at: Date.now(), type })
+    } else switchView(() => onEvent({ layer, page: target, at: Date.now(), type }))
   }
 
   function playPause() {
@@ -797,15 +770,10 @@ export function Ink({
         </>
       ) : (
         <>
-          {drawable && (
+          {inline.active ? (
+            <div ref={inline.tools} className="ink-native-slot" />
+          ) : drawable && (
             <>
-              {native && !question && (
-                <button type="button" className="ink-native" aria-label={'用 Apple Pencil 打开' + label}
-                  disabled={editing} onClick={editNative}>
-                  <PencilLine size={17} />
-                  Pencil
-                </button>
-              )}
               <Brushes
                 tool={tool}
                 setTool={(name) => {
@@ -840,7 +808,7 @@ export function Ink({
                 if (!showReview) {
                   const here =
                     turns.some((t) => t.board.some((e) => e.page === page)) || marks.length || work?.length
-                  openBoard(null, here ? page : firstMarked)
+                  switchView(() => openBoard(null, here ? page : firstMarked))
                 } else {
                   setSelection(null)
                   setAnnotated(false)
@@ -884,7 +852,7 @@ export function Ink({
               title={'回放' + label}
               aria-label={'回放' + label}
               disabled={!log.length}
-              onClick={() => seek(log.length)}
+              onClick={() => switchView(() => seek(log.length))}
             >
               <CirclePlay size={17} />
               {readOnly && <span>回放{draft ? '草稿纸' : '圈画'}</span>}
@@ -896,7 +864,6 @@ export function Ink({
   )
   return (
     <div className={'ink ink-' + layer}>
-      {editing && createPortal(<Modal title="正在打开手写…" />, document.body)}
       {question ? toolbarSlot && createPortal(toolbar, toolbarSlot) : toolbar}
       <div className={'ink-area' + (reviewing ? ' ink-graded' : '')} ref={area}>
         {lesson?.historical && (
@@ -924,7 +891,7 @@ export function Ink({
           <canvas
             aria-label={label}
             ref={board}
-            className={drawable || navigable ? 'ink-live' + (navigable && (viewport.hand || readOnly) ? ' ink-hand' : '') : ''}
+            className={inline.active ? (inline.backdrop ? 'ink-embedded' : '') : drawable || navigable ? 'ink-live' + (navigable && (viewport.hand || readOnly) ? ' ink-hand' : '') : ''}
             onContextMenu={(e) => e.preventDefault()}
             onPointerDown={start}
             onPointerMove={move}

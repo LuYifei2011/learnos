@@ -540,17 +540,24 @@
   color: var(--blue);
 }
 
-.ink-tools:has(.ink-native) {
-  flex-wrap: wrap;
-  height: auto;
-  padding-block: 3px;
+.ink-native-slot {
+  flex: 1;
+  height: 44px;
+  min-width: 0;
 }
-.ink-tools button.ink-native {
-  width: auto;
-  min-height: 38px;
-  padding-inline: 9px;
-  margin-right: 3px;
-  color: var(--blue);
-  font-weight: 600;
-  background: var(--tint);
+.ink-tools:has(.ink-native-slot),
+.progress-head:has(.ink-native-slot) {
+  height: 46px;
+  flex-basis: 46px;
+  padding-block: 0;
+}
+.question-ink-slot:has(.ink-native-slot) {
+  flex: 1 1 340px;
+  max-width: 500px;
+}
+.ink-blank canvas.ink-embedded {
+  opacity: 0;
+}
+[inert] .ink-blank canvas.ink-embedded {
+  opacity: 1;
 }

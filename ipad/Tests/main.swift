@@ -37,6 +37,45 @@ let points = exported[0]["points"] as! [[Double]]
 precondition(points.first == [50, 20, 0.5, 0] && points.last == [50, 40, 0.5, 100])
 precondition(exported[0]["size"] as? Double == 4)
 
+var stream = InkExport.Page()
+let original = try stream.export(drawing, width: 100, height: 100)
+let appended = try stream.export(drawing.appending(drawing), width: 100, height: 100)
+let undone = try stream.export(drawing, width: 100, height: 100)
+precondition(!original.append && original.strokes.count == 1)
+precondition((appended.append ? original.strokes.count : 0) + appended.strokes.count == 2)
+precondition(!undone.append && undone.strokes.count == 1)
+
+// Erase the middle and trim the start, then rotate and enlarge with the lasso.
+// Test the serialized mask as the web canvas would see it, after an archive round trip.
+@MainActor func maskedExport(_ mask: NSBezierPath) throws -> [[String: Any]] {
+    var edited = stroke
+    edited.mask = mask
+    let saved = try PKDrawing(data: PKDrawing(strokes: [edited]).dataRepresentation())
+    return try InkExport.strokes(saved, width: 100, height: 100)
+}
+let mask = NSBezierPath(rect: NSRect(x: 1, y: -4, width: 10, height: 8))
+mask.appendRect(NSRect(x: 4, y: -3, width: 2, height: 6))
+mask.windingRule = .evenOdd
+let clipped = try maskedExport(mask)
+precondition(JSONSerialization.isValidJSONObject(clipped))
+let clip = clipped[0]["clip"] as! [String: Any]
+let region = CGMutablePath()
+for command in clip["path"] as! [[Any]] {
+    switch command[0] as! String {
+    case "M": region.move(to: CGPoint(x: command[1] as! Double, y: command[2] as! Double))
+    case "L": region.addLine(to: CGPoint(x: command[1] as! Double, y: command[2] as! Double))
+    case "Z": region.closeSubpath()
+    default: fatalError("Unexpected segment in rectangular clipping path")
+    }
+}
+let rule: CGPathFillRule = clip["rule"] as! String == "evenodd" ? .evenOdd : .winding
+precondition(region.contains(CGPoint(x: 50, y: 25), using: rule))
+precondition(!region.contains(CGPoint(x: 50, y: 30), using: rule))
+precondition(region.contains(CGPoint(x: 50, y: 35), using: rule))
+precondition(abs((clip["bounds"] as! [Double])[1] - 22) < 0.01)
+let erased = try maskedExport(NSBezierPath(rect: NSRect(x: 0, y: 7, width: 10, height: 5)))
+precondition(erased.isEmpty)
+
 let local = ServerAddress("http://192.168.1.2:3000")!
 precondition(local.contains(URL(string: "http://192.168.1.2:3000/#practice")))
 precondition(!local.contains(URL(string: "http://192.168.1.2:4000/")))

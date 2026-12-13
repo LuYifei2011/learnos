@@ -17,6 +17,14 @@ export function strokeBounds(stroke) {
     right: paperX + Math.min(width, right + size),
     bottom: paperY + Math.min(height, bottom + size),
   }
+  // Erased ends should no longer enlarge a fitted page or a grading snapshot.
+  if (stroke.clip) {
+    const [x1, y1, x2, y2] = stroke.clip.bounds
+    box.left = Math.max(box.left, paperX + x1)
+    box.top = Math.max(box.top, paperY + y1)
+    box.right = Math.min(box.right, paperX + x2)
+    box.bottom = Math.min(box.bottom, paperY + y2)
+  }
   boundsCache.set(stroke, box)
   return box
 }

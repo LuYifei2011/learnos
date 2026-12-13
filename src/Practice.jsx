@@ -43,6 +43,7 @@ import { mainGoal, repairGoal } from '../shared/adaptive'
 import { hasAnswer, hasInk } from '../shared/worksheet'
 import { api, requestId } from './api'
 import { Attachments, useAttachments } from './Attachments'
+import { flushNativeInk } from './useNativeInk'
 import { useDraft } from './useDraft'
 import { usePracticeKeys, primaryShortcut, primaryModifier, primaryAriaShortcut } from './usePracticeKeys'
 import './practiceFeedback.css'
@@ -714,6 +715,12 @@ export function Practice({
     return () => compactPractice.removeEventListener('change', reset)
   }, [])
   const [drawing, setDrawing] = useState(false)
+  async function toggleDrawing() {
+    if (bridge) {
+      try { await flushNativeInk() } catch (error) { return notify(error.message) }
+    }
+    setDrawing(!drawing)
+  }
   const [showNotes, setShowNotes] = useState(true)
   const [questionReplay, setQuestionReplay] = useState(false)
   const [inkSlot, setInkSlot] = useState(null)
@@ -735,10 +742,12 @@ export function Practice({
   const readOnly = !!result || submitted
   const summary = result && feedbackSummary(item, worksheet)
   const localGrading = config.localGrading || !provider.ready
-  const bridge = window.webkit?.messageHandlers?.learnOS
+  const bridge = window.webkit?.messageHandlers?.learnOSInk
   const inkProps = {
-    events, onEvent: (e) => update({}, e), readOnly,
-    native: bridge && { bridge, item: item.id, reference: () => questionRef.current.reference(), notify },
+    events, onEvent: (e, edit) => update({}, e, edit), readOnly,
+    native: bridge && draft.ready && !draft.recovery && {
+      bridge, item: item.id, drawings: draft.drawings, notify, hidden: menuOpen || blocking || !!modal || state.paused,
+    },
   }
   const latest = position + 1 === items.length
   const last = position + 1 === config.count || (latest && progress?.done)
@@ -795,6 +804,7 @@ export function Practice({
   useLayoutEffect(() => {
     latestDraft.current = draft
     beforeLeave.current = async () => {
+      if (bridge) await flushNativeInk()
       draftRef.current.flush()
       questionRef.current.flush()
       boards.current.forEach((board) => board?.flush())
@@ -858,7 +868,7 @@ export function Practice({
     const close = (e) => {
       if (e.key !== 'Escape' || document.querySelector('dialog[open]')) return
       if (expanded) setExpanded(false)
-      else if (drawing) setDrawing(false)
+      else if (drawing) toggleDrawing()
       else if (mobileSide) setMobileSide(false)
       else setFocus(false)
     }
@@ -923,10 +933,13 @@ export function Practice({
       setAsking(false)
     }
   }
-  function submit(local = localGrading) {
+  async function submit(local = localGrading) {
     if (asking) return notify('助教还在回答，稍后即可提交批改。')
     if (result && !provider.ready) return configureAI()
-    if (!handwritten.length && !hasAnswer(state, events))
+    if (bridge) {
+      try { await flushNativeInk() } catch (error) { return notify(error.message) }
+    }
+    if (!handwritten.length && !hasAnswer(state, latestDraft.current.events))
       return notify('请先作答，或在草稿纸上写下答案。')
     act('grade', async () => {
       let graded
@@ -1182,7 +1195,7 @@ export function Practice({
                   title={drawing ? '完成圈画' : '圈画'}
                   aria-label={drawing ? '完成圈画' : '圈画'}
                   aria-pressed={drawing}
-                  onClick={() => setDrawing(!drawing)}
+                  onClick={toggleDrawing}
                 >
                   {drawing ? <Check /> : <PencilLine />}
                   <span>{drawing ? '完成' : '圈画'}</span>

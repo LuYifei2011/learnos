@@ -1,21 +1,7 @@
 import { useEffect, useState, useRef } from 'react'
 import { get, set, del } from 'idb-keyval'
 import { api, requestId } from './api'
-
-// Keep only unacknowledged deltas locally. saveId lets a retry survive a lost response.
-function acknowledge(outbox, revision) {
-  const sent = outbox.packet
-  return {
-    revision,
-    state: outbox.state,
-    baseCount: outbox.baseCount + sent.events.length,
-    baseTimeline: outbox.baseTimeline + sent.timeline.length,
-    events: outbox.events.slice(sent.events.length),
-    timeline: outbox.timeline.slice(sent.timeline.length),
-    dirty: sent.version !== outbox.version,
-    version: outbox.version,
-  }
-}
+import { acknowledge, applyDrawings, beginSave, drawingEdits, restoreDrawings } from './draftOutbox'
 
 export function useDraft(item, blocking, submitted = false) {
   const readOnly = submitted || !!item.result
@@ -23,6 +9,7 @@ export function useDraft(item, blocking, submitted = false) {
   const key = useRef(sessionStorage.getItem(baseKey) || baseKey)
   const [state, setState] = useState(item.state)
   const [events, setEvents] = useState(item.events)
+  const [drawings, setDrawings] = useState(() => restoreDrawings(item.events, item.drawings))
   const [status, setStatus] = useState('saved')
   const [problem, setProblem] = useState('')
   const [ready, setReady] = useState(false)
@@ -31,6 +18,7 @@ export function useDraft(item, blocking, submitted = false) {
     revision: item.revision,
     state: item.state,
     events: [],
+    drawings: {},
     timeline: [],
     version: 0,
     baseCount: item.events.length,
@@ -49,19 +37,24 @@ export function useDraft(item, blocking, submitted = false) {
     const task = b.dirty ? set(key.current, { ...b }) : del(key.current)
     task.catch(() => setProblem('浏览器本地备份不可用，请保持联网并确认同步成功。'))
   }
-  function update(patch = {}, event) {
+  function update(patch = {}, event, edit) {
     if (readOnly) return
     const b = box.current
     b.state = { ...b.state, ...patch, elapsed: duration() }
     if (started.current !== null) started.current = performance.now()
     b.version++
     b.dirty = true
-    if (event) {
+    if (event || edit) {
       // Back up a complete PencilKit edit in one packet, including any
       // undos before the new strokes. Never sync an intermediate page.
-      const changes = Array.isArray(event) ? event : [event]
+      const changes = Array.isArray(event) ? event : event ? [event] : []
       b.events = [...b.events, ...changes]
       setEvents((list) => [...list, ...changes])
+      const delta = drawingEdits(changes, edit)
+      if (Object.keys(delta).length) {
+        b.drawings = { ...b.drawings, ...delta }
+        setDrawings(current => applyDrawings(current, delta))
+      }
     }
     if (Object.keys(patch).length) {
       const type = 'paused' in patch ? (patch.paused ? 'pause' : 'resume') : Object.keys(patch)[0]
@@ -82,8 +75,7 @@ export function useDraft(item, blocking, submitted = false) {
     const b = box.current
     if (!b.dirty) return b.revision
     if (!b.packet) {
-      const { state, revision, events, timeline, version } = b
-      b.packet = { saveId: requestId(), state, revision, events, timeline, version }
+      beginSave(b, requestId())
       backup()
     }
     try {
@@ -128,19 +120,29 @@ export function useDraft(item, blocking, submitted = false) {
       try {
         let local = await get(key.current)
         if (!alive || !local) return
-        if (local.packet?.saveId === item.saveId) local = acknowledge(local, item.revision)
-        if (!local.dirty) return
-        if (local.revision !== item.revision || readOnly) {
-          if (local.events.length || local.timeline.length)
+        if (local.packet && local.packet.saveId === item.saveId) local = acknowledge(local, item.revision)
+        if (!local.dirty) {
+          await del(key.current)
+          return
+        }
+        const conflict = local.revision !== item.revision || readOnly
+        const base = conflict ? item.events.slice(0, local.baseCount) : item.events
+        const restoredEvents = [...base, ...local.events]
+        const restoredDrawings = restoreDrawings(restoredEvents, item.drawings, local)
+        if (conflict) {
+          const edited = local.packet?.drawings || Object.keys(local.drawings ?? {}).length
+          if (local.events.length || local.timeline.length || edited)
             setRecovery({
               state: local.state,
-              events: [...item.events.slice(0, local.baseCount), ...local.events],
+              events: restoredEvents,
+              drawings: restoredDrawings,
               timeline: [...item.timeline.slice(0, local.baseTimeline).filter((e) => e.patch), ...local.timeline],
             })
           return
         }
         box.current = local
-        setEvents([...item.events, ...local.events])
+        setEvents(restoredEvents)
+        setDrawings(restoredDrawings)
         setState(local.state)
         background()
       } catch {
@@ -192,6 +194,7 @@ export function useDraft(item, blocking, submitted = false) {
   return {
     state,
     events,
+    drawings,
     duration,
     status,
     problem,
@@ -206,6 +209,6 @@ export function useDraft(item, blocking, submitted = false) {
       setRecovery(null)
     },
     exportDraft: () =>
-      JSON.stringify({ ...item, state: box.current.state, events, pending: box.current.timeline, ...recovery }),
+      JSON.stringify({ ...item, state: box.current.state, events, drawings, pending: box.current.timeline, ...recovery }),
   }
 }
