@@ -1445,10 +1445,10 @@ export function Practice({
           error={submitError}
           submit={submitWorksheet}
           followup={() => { setModal(''); followup(session) }}
-          original={config.followupOf || config.examRef ? () => {
+          original={config.followupOf || config.examRef || config.examSources ? ref => {
             setModal('')
             if (config.followupOf) resume({ id: config.followupOf }, 0)
-            else exam(config.examRef)
+            else exam(ref || config.examRef)
           } : undefined}
         >
           {!!item.references?.length && <QuestionSources item={item} />}

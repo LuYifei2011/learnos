@@ -74,26 +74,39 @@ export function reviseExam(previous, body) {
   return { ...next, revision: revision + 1 }
 }
 
-export function confirmedExams(db, userId, spaceId) {
+export function confirmedExams(db, userId, spaceId, { withAttachments = false } = {}) {
+  // Original files belong to the analysis turn. Only the paper picker needs
+  // to list them, not the learning map or assistant's study lookups.
+  const files = withAttachments ? ", entry -> '$.attachments' attachments" : ''
   return db.prepare(
-    `SELECT threadId,requestId,json_extract(entry,'$.exam') AS exam
+    `SELECT threadId,requestId,json_extract(entry,'$.exam') AS exam${files}
      FROM conversations JOIN turns ON conversations.id=turns.threadId
      WHERE userId=? AND spaceId=? AND json_extract(entry,'$.exam.confirmed')=1`
-  ).all(userId, spaceId).map(({ threadId, requestId, exam }) => ({ threadId, requestId, ...JSON.parse(exam) }))
+  ).all(userId, spaceId).map(({ threadId, requestId, exam, attachments }) => ({
+    threadId, requestId, ...JSON.parse(exam), ...(withAttachments && { attachments: JSON.parse(attachments) || [] }),
+  }))
 }
 
 // Recheck at planning and creation time. Never fall back to a more recent
 // paper, an old draft in chat history, or another member's exam.
-export function selectedExam(db, userId, spaceId, ref) {
+export function selectedExam(db, userId, spaceId, ref, attachmentIds) {
   if (!ref || typeof ref.threadId !== 'string' || typeof ref.requestId !== 'string')
     throw fail('请选择已确认的考卷。')
   const row = db.prepare(
-    `SELECT entry -> '$.exam' exam FROM conversations JOIN turns ON conversations.id=turns.threadId
+    `SELECT entry -> '$.exam' exam, entry -> '$.attachments' attachments
+      FROM conversations JOIN turns ON conversations.id=turns.threadId
       WHERE userId=? AND spaceId=? AND threadId=? AND requestId=?`
   ).get(userId, spaceId, ref.threadId, ref.requestId)
   if (!row?.exam) throw fail('找不到这份考卷，请重新选择。', 404)
   const exam = JSON.parse(row.exam)
   if (!exam.confirmed || exam.revision !== ref.revision)
     throw fail('考卷已修改或撤回，请重新选择并规划。', 409)
-  return exam
+  if (!attachmentIds) return exam
+  const files = JSON.parse(row.attachments) || []
+  const attachments = attachmentIds.map(id => {
+    const file = files.find(a => a.id === id)
+    if (!file) throw fail('请选择这份考卷分析时上传的附件。')
+    return file
+  })
+  return { ...exam, attachments }
 }

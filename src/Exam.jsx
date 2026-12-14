@@ -165,7 +165,6 @@ export function Exam({ pair, path, materials, finish, showMap, busy, openSetup, 
       worksheet: true, planning: true, subject: wrong[0].subject,
       examRef: { threadId, requestId: pair.requestId, revision: exam.revision },
       count: Math.min(12, Math.max(2, wrong.filter(i => i.subject === wrong[0].subject).length * 2)),
-      request: '围绕这份考卷的错题出变式，先验证错因，再回测原考点。',
     })
   }
   const counts = Object.keys(labels)

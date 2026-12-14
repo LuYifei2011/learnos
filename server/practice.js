@@ -3,6 +3,8 @@ import { isDeepStrictEqual } from 'node:util'
 import { pickQuestion, generateWorksheet, grade, hint, validInkPage, worksheetFrames, questionKey } from './tutor.js'
 import { gradingTopics } from './parents.js'
 import { paperFor } from './paperFor.js'
+import { checkEvidence, worksheetSources } from './worksheetSources.js'
+import { maxExamItems } from '../shared/examSources.js'
 import { generationCatalog } from './roadmap.js'
 import { canUseTopicCatalog } from '../shared/topics.js'
 import { adaptiveProgress, independentSuccess, mainGoal, defaultLimit } from '../shared/adaptive.js'
@@ -34,9 +36,9 @@ function worksheetPlan(plan, count) {
         topic.trim() && Number.isInteger(count) && count > 0 && count <= 20,
       '每组题目都需要知识点和有效题量'
     )
-    expect(Array.isArray(evidence) && evidence.length <= 100 &&
+    expect(Array.isArray(evidence) && evidence.length <= maxExamItems &&
       evidence.every((n) => typeof n === 'string' && n.length <= 120), '请检查来源题号')
-    return { topic: topic.trim(), kind: kind.trim(), level: level.trim(), goal: goal.trim(), count, evidence }
+    return { topic: topic.trim(), kind: kind.trim(), level: level.trim(), goal: goal.trim(), count, evidence: [...new Set(evidence)] }
   })
   expect(groups.reduce((n, g) => n + g.count, 0) === count, '方案中的题量与总题量不一致')
   return groups
@@ -74,11 +76,8 @@ export function practiceSettings(config = {}) {
   if (worksheet) {
     expect(source === 'generate' && !adaptive && count <= 20, '整份练习需要 AI 出题，题量为 1 至 20 题')
   }
-  const { plan, followupOf, examRef } = config
-  expect(worksheet || !(plan || followupOf || examRef), '出题方案仅适用于整份练习')
-  if (followupOf) expect(typeof followupOf === 'string' && !examRef, '请检查补练来源')
-  if (examRef) expect(record(examRef) && typeof examRef.threadId === 'string' &&
-    typeof examRef.requestId === 'string' && Number.isInteger(examRef.revision), '请选择已确认的考卷')
+  const { plan } = config
+  expect(worksheet || !plan, '出题方案仅适用于整份练习')
   return {
     subject: subject.trim(),
     topic: topic.trim(),
@@ -94,8 +93,7 @@ export function practiceSettings(config = {}) {
     adaptive,
     ...(worksheet && { worksheet: true }),
     ...(plan && { plan: worksheetPlan(plan, count) }),
-    ...(followupOf && { followupOf }),
-    ...(examRef && { examRef: { threadId: examRef.threadId, requestId: examRef.requestId, revision: examRef.revision } }),
+    ...worksheetSources(config),
     localGrading: !adaptive && config.localGrading === true,
     prefetch: !worksheet && source === 'generate' && config.prefetch === true,
   }
@@ -612,11 +610,11 @@ export function initPractice(app, db, core, ai) {
     config.attachments = core.attachments(userId, config.attachments)
     const source = () => paperFor(db, core, userId, spaceId, config)
     const paper = source()
-    const evidence = new Set(config.plan?.flatMap((g) => g.evidence))
-    const numbers = new Set(paper?.items.map((item) => item.number))
-    expect(!paper || config.plan?.every((g) => g.evidence.length), '请先根据错题规划练习')
-    expect([...evidence].every((n) => numbers.has(n)), '来源题号或作答已变化，请重新规划', 409)
+    checkEvidence(config, paper)
     if (paper) config.subject ||= paper.items[0].subject
+    paper?.sources?.forEach(({ title, at }, i) => {
+      Object.assign(config.examSources[i], { title, at })
+    })
     const pinned = () => sql(`SELECT id,revision FROM materials WHERE spaceId=?
       AND id IN (SELECT value FROM json_each(?)) ORDER BY id`).all(spaceId, encode(config.materialIds))
     const materials = pinned()
@@ -658,7 +656,7 @@ export function initPractice(app, db, core, ai) {
       try {
         if (session) sql('UPDATE worksheet_generation SET error=NULL WHERE practiceId=?').run(practiceId)
         await generateWorksheet({
-          core, ai, userId, spaceId, config, previous, mistakes: paper?.items, materials: library, catalog,
+          core, ai, userId, spaceId, config, previous, paper, materials: library, catalog,
           offset: ready, onItem, checkSource,
         })
         expect(ready === config.count, '题目未出齐，请重试', 502)
@@ -731,7 +729,7 @@ export function initPractice(app, db, core, ai) {
     const config = { ...decode(row.config), adaptive: false, count: 1, subject: snapshot.subject, topic: snapshot.tags[0] || '' }
     if (config.worksheet) {
       expect(row.result || req.body.recovery, '交卷批改后才能重练')
-      for (const key of ['worksheet', 'plan', 'examRef', 'followupOf']) delete config[key]
+      for (const key of ['worksheet', 'plan', 'examRef', 'examSources', 'examMode', 'examExpand', 'followupOf']) delete config[key]
     }
     let recovery
     if (req.body.recovery) {

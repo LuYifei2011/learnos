@@ -76,7 +76,8 @@ export function practiceTopics(materials) {
 // A chosen topic, document or paper already defines the scope of a practice.
 export function canUseTopicCatalog(config) {
   return config.source === 'generate' && !text(config.topic) && !config.materialIds?.length &&
-    !config.attachments?.length && !config.examRef && !config.followupOf && !config.plan && !config.planning
+    !config.attachments?.length && !config.examRef && !config.examSources?.length &&
+    !config.followupOf && !config.plan && !config.planning
 }
 
 export function usesTopicCatalog(config, materials) {

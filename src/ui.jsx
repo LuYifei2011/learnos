@@ -91,7 +91,7 @@ export function time(ms) {
 export const masteryLabels = { mastered: '已掌握', review: '待巩固', unknown: '待评估' }
 export const sourceLabels = { generate: 'AI 出题', select: 'AI 选题', bank: '题库练习' }
 export const sourceName = config => config.retry ? '原题重练' : config.example ? '例题练习' :
-  config.followupOf ? '补偿练习' : config.examRef ? '考卷错题练习' :
+  config.followupOf ? '补偿练习' : config.examRef ? '考卷错题练习' : config.examSources ? '参考考卷组卷' :
     config.worksheet ? '整份练习' : sourceLabels[config.source]
 export const phaseLabels = { main: '主线', repair: '补练', return: '回主线' }
 export const adaptiveEndLabel = ({ progress }) =>

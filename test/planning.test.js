@@ -29,10 +29,15 @@ test('exam planning includes only eligible mistakes and checks source numbers an
   const endpoint = '/assistant/' + id + '/' + thread.id + '/exam'
   const record = await learner(endpoint, { ...thread.pairs[0].exam, requestId: 'one', confirmed: true }, 'PUT')
   await learner('/roadmap/' + id + '/study', { subject: '数学', topic: '考点4', excluded: true })
-  const [{ ref }] = await learner(path + '/exams')
+  const [{ ref, items: listed }] = await learner(path + '/exams')
+  assert.deepEqual(listed.filter(i => i.excluded).map(i => i.number), ['4', '5'])
   const input = { count: 2, examRef: ref }
   assert.deepEqual(await owner(path + '/exams'), [])
   await assert.rejects(owner(path, input), { status: 404 })
+  const select = numbers => ({ examSources: [{ ref, subject: '数学', numbers, attachmentIds: [] }] })
+  await assert.rejects(owner(path, select(['1'])), { status: 404 })
+  await assert.rejects(learner(path, select(['1', '4'])), { status: 409 })
+  await assert.rejects(learner(path, select(['1', '5'])), { status: 409 })
   const { config } = await learner(path, input)
   assert.deepEqual(config.materialIds, [])
   number = '2'
@@ -40,4 +45,83 @@ test('exam planning includes only eligible mistakes and checks source numbers an
   await learner(endpoint, { requestId: 'one', revision: record.revision, confirmed: false }, 'PUT')
   await assert.rejects(learner('/study/' + id, { config }), { status: 409 })
   assert.deepEqual(await learner('/study/' + id), [])
+})
+
+test('cross-paper planning scopes evidence, original files and extension groups through generation', async t => {
+  const plan = [
+    { topic: '乘方', count: 1, goal: '比较两种求幂方式', evidence: ['卷1·3', '卷2·3'] },
+    { topic: '平方根', count: 1, goal: '拓展到逆运算', evidence: [] },
+  ]
+  const calls = []
+  let exam
+  const { client } = await setup(t, () => ({
+    ask(_, { prompt }) {
+      const data = JSON.parse(prompt)
+      if (data.message) return JSON.stringify({ reply: '请核对', exam })
+      calls.push(data)
+      if (data.requirements) return JSON.stringify({ reply: '先复习再提高', practice: { plan } })
+      return JSON.stringify({ items: [
+        { subject: '数学', tags: ['乘方'], title: '计算',
+          question: { mode: 'blanks', kind: '填空', prompt: '求 3 的平方 ___', answer: ['9'] } },
+        { subject: '数学', tags: ['平方根'], title: '开方',
+          question: { mode: 'blanks', kind: '填空', prompt: '9 的算术平方根是 ___', answer: ['3'] } },
+      ] })
+    },
+  }))
+  const user = client()
+  const space = (await user('/me')).spaces[0].id
+  const path = '/planning/' + space
+  const upload = text => user('/attachments', {
+    name: text + '.txt', dataUrl: 'data:text/plain;base64,' + Buffer.from(text).toString('base64'),
+  })
+  const page = await upload('原卷'), extra = await upload('新要求'), privatePage = await upload('未勾选页')
+  async function confirm(requestId, attachments, items) {
+    exam = { title: requestId, items }
+    const thread = await user('/assistant/' + space, { requestId, exam: true, message: '请分析', attachments })
+    const endpoint = '/assistant/' + space + '/' + thread.id + '/exam'
+    await user(endpoint, { ...thread.pairs[0].exam, requestId, confirmed: true }, 'PUT')
+    return endpoint
+  }
+  await confirm('week', [page, privatePage], [
+    { number: '3', subject: '数学', topic: '乘方', outcome: 'correct', evidence: '底数正确' },
+    { number: '4', subject: '数学', topic: '分式', outcome: 'correct', evidence: '约分正确' },
+  ])
+  const second = await confirm('month', [], [
+    { number: '3', subject: '数学', topic: '乘方', outcome: 'unknown', evidence: '看不清' },
+    { number: '5', subject: '数学', topic: '通分', outcome: 'wrong', evidence: '漏乘' },
+  ])
+  const exams = await user(path + '/exams')
+  const week = exams.find(e => e.title === 'week'), month = exams.find(e => e.title === 'month')
+  assert.deepEqual(week.attachments, [page, privatePage])
+  const first = { ref: week.ref, subject: '数学', numbers: ['3', '4'], attachmentIds: [page.id] }
+  const next = { ref: month.ref, subject: '数学', numbers: ['3'], attachmentIds: [] }
+  const input = {
+    examSources: [first, next], examMode: 'challenge', examExpand: true, count: 2, attachments: [extra],
+  }
+  await assert.rejects(user(path, { ...input, examSources: [first, { ...next, attachmentIds: [privatePage.id] }] }),
+    { status: 400 })
+  await assert.rejects(user(path, { ...input, examMode: 'remedy' }), { status: 400 })
+  assert.equal(calls.length, 0)
+  await assert.rejects(user(path, { ...input, examExpand: false }), { status: 502 })
+  plan[1].evidence = ['卷1·4']
+  await user(path, { ...input, examExpand: false })
+  plan[1].evidence = ['卷2·4']
+  await assert.rejects(user(path, input), { status: 502 })
+  plan[1].evidence = []
+  const { config } = await user(path, input)
+  const planning = calls.at(-1)
+  assert.equal(planning.requirements.examMode, 'challenge')
+  assert.equal(planning.requirements.examExpand, true)
+  assert.deepEqual(planning.paper.items.map(i => [i.number, i.outcome]), [
+    ['卷1·3', 'correct'], ['卷1·4', 'correct'], ['卷2·3', 'unknown'],
+  ])
+  const start = config => user('/study/' + space, { config })
+  await assert.rejects(start({ ...config, examExpand: false }), { status: 400 })
+  const { session } = await start(config)
+  const generation = calls.at(-1)
+  assert.deepEqual(generation.examItems.map(i => [i.number, i.evidence]), [['卷1·3', '底数正确'], ['卷2·3', '看不清']])
+  assert.deepEqual(session.config.plan.map(g => g.evidence), [['卷1·3', '卷2·3'], []])
+  for (const call of [planning, generation]) assert.deepEqual(call.files.map(f => f.text).sort(), ['原卷', '新要求'])
+  await user(second, { requestId: 'month', revision: month.ref.revision, confirmed: false }, 'PUT')
+  await assert.rejects(start(config), { status: 409 })
 })

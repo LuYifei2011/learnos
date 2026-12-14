@@ -611,6 +611,9 @@ function Setup({ spaceId, materials, initial, provider, start, onClose, configur
   const scope = {
     ...config, worksheet, adaptive, planning,
     examRef: planning ? config.examRef : undefined,
+    examSources: planning ? config.examSources : undefined,
+    examMode: planning ? config.examMode : undefined,
+    examExpand: planning ? config.examExpand : undefined,
     followupOf: planning ? config.followupOf : undefined,
     attachments: config.source !== 'bank' ? files.attachments : [],
     materialIds: config.source !== 'bank' ? refs.ids : [],
@@ -735,7 +738,8 @@ function Setup({ spaceId, materials, initial, provider, start, onClose, configur
           </button>
         ))}
       </div>
-      {generate ? <PlanningOptions {...{ config, spaceId }} change={patch => { change(patch); setError('') }} /> : (
+      {generate ? <PlanningOptions {...{ config, spaceId }} attachments={files.attachments}
+        change={patch => { change(patch); setError('') }} /> : (
         <small className="muted source-help" role="status">
           {!available
             ? '当前题库暂无匹配题目，可调整条件或改用 AI 出题。'
@@ -841,7 +845,7 @@ function Setup({ spaceId, materials, initial, provider, start, onClose, configur
               value={config.request}
               maxLength={4000}
               rows="2"
-              placeholder={planning ? '如先按错因出两道基础题，再出一道综合回测题' : '输入练习要求。考卷错题和多考点组卷可选「深入规划」。'}
+              placeholder={planning ? '如综合几次考试中反复出错的考点，再从答对的题里选两道出提高题' : '输入练习要求。参考考卷和多考点组卷可选「深入规划」。'}
               onChange={(e) => change({ request: e.target.value })}
             />
             {files.previews}

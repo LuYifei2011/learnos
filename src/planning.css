@@ -15,6 +15,9 @@
 .plan-preview summary { cursor: pointer; }
 .plan-preview details > div, .plan-preview details > p { margin: 10px 0; }
 .plan-preview .rich { font-size: inherit; }
+.review-paper { display: grid; gap: 8px; }
+.review-paper > div { border-left: 2px solid var(--line); padding-left: 10px; }
+.review-paper .rich { color: var(--secondary); }
 .plan-groups { border-top: 1px solid var(--line); }
 .plan-groups details { border-bottom: 1px solid var(--line); padding: 10px 0; }
 .plan-groups summary { display: flex; align-items: center; gap: 12px; list-style: none; }
@@ -22,7 +25,12 @@
 .plan-groups summary div { flex: 1; min-width: 0; }
 .plan-groups summary span { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .plan-groups summary small { display: block; color: var(--muted); margin-top: 2px; }
-.plan-groups [open] summary svg { transform: rotate(180deg); }
+.plan-groups [open] > summary svg { transform: rotate(180deg); }
+.plan-groups .group-evidence { border: none; padding-bottom: 0; }
+.group-evidence summary { display: list-item; list-style: revert; color: var(--blue); }
+.group-evidence > div { max-height: 32dvh; overflow: auto; }
+.group-evidence label { display: flex; align-items: center; gap: 8px; min-height: 40px; cursor: pointer; }
+.group-evidence input { flex: none; }
 @media (max-width: 26.875em) {
   .practice-mode { justify-content: space-between; gap: 2px; }
   .practice-mode label { font-size: var(--type-13); }

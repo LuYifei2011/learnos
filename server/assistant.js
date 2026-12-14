@@ -245,6 +245,7 @@ function suggestion(value, { materials, allowed, required, citations, attachment
       ...value,
       plan: undefined,
       examRef: undefined,
+      examSources: undefined,
       followupOf: undefined,
       ...(origin && { ...origin, worksheet: true, adaptive: false }),
       source,

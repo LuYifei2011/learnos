@@ -187,7 +187,7 @@ export function Worksheet({
             const evidence = groups?.[i]?.evidence
             const details = [
               row.kind,
-              evidence?.length && '源题 ' + evidence.join('、'),
+              evidence?.length ? '源题 ' + evidence.join('、') : config.examExpand && '拓展题',
               submittedAt && row.uncertain && '不确定',
               row.result?.assisted && '用过助教',
               row.result?.gap && '待验证 · ' + row.result.gap.focus,
@@ -221,7 +221,11 @@ export function Worksheet({
             )
           })}
         </ol>
-        {original && <button className="link" disabled={busy} onClick={original}>查看原卷 <ChevronRight /></button>}
+        {original && (config.examSources ? config.examSources.map(({ ref, title }, index) => (
+          <button key={index} className="link" disabled={busy} onClick={() => original(ref)}>
+            查看卷{index + 1} · {title} <ChevronRight />
+          </button>
+        )) : <button className="link" disabled={busy} onClick={() => original()}>查看原卷 <ChevronRight /></button>)}
         {children}
         {error && <p className="error" role="alert">{error}</p>}
         {done ? (

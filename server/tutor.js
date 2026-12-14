@@ -8,6 +8,7 @@ import { historyAt } from '../shared/ink.js'
 import { topicsOf, practiceTopics } from '../shared/topics.js'
 import { parentTask } from './parents.js'
 import { worksheetStream } from './worksheetStream.js'
+import { examInstructions, worksheetFiles } from './worksheetSources.js'
 import { hasInk } from '../shared/worksheet.js'
 
 const system =
@@ -353,9 +354,9 @@ function generatedSnapshot(item, { core, config, urls, sources, required, catalo
   return snapshot
 }
 
-export async function generateWorksheet({ ai, core, userId, spaceId, config, previous, mistakes, checkSource, offset = 0, onItem, materials, catalog }) {
+export async function generateWorksheet({ ai, core, userId, spaceId, config, previous, paper, checkSource, offset = 0, onItem, materials, catalog }) {
   const required = requiredSources(materials, config.materialIds)
-  const attached = core.fileContext(userId, config.attachments)
+  const attached = worksheetFiles(core, userId, config, paper)
   const { subject, topic, request, count, level, kind, target } = config
   const groups = config.plan || [{ topic, count }]
   const slots = groups.flatMap((group) => Array.from({ length: group.count }, () => ({
@@ -367,8 +368,9 @@ export async function generateWorksheet({ ai, core, userId, spaceId, config, pre
     'slots 给出本批每题的题号、考点、题型、难度、训练目标和可选来源题号。题目标记 subject、tags[0]（主要知识点）、question.kind、question.level 分别原样使用该 slot 非空的 subject、topic、kind、level。' +
     '学生可能修改过方案。题量和各组要求以 slots 为准，保留 request 中与之相容的要求。' +
     (catalog ? catalogTask : 'required 和 files 是学生指定的素材，sources 是可选参考。没有合适资料时按目标使用通用知识，除非学生明确限定来源。') +
-    'mistakes 只提供原卷错题或待核实处。围绕真实错因设计变式与迁移题。避开 previous 中已有题目，不照搬原题。' +
-    'goal 和 mistakes 只供命题使用。验证与回测题不在题干中点明具体解法、所考法则的内容或关键变换，学生应独立判断如何应用。' +
+    (paper ? 'examItems 为本批次引用的原卷题目，按每个 slot.evidence 对应的完整 number 匹配。' +
+      (config.examSources ? examInstructions(config, 'examSources') : '围绕真实错因或待核实处设计变式与迁移题。') : '') +
+    '避开 previous 中已有题目，不照搬原题。goal 和 examItems 只供命题使用。验证与回测题不在题干中点明具体解法、所考法则的内容或关键变换，学生应独立判断如何应用。' +
     '各题须可单独作答，不预填关键步骤，不能泄漏本题或其他题的答案。填空用 ___ 或公式里的 \\square。' +
     generationTask +
     '直接以 {"items":[ 开头，各题之间用逗号分隔。items 长度必须等于 slots 长度。'
@@ -404,8 +406,9 @@ export async function generateWorksheet({ ai, core, userId, spaceId, config, pre
       if (delivered.length < batch.length - 1) publish(item)
     })
     const { items } = await structured(ai, userId, task, {
-      config: { subject, topic, request, count, target }, slots: batch, topicCatalog: catalog?.choices,
-      previous: covered, mistakes: mistakes?.filter((item) => numbers.has(item.number)),
+      config: { subject, topic, request, count, target, examMode: config.examMode, examExpand: config.examExpand },
+      slots: batch, topicCatalog: catalog?.choices, previous: covered,
+      examItems: paper?.items.filter((item) => numbers.has(item.number)), examSources: paper?.sources,
       sources, required, files: attached.files, urls,
     }, images, { onDelta })
     if (!Array.isArray(items) || items.length !== batch.length ||
