@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react'
+import React, { lazy, Suspense, useState, useEffect, useRef, useMemo } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Monitor, Sun, Moon } from 'lucide-react'
 import { useDark, setTheme, themeSetting } from './theme'
@@ -36,7 +36,6 @@ import { Library, Preview } from './Library'
 import { AISettings, ChatGPTSignIn } from './AISettings'
 import { Practice } from './Practice'
 import { Report } from './Report'
-import { PlanPreview, PlanningOptions } from './Planning'
 import { needsReview } from '../shared/worksheet'
 import { usePageHistory } from './usePageHistory'
 
@@ -60,7 +59,7 @@ function App() {
   const [practice, setPractice] = useState(null)
   const [sessions, setSessions] = useState([])
   const [materials, setMaterials] = useState([])
-  const [suggestion, setSuggestion] = useState()
+  const [setupOptions, setSetupOptions] = useState({})
   const [reference, setReference] = useState()
   const [examTarget, setExamTarget] = useState()
   const [preview, setPreview] = useState()
@@ -220,10 +219,10 @@ function App() {
       session: target.sessionId, position: target.position, studyLink: true,
     }))
   }
-  function openSetup(proposal) {
+  function openSetup(initial, suggestFirst = false) {
     run(async () => {
       setMaterials(await api('/spaces/' + spaceId + '/materials'))
-      setSuggestion(proposal)
+      setSetupOptions({ initial, suggestFirst })
       setModal('setup')
     })
   }
@@ -236,6 +235,8 @@ function App() {
   function start(config, materialId) {
     return api('/study/' + spaceId, { config, materialId }).then(openExercise)
   }
+  const retry = itemIds => api('/study/' + spaceId + '/retry', { itemIds }).then(openExercise)
+  const example = () => api('/study/' + spaceId + '/example', {}).then(openExercise)
   function resume(session, position) {
     run(async () => {
       const index = position ?? session.items.findIndex((i) => i.id === session.currentId)
@@ -420,7 +421,7 @@ function App() {
               report={() => navigate('dashboard')}
             />
           ) : (
-            <Setup key={spaceId} {...{ spaceId, materials, provider, start, configureAI }} blockNavigation={setBusy} />
+            <Setup key={user.id + spaceId} {...{ spaceId, materials, provider, start, retry, example, configureAI }} blockNavigation={setBusy} />
           ))}
         {page === 'library' && (
           <Library
@@ -447,9 +448,10 @@ function App() {
             historyPlaces={historyPlaces.current}
             placeKey={user.id + '/' + spaceId}
             {...{ page, sessions, resume, setup, navigate, space, material, exam, openSetup, busy }}
-            retry={itemIds => run(async () => openExercise(await api('/study/' + spaceId + '/retry', { itemIds })))}
+            suggest={() => openSetup(undefined, true)}
+            retry={itemIds => run(() => retry(itemIds))}
             practice={(config, materialId) => run(() => start(config, materialId))}
-            example={() => run(async () => openExercise(await api('/study/' + spaceId + '/example', {})))}
+            example={() => run(example)}
           />
         )}
       </main>
@@ -460,12 +462,13 @@ function App() {
         <Setup
           materials={materials}
           initial={
-            suggestion ||
+            setupOptions.initial ||
             (page === 'practice' && !practice?.session.config.worksheet && !practice?.session.config.retry
               ? { ...practice?.session.config, source: 'generate', materialIds: [], attachments: [], catalog: undefined }
               : undefined)
           }
-          {...{ spaceId, provider, start }}
+          suggestFirst={setupOptions.suggestFirst}
+          {...{ spaceId, provider, start, retry, example }}
           configureAI={() => setModal('setupAI')}
           onClose={() => setModal('')}
         />
@@ -586,18 +589,17 @@ function Account({ user, onClose, onDone }) {
   )
 }
 
-function Setup({ spaceId, materials, initial, provider, start, onClose, configureAI, blockNavigation }) {
-  const [config, setConfig] = useState({
-    subject: '',
-    topic: '',
-    level: '',
-    kind: '',
-    request: '',
-    count: 10,
-    target: 0,
-    source: 'generate',
-    ...initial,
-  })
+// A learner starting straight from a suggestion doesn't need the manual
+// worksheet planner, and the manual flow doesn't need recommendations.
+const PracticeSuggestions = lazy(() => import('./PracticeSuggestions'))
+const PlanningOptions = lazy(() => import('./Planning').then(m => ({ default: m.PlanningOptions })))
+const PlanPreview = lazy(() => import('./Planning').then(m => ({ default: m.PlanPreview })))
+const defaults = { subject: '', topic: '', level: '', kind: '', request: '', count: 10, target: 0, source: 'generate' }
+
+function Setup({ spaceId, materials, initial, provider, start, retry, example, onClose, configureAI, blockNavigation, suggestFirst }) {
+  const [config, setConfig] = useState({ ...defaults, ...initial })
+  // Load on first use, then retain the choices while editing the form.
+  const [suggesting, setSuggesting] = useState(suggestFirst || null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [proposal, setProposal] = useState(null)
@@ -644,7 +646,8 @@ function Setup({ spaceId, materials, initial, provider, start, onClose, configur
       return [topic, ...(names.get(topicKey(s.subject, topic)) || [])]
     })
   }, [materials, config.subject])
-  const topicNames = useMemo(() => practiceTopics(materials), [materials])
+  const primaryOnly = config.source === 'bank' && config.primaryOnly
+  const topicNames = useMemo(() => practiceTopics(materials, primaryOnly), [materials, primaryOnly])
   const topics = subjects.filter((m) => !config.topic || topicNames(m).includes(config.topic))
   const available = topics.filter(
     (m) =>
@@ -654,7 +657,7 @@ function Setup({ spaceId, materials, initial, provider, start, onClose, configur
   ).length
   function switchSource(source) {
     setError('')
-    change({ source })
+    change({ source, primaryOnly: false })
   }
   function list(field, title, values, reset = {}) {
     const free = generate && field !== 'level'
@@ -691,13 +694,24 @@ function Setup({ spaceId, materials, initial, provider, start, onClose, configur
       </label>
     )
   }
-  async function submit(e) {
-    e.preventDefault()
-    if (busy || files.uploading || needsAI || (!generate && !available)) return
+  async function prepare(action) {
+    if (busy || files.uploading) return
     setBusy(true)
     setError('')
     blockNavigation?.(true)
     try {
+      await action()
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setBusy(false)
+      blockNavigation?.(false)
+    }
+  }
+  function submit(e) {
+    e.preventDefault()
+    if (needsAI || (!generate && !available)) return
+    prepare(async () => {
       const options = {
         ...scope,
         catalog,
@@ -707,16 +721,27 @@ function Setup({ spaceId, materials, initial, provider, start, onClose, configur
       }
       if (planning && !proposal) {
         setProposal(await api('/planning/' + spaceId, options))
-        setBusy(false)
       } else {
         await start(proposal?.config || options)
       }
-    } catch (e) {
-      setError(e.message)
-      setBusy(false)
-    } finally {
-      blockNavigation?.(false)
-    }
+    })
+  }
+  function customize(options) {
+    // A suggestion starts a fresh practice, independent of any previous
+    // worksheet, files, material references or adaptive settings.
+    setConfig({ ...defaults, ...options })
+    setLimit(defaultLimit)
+    files.setAttachments([])
+    refs.setIds([])
+    setError('')
+    setSuggesting(false)
+  }
+  function begin(choice) {
+    prepare(() => {
+      if (choice.example) return example()
+      if (choice.retryId) return retry([choice.retryId])
+      return start(choice.config)
+    })
   }
   const form = proposal ? (
     <PlanPreview {...{ proposal, setProposal, submit, busy, error, materials }}
@@ -912,15 +937,30 @@ function Setup({ spaceId, materials, initial, provider, start, onClose, configur
       </footer>
     </form>
   )
-  const title = proposal ? '核对出题方案' : planning && config.followupOf ? '补偿练习' : '新建练习'
+  const title = suggesting ? '练习建议' : proposal ? '核对出题方案' : planning && config.followupOf ? '补偿练习' : '新建练习'
+  const toggle = !proposal && (
+    <button className="link ml" type="button" disabled={busy || files.uploading}
+      onClick={() => { setError(''); setSuggesting(!suggesting) }}>
+      {suggesting ? '手动设置' : <><Sparkles />练习建议</>}
+    </button>
+  )
+  const content = (
+    <Suspense fallback={<span className="muted" role="status">正在打开{title}…</span>}>
+      {suggesting !== null && (
+        <PracticeSuggestions visible={suggesting} ready={provider.ready}
+          {...{ spaceId, materials, configureAI, begin, customize, busy, error, setError }} />
+      )}
+      {!suggesting && form}
+    </Suspense>
+  )
   return onClose ? (
-    <Modal title={title} onClose={() => !busy && onClose()}>
-      {form}
+    <Modal title={title} action={toggle} onClose={() => !busy && onClose()}>
+      {content}
     </Modal>
   ) : (
     <section className="setup-page">
-      <h1>{title}</h1>
-      {form}
+      <div className="row spread"><h1>{title}</h1>{toggle}</div>
+      {content}
     </section>
   )
 }

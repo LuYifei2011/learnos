@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useId, useState } from 'react'
 import { X } from 'lucide-react'
 
-export function Modal({ title, onClose, children, wide }) {
+export function Modal({ title, action, onClose, children, wide }) {
   const ref = useRef(null)
   const heading = useId()
   useEffect(() => {
@@ -31,6 +31,7 @@ export function Modal({ title, onClose, children, wide }) {
           <h2 tabIndex={-1} id={heading}>
             {title}
           </h2>
+          {action}
           {onClose && (
             <button type="button" className="iconBtn" aria-label="关闭" onClick={onClose}>
               <X />

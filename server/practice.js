@@ -85,6 +85,7 @@ export function practiceSettings(config = {}) {
     kind: kind.trim(),
     request: request.trim(),
     source,
+    ...(source === 'bank' && config.primaryOnly === true && { primaryOnly: true }),
     ...(canUseTopicCatalog(config) && typeof config.catalog === 'boolean' && { catalog: config.catalog }),
     count,
     target,

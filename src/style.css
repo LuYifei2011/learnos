@@ -402,12 +402,12 @@ body:has(.exercise-footer, .history-selection) .toast {
   width: min(840px, calc(100% - 24px));
 }
 /* Keep the title and source switch in place when optional fields expand. */
-.modal:has(.setup-form, .ai-settings) {
+.modal:has(.setup-form, .practice-suggestions, .ai-settings) {
   --top: max(16px, calc((100dvh - 560px) / 2));
   margin-top: var(--top);
   max-height: calc(100dvh - var(--top) - 16px);
 }
-.modal:has(.setup-form) {
+.modal:has(.setup-form, .practice-suggestions) {
   --top: max(16px, calc((100dvh - 718px) / 2));
 }
 .setup-form.stack {
@@ -477,8 +477,11 @@ body:has(.exercise-footer, .history-selection) .toast {
   width: min(100%, 540px);
   margin: 20px auto;
 }
-.setup-page form {
+.setup-page :is(form, .practice-suggestions) {
   margin-top: 16px;
+}
+@media (any-pointer: coarse) {
+  .modal-head > .link, .setup-page > .row > .link { min-height: 44px; }
 }
 .setup-form .segment button {
   display: inline-flex;

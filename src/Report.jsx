@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowRight, BookOpen, CheckCheck, ChevronRight, NotebookPen, NotebookTabs, Plus, Target, Timer } from 'lucide-react'
+import { ArrowRight, BookOpen, CheckCheck, ChevronRight, NotebookPen, NotebookTabs, Plus, Sparkles, Target, Timer } from 'lucide-react'
 import { api } from './api'
 import { Rich } from './Rich'
 import { sessionName, sourceName, sessionProgress, studyDate, phaseLabels } from './ui'
@@ -225,7 +225,7 @@ function Statistics({ records }) {
 }
 
 export function Report({
-  page, space, sessions, practice, example, resume, retry, busy, setup, navigate, openSetup, exam, material,
+  page, space, sessions, practice, example, resume, retry, busy, setup, suggest, navigate, openSetup, exam, material,
   places, historyPlaces, placeKey,
 }) {
   const overview = page === 'dashboard'
@@ -249,7 +249,13 @@ export function Report({
               <NotebookTabs />错题 {mistakes}<ChevronRight />
             </button>
           )}
-          <button className={active || (overview && !sessions.length) ? 'btn' : 'btn primary'} onClick={setup}>
+          {overview && (
+            <button className={active || !sessions.length ? 'btn' : 'btn primary'} onClick={suggest}>
+              <Sparkles />
+              练习建议
+            </button>
+          )}
+          <button className={overview ? 'btn' : 'btn primary'} onClick={setup}>
             <Plus />
             新建练习
           </button>

@@ -168,7 +168,7 @@ export async function pickQuestion({ ai, core, userId, spaceId, config, material
   const required = requiredSources(materials, config.materialIds)
   const used = new Set(currentItems.map((item) => item.materialId))
   const pool = config.source === 'generate' && !materialId ? [] : materials
-  const topics = practiceTopics(pool)
+  const topics = practiceTopics(pool, config.primaryOnly)
   const bank = pool.filter(
     (m) =>
       m.question &&

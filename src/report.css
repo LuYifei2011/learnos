@@ -47,6 +47,9 @@
 .report-recent .link {
   min-height: 40px;
 }
+@media (max-width: 30em) {
+  .report-actions:has(.btn + .btn) { flex: auto; justify-content: end; }
+}
 .example-preview {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 33%);

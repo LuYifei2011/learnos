@@ -1,0 +1,74 @@
+.practice-suggestions {
+  font-size: var(--type-14);
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+}
+.practice-suggestions small {
+  display: block;
+  font-size: var(--type-13);
+  color: var(--muted);
+}
+.suggest-tools, .suggest-heading, .suggest-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.suggest-tools { justify-content: space-between; margin-bottom: 8px; }
+.suggest-tools select { flex: 1; max-width: 52%; }
+.suggest-heading { margin-top: 10px; min-height: 40px; flex-wrap: wrap; gap: 0 14px; }
+.suggest-heading strong { margin-right: auto; }
+.practice-suggestions .link { min-height: 38px; }
+.practice-suggestions > :is([role=status], [role=alert], p) {
+  display: flex;
+  margin-top: 12px;
+}
+.suggest-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+.suggest-list label {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  cursor: pointer;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.suggest-list label:hover { background: var(--hover); }
+.suggest-list label:has(:checked) {
+  border-color: var(--blue);
+  background: var(--tint);
+}
+.suggest-list label:has(:checked) small { color: var(--secondary); }
+.suggest-list label:has(:focus-visible) { outline: 2px solid var(--blue); outline-offset: 2px; }
+.suggest-list input { margin: 0; width: 17px; height: 17px; }
+.suggest-list strong { display: block; font-size: var(--type-16); margin-block: 2px; }
+.suggest-meta { flex-wrap: wrap; gap: 0 10px; font-size: var(--type-13); color: var(--secondary); }
+.suggest-meta span:last-child { margin-left: auto; }
+.suggest-meta b { font-weight: 600; color: var(--blue); }
+.suggest-meta [data-category=mistake] { color: var(--red); }
+.suggest-meta [data-category=verify] { color: var(--orange); }
+.suggest-meta [data-category=review] { color: var(--green); }
+.suggest-goal { display: block; margin-top: 3px; }
+.suggest-foot {
+  position: sticky;
+  bottom: 0;
+  margin-top: 12px;
+  padding: 12px 0;
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+}
+.modal .suggest-foot { margin-bottom: calc(0px - var(--inset)); }
+.suggest-foot .row { gap: 6px 16px; }
+.suggest-foot .error { display: block; margin-bottom: 8px; }
+@media (max-width: 30em) {
+  .suggest-list label { gap: 10px; padding: 10px; }
+  .suggest-foot .row { gap: 4px 10px; }
+  .suggest-foot .btn { padding-inline: 10px; }
+}
+@media (any-pointer: coarse) {
+  .practice-suggestions :is(.link, .btn, select) { min-height: 44px; }
+}

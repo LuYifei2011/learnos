@@ -9,6 +9,7 @@ import { initAttachments } from './attachments.js'
 import { initAssistant } from './assistant.js'
 import { initRoadmap } from './roadmap.js'
 import { initPlanning } from './planning.js'
+import { initPracticeSuggestions } from './practiceSuggestions.js'
 
 export function createApp(dataDir, provider = initAI) {
   mkdirSync(dataDir, { recursive: true, mode: 0o700 })
@@ -34,6 +35,7 @@ export function createApp(dataDir, provider = initAI) {
   Object.assign(core, initPractice(app, db, core, ai))
   initAssistant(app, db, core, ai)
   initRoadmap(app, db, core)
+  initPracticeSuggestions(app, db, core, ai)
   initPlanning(app, db, core, ai)
   app.use('/api', (req, res) => res.status(404).json({ error: '接口不存在' }))
   app.use((err, req, res, next) => {

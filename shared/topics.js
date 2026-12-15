@@ -68,7 +68,16 @@ export function aliasesByTopic(items) {
   return (item) => names.get(key(text(item.subject), primary(item.meta))) ?? []
 }
 
-export function practiceTopics(materials) {
+export function practiceTopics(materials, primaryOnly = false) {
+  // Roadmap suggestions must train the same skill the answer will be
+  // attributed to. Ordinary bank searches may also use secondary tags.
+  if (primaryOnly) {
+    const { resolve } = aliasResolver(materials.map(skillOf))
+    return item => {
+      const { subject, topic } = skillOf(item)
+      return topic ? [resolve(subject, topic)] : []
+    }
+  }
   const aliases = aliasesByTopic(materials)
   return (item) => [...topicsOf(item), ...aliases(item)]
 }

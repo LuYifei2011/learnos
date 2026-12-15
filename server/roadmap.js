@@ -40,17 +40,23 @@ function assess(node) {
   const passes = new Set()
   const suspected = new Set()
   const attempted = new Set()
+  const mistakes = new Map()
   for (const item of evidence) {
-    const { outcome, sourceKey, clue } = item
+    const { outcome, sourceKey, clue, itemId } = item
     delete item.sourceKey
+    delete item.itemId
     if (outcome === 'unstudied' || outcome === 'unknown') continue
     const repeated = attempted.has(sourceKey)
     attempted.add(sourceKey)
     if (outcome === 'correct') {
       if (repeated) {
+        // Repeating a question can clear that particular mistake without
+        // demonstrating transfer or clearing other errors on the topic.
+        mistakes.delete(sourceKey)
         item.repeat = true
         continue
       }
+      mistakes.clear()
       passes.add(sourceKey)
       suspected.clear()
       status = passes.size >= mainGoal ? 'steady' : 'verify'
@@ -62,6 +68,10 @@ function assess(node) {
 
     passes.clear()
     if (outcome === 'wrong') {
+      if (itemId) {
+        mistakes.delete(sourceKey)
+        mistakes.set(sourceKey, itemId)
+      }
       status = 'review'
       reason = '作答或推导有误，还需用新题验证。'
     } else if (clue) {
@@ -79,6 +89,7 @@ function assess(node) {
     }
   }
   node.status = node.excluded ? 'unseen' : status
+  if (node.status === 'review' && mistakes.size) node.retryId = [...mistakes.values()].at(-1)
   node.reason = node.excluded ? '已标为未学，暂不计入补强建议。' : reason
   evidence.reverse()
 }
@@ -238,7 +249,7 @@ export function roadmap(db, core, userId, spaceId, parentChange) {
   }
 
   const attempts = db.prepare(`
-    SELECT a.practiceId, a.position, a.submittedAt, a.snapshot, a.result, a.state,
+    SELECT a.id itemId, a.practiceId, a.position, a.submittedAt, a.snapshot, a.result, a.state,
       p.config ->> 'target' target, p.config ->> 'topic' topic,
       coalesce(a.result ->> 'assisted', EXISTS (SELECT 1 FROM journal j WHERE j.itemId=a.id AND j.kind='chat'
         AND NOT coalesce(j.entry ->> 'after',0))) assisted
@@ -253,7 +264,7 @@ export function roadmap(db, core, userId, spaceId, parentChange) {
     const outcome = practiceOutcome(row, result, JSON.parse(row.state))
     const evidence = {
       kind: 'practice', title, detail: result.feedback, at: row.submittedAt, outcome,
-      sessionId: row.practiceId, position: row.position,
+      sessionId: row.practiceId, position: row.position, itemId: row.itemId,
       sourceKey: snapshot.questionKey || questionKey(question),
     }
     if (!topic) {
