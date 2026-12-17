@@ -1,0 +1,47 @@
+.suggest-input {
+  position: relative;
+  display: grid;
+  min-width: 0;
+}
+.suggest-input input { width: 100%; }
+.suggest-input:has(svg) input { padding-right: 28px; }
+.suggest-toggle {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 32px;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  cursor: pointer;
+}
+.suggest-input [aria-expanded=true] + .suggest-toggle svg { transform: rotate(180deg); }
+.suggest-menu {
+  position: fixed;
+  z-index: 100;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 4px;
+  border-radius: 10px;
+  border: 1px solid var(--stroke);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow);
+  font-size: var(--type-14);
+}
+.suggest-menu [role=option] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 8px 10px;
+  min-height: 42px;
+  border-radius: 6px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.suggest-menu svg { flex-shrink: 0; }
+.suggest-menu [aria-selected=true] { color: var(--blue); }
+@media (hover: hover) {
+  .suggest-menu [role=option]:hover { background: var(--hover); }
+}
+.suggest-menu [role=option].active { background: var(--tint); color: var(--blue); }

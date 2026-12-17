@@ -1,3 +1,5 @@
+import { TopicPicker } from './TopicPicker'
+import { SuggestInput } from './SuggestInput'
 import React, { lazy, Suspense, useState, useEffect, useRef, useMemo } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Monitor, Sun, Moon } from 'lucide-react'
@@ -648,6 +650,14 @@ function Setup({ spaceId, materials, initial, provider, start, retry, example, o
   }, [materials, config.subject])
   const primaryOnly = config.source === 'bank' && config.primaryOnly
   const topicNames = useMemo(() => practiceTopics(materials, primaryOnly), [materials, primaryOnly])
+  const bankTopics = useMemo(() => {
+    if (generate) return
+    const available = new Set()
+    for (const m of materials) {
+      if (m.question) for (const name of topicNames(m)) available.add(topicKey(m.subject || '', name))
+    }
+    return node => [node.topic, ...node.aliases].find(name => available.has(topicKey(node.subject, name)))
+  }, [generate, materials, topicNames])
   const topics = subjects.filter((m) => !config.topic || topicNames(m).includes(config.topic))
   const available = topics.filter(
     (m) =>
@@ -661,34 +671,24 @@ function Setup({ spaceId, materials, initial, provider, start, retry, example, o
   }
   function list(field, title, values, reset = {}) {
     const free = generate && field !== 'level'
-    const choices = free ? values : [...values, config[field]]
-    const options = [...new Set(choices.filter(Boolean))].map((v) => (
-      <option value={v} key={v}>
-        {v}
-      </option>
-    ))
     const props = {
       value: config[field],
-      onChange: (e) => change({ [field]: e.target.value, ...(!free && reset) }),
+      onChange: (e) => change({ [field]: e.target.value, ...reset }),
     }
     return (
       <label className="field">
         {title}
         {free ? (
-          <>
-            <input
-              list={field}
-              aria-label={title}
-              {...props}
-              required={adaptive && field === 'topic'}
-              placeholder={adaptive && field === 'topic' ? '填写一个主线知识点' : '自由输入'}
-            />
-            <datalist id={field}>{options}</datalist>
-          </>
+          <SuggestInput items={values} value={config[field]} aria-label={title}
+            onValueChange={value => change({ [field]: value })}
+            required={adaptive && field === 'topic'}
+            placeholder={adaptive && field === 'topic' ? '填写一个主线知识点' : '自由输入'} />
         ) : (
           <select {...props}>
             <option value="">不限</option>
-            {options}
+            {[...new Set([...values, config[field]].filter(Boolean))].map(v => (
+              <option value={v} key={v}>{v}</option>
+            ))}
           </select>
         )}
       </label>
@@ -780,12 +780,16 @@ function Setup({ spaceId, materials, initial, provider, start, retry, example, o
           pool.map((m) => m.subject),
           { topic: '', kind: '' }
         )}
-        {list(
-          'topic',
-          adaptive ? '主线知识点（必填）' : '知识点',
-          generate ? primaryTopics : subjects.flatMap(topicNames),
-          { kind: '' }
-        )}
+        <div>
+          {list(
+            'topic',
+            adaptive ? '主线知识点（必填）' : '知识点',
+            generate ? primaryTopics : subjects.flatMap(topicNames),
+            { kind: '' }
+          )}
+          <TopicPicker spaceId={spaceId} subject={config.subject} value={config.topic} getValue={bankTopics}
+            onPick={(subject, topic) => change({ subject, topic, ...(!generate && { kind: '' }) })} />
+        </div>
         {list(
           'kind',
           '题型',

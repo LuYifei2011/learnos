@@ -58,7 +58,13 @@ export function TopicDirectory({ active, query, search, chapter, children }) {
   )
 }
 
-export function TopicIndex({ labels, index, matches, book, active, choose, collapsed, setCollapsed }) {
+export function topicIndex(nodes) {
+  const index = new Map(nodes.map(node => [node.id, { node, children: [] }]))
+  for (const node of nodes) index.get(node.parentId)?.children.push(node)
+  return index
+}
+
+export function TopicIndex({ labels, index, matches, book, active, choose, collapsed, setCollapsed, selectable }) {
 
   // Include ancestors as navigable context, without adding them to the filter counts.
   const tree = new Set(matches)
@@ -82,7 +88,7 @@ export function TopicIndex({ labels, index, matches, book, active, choose, colla
         <div className="road-row">
           {children.length > 0 && (
             <button
-              className="road-fold"
+              type="button" className="road-fold"
               aria-expanded={visible}
               aria-label={(visible ? '收起' : '展开') + node.topic}
               onClick={() => {
@@ -96,7 +102,8 @@ export function TopicIndex({ labels, index, matches, book, active, choose, colla
             </button>
           )}
           <button
-            className="road-topic"
+            type="button" className="road-topic"
+            disabled={selectable && !selectable.has(node)}
             aria-current={active === node || undefined}
             onClick={() => choose(node)}
             data-status={node.status}

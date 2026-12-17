@@ -3,7 +3,7 @@ import { ArrowRight, ChevronDown, ChevronLeft, ChevronRight, FileScan, Maximize,
 import { api } from './api'
 import { Rich } from './Rich'
 import {
-  ancestors, statusLabels, statusLabel, stageLabel, subjectLabel,
+  ancestors, topicIndex, statusLabels, statusLabel, stageLabel, subjectLabel,
   Subtopics, TopicDirectory, TopicIndex, TopicTrail,
 } from './TopicTree'
 import { RoadmapOverview } from './RoadmapOverview'
@@ -18,8 +18,11 @@ const shortDate = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short' })
 const outcomeLabels = { wrong: '有误', unknown: '待核实', unstudied: '未学', verify: '待验证' }
 
 function indexMap({ nodes, edges }) {
-  const index = new Map(nodes.map((node) => [node.id, { node, children: [], from: new Map(), to: new Map() }]))
-  for (const node of nodes) index.get(node.parentId)?.children.push(node)
+  const index = topicIndex(nodes)
+  for (const entry of index.values()) {
+    entry.from = new Map()
+    entry.to = new Map()
+  }
   for (const { from, to, source } of edges) {
     if (index.get(from).to.get(to) === 'material') continue
     index.get(from).to.set(to, source)

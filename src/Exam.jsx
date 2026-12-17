@@ -1,4 +1,6 @@
-import { useId, useMemo, useState } from 'react'
+import { TopicPicker } from './TopicPicker'
+import { SuggestInput, stages } from './SuggestInput'
+import { useMemo, useState } from 'react'
 import { ArrowUpRight, ChevronDown, ClipboardCheck, Pencil, Plus, Trash2 } from 'lucide-react'
 import { api } from './api'
 import { EditorModal } from './ui'
@@ -13,8 +15,7 @@ function date(at) {
   return new Date(at - local.getTimezoneOffset() * 60000).toISOString().slice(0, 10)
 }
 
-function ItemEditor({ item, change, remove, materials }) {
-  const list = useId()
+function ItemEditor({ item, change, remove, materials, spaceId }) {
   const options = useMemo(() => {
     const topics = new Set()
     for (const m of materials) {
@@ -27,12 +28,13 @@ function ItemEditor({ item, change, remove, materials }) {
         if (typeof topic === 'string' && topic.trim()) topics.add(topic.trim())
       }
     }
-    return [...topics].map(topic => <option value={topic} key={topic} />)
+    return [...topics]
   }, [materials, item.subject])
   function field(label, value, set, limit, sugg) {
     return (
       <label className="field">{label}
-        <input value={value || ''} list={sugg} maxLength={limit} onChange={e => set(e.target.value)} />
+        {sugg ? <SuggestInput items={sugg} value={value || ''} maxLength={limit} onValueChange={set} />
+          : <input value={value || ''} maxLength={limit} onChange={e => set(e.target.value)} />}
       </label>
     )
   }
@@ -41,26 +43,36 @@ function ItemEditor({ item, change, remove, materials }) {
       建议将「{topic}」归入「{parent}」 <button className="link" type="button" onClick={clear}>移除建议</button>
     </small>
   }
+  function browse(value, patch) {
+    return <TopicPicker spaceId={spaceId} subject={item.subject || ''} fixedSubject={!!item.subject?.trim()}
+      value={value} getValue={node => node.topic.length <= 120 && node.subject.length <= 80 && node.topic}
+      onPick={(subject, topic) => change({ subject, ...patch(topic) })} />
+  }
   const clearGapParent = { ...item.gap, parent: undefined }
   return (
     <div className="exam-edit">
-      <datalist id={list}>{options}</datalist>
       <div className="exam-fields">
         {field('题号', item.number, number => change({ number }), 40)}
-        {field('学科', item.subject, subject => change({ subject, parent: undefined, gap: clearGapParent }), 80)}
-        {field('学段', item.stage, stage => change({ stage }), 80)}
+        {field('学科', item.subject, subject => change({ subject, parent: undefined, gap: clearGapParent }), 80, materials.map(m => m.subject))}
+        {field('学段', item.stage, stage => change({ stage }), 80, stages)}
         <label className="field">作答情况
           <select value={item.outcome} onChange={e => change({ outcome: e.target.value })}>
             {Object.entries(labels).map(([key, value]) => <option key={key} value={key}>{value}</option>)}
           </select>
         </label>
       </div>
-      {field('知识点', item.topic, topic => change({ topic, parent: undefined }), 120, list)}
+      <div>
+        {field('知识点', item.topic, topic => change({ topic, parent: undefined }), 120, options)}
+        {browse(item.topic, topic => ({ topic, parent: undefined }))}
+      </div>
       {parentHint(item.topic, item.parent, () => change({ parent: undefined }))}
       {item.outcome === 'wrong' && (
         <div className="exam-fields two">
-          {field('待验证的前置知识（可选）', item.gap?.focus, focus => change({ gap: { ...clearGapParent, focus } }), 120, list)}
-          {field('前置学段', item.gap?.stage, stage => change({ gap: { ...item.gap, stage } }), 80)}
+          <div>
+            {field('待验证的前置知识（可选）', item.gap?.focus, focus => change({ gap: { ...clearGapParent, focus } }), 120, options)}
+            {browse(item.gap?.focus, focus => ({ gap: { ...clearGapParent, focus } }))}
+          </div>
+          {field('前置学段', item.gap?.stage, stage => change({ gap: { ...item.gap, stage } }), 80, stages)}
         </div>
       )}
       {item.outcome === 'wrong' && parentHint(item.gap?.focus, item.gap?.parent, () => change({ gap: clearGapParent }))}
@@ -72,7 +84,7 @@ function ItemEditor({ item, change, remove, materials }) {
   )
 }
 
-function ExamEditor({ pair, path, materials, finish, close }) {
+function ExamEditor({ pair, path, materials, spaceId, finish, close }) {
   const { exam } = pair
   const [title, setTitle] = useState(exam.title)
   const [day, setDay] = useState(date(exam.at))
@@ -125,7 +137,7 @@ function ExamEditor({ pair, path, materials, finish, close }) {
                 {selected === i ? <ChevronDown /> : <Pencil />}
               </button>
               {selected === i ? (
-                <ItemEditor item={item} materials={materials}
+                <ItemEditor item={item} materials={materials} spaceId={spaceId}
                   change={fields => setItems(items.with(i, { ...item, ...fields }))}
                   remove={() => { setItems(items.filter((_, n) => n !== i)); setSelected(-1) }}
                 />
@@ -156,7 +168,7 @@ function ExamEditor({ pair, path, materials, finish, close }) {
   )
 }
 
-export function Exam({ pair, path, materials, finish, showMap, busy, openSetup, threadId }) {
+export function Exam({ pair, path, materials, spaceId, finish, showMap, busy, openSetup, threadId }) {
   const [editing, setEditing] = useState(false)
   const { exam } = pair
   const wrong = exam.items.filter(i => i.outcome === 'wrong')
@@ -187,7 +199,7 @@ export function Exam({ pair, path, materials, finish, showMap, busy, openSetup, 
           <button className="btn primary" disabled={busy} onClick={practice}>按错题出练习</button>
         )}
       </div>
-      {editing && <ExamEditor {...{ pair, path, materials, finish }} close={() => setEditing(false)} />}
+      {editing && <ExamEditor {...{ pair, path, materials, spaceId, finish }} close={() => setEditing(false)} />}
     </section>
   )
 }

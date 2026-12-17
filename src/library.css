@@ -224,7 +224,7 @@
 }
 .lib-map-fields { margin-top: 10px; }
 .lib-map-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.lib-map-prerequisite { grid-template-columns: minmax(0, 3fr) minmax(72px, 1fr) auto; }
+.lib-map-prerequisite { align-items: start; grid-template-columns: minmax(0, 3fr) minmax(72px, 1fr) auto; }
 .lib-map-fields .link { justify-self: start; }
 .lib-map-description { display: grid; gap: 4px; overflow-wrap: anywhere; }
 .lib-upload {

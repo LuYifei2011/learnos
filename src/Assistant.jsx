@@ -402,7 +402,7 @@ export function Assistant({ space, materials, setMaterials, reference, provider,
                 {thread?.pairs.map((pair) => (
                   <Turn key={pair.requestId} {...{ pair, open, openSetup }}>
                     {pair.exam && (
-                      <Exam {...{pair, materials, busy, showMap, openSetup}} threadId={thread.id}
+                      <Exam spaceId={space.id} {...{pair, materials, busy, showMap, openSetup}} threadId={thread.id}
                         path={path + '/' + thread.id + '/exam'}
                         finish={exam => updatePair(pair.requestId, { exam })} />
                     )}

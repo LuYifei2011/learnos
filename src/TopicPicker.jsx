@@ -1,0 +1,113 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { ListTree, Search } from 'lucide-react'
+import { api } from './api'
+import { Modal } from './ui'
+import { TopicIndex, topicIndex, subjectLabel } from './TopicTree'
+import { bookLabels } from '../shared/chapters'
+import { searchText } from '../shared/topics'
+import './roadmap.css'
+import './topicPicker.css'
+
+const normalize = text => searchText(text.trim()).toLowerCase()
+
+function Directory({ nodes, subject, value, getValue, choose, fixedSubject }) {
+  const [query, setQuery] = useState('')
+  const [collapsed, setCollapsed] = useState(new Set())
+  const list = useRef(null)
+  const search = useRef(null)
+  const index = useMemo(() => topicIndex(nodes), [nodes])
+  const labels = useMemo(() => bookLabels(new Set(nodes.flatMap(n => n.books))), [nodes])
+  const choices = useMemo(() => {
+    const result = new Map()
+    for (const node of nodes) {
+      const name = getValue ? getValue(node, index) : node.topic
+      if (name) result.set(node, name)
+    }
+    return result
+  }, [nodes, getValue, index])
+  const subjects = useMemo(() => new Set([...choices.keys()].map(subjectLabel)), [choices])
+  const [filter, setFilter] = useState(() =>
+    fixedSubject || subjects.has(subject.trim()) ? subject.trim() : '')
+  useEffect(() => {
+    if (matchMedia('(pointer: fine)').matches) search.current.focus()
+  }, [])
+  const term = normalize(query)
+  const matches = new Set()
+  let active
+  for (const [node, name] of choices) {
+    if (filter && subjectLabel(node) !== filter) continue
+    if (term && ![name, node.topic, node.subject, node.stage, ...node.aliases, ...node.books, ...node.chapters]
+      .some(text => normalize(text).includes(term))) continue
+    matches.add(node)
+    if (name === value || node.aliases.includes(value)) active ??= node
+  }
+  useEffect(() => {
+    const current = list.current.querySelector('[aria-current]')
+    if (current && !query) current.scrollIntoView({ block: 'nearest' })
+    else list.current.scrollTop = 0
+  }, [query, filter])
+
+  return (
+    <div className="topic-picker">
+      <div className="topic-tools">
+        <label className="road-search">
+          <Search size={16} />
+          <input ref={search} type="search" aria-label="搜索知识点" placeholder="知识点、别名、教材或章节"
+            value={query} onChange={e => { setQuery(e.target.value); setCollapsed(new Set()) }} />
+        </label>
+        {!fixedSubject && <select aria-label="按学科筛选" value={filter}
+          onChange={e => { setFilter(e.target.value); setCollapsed(new Set()) }}>
+          <option value="">全部学科</option>
+          {[...subjects].map(name => <option key={name}>{name}</option>)}
+        </select>}
+      </div>
+      <div className="row">
+        <small className="muted" role="status">{fixedSubject && filter && filter + ' · '}{matches.size} 个知识点</small>
+        <button type="button" className="link ml" onClick={() => setCollapsed(new Set())}>全部展开</button>
+        <button type="button" className="link" onClick={() => setCollapsed(new Set(index.keys()))}>全部收起</button>
+      </div>
+      <div className="road-topics" ref={list}>
+        {matches.size ? <TopicIndex {...{ labels, index, matches, active, collapsed, setCollapsed }}
+          selectable={choices} choose={node => choose(node.subject, choices.get(node))} />
+          : <p className="muted">{term ? '没有匹配的知识点，试试其他关键词。' : '当前范围暂无可选知识点。'}</p>}
+      </div>
+    </div>
+  )
+}
+
+function PickerDialog({ spaceId, close, ...props }) {
+  const [nodes, setNodes] = useState(null)
+  const [error, setError] = useState('')
+  const [attempt, setAttempt] = useState(0)
+  useEffect(() => {
+    let cancelled = false
+    api('/roadmap/' + spaceId).then(data => {
+      if (!cancelled) setNodes(data.nodes)
+    }).catch(e => {
+      if (!cancelled) setError(e.message)
+    })
+    return () => { cancelled = true }
+  }, [spaceId, attempt])
+  return (
+    <Modal title="浏览全部知识点" onClose={close}>
+      {error ? <p role="alert">{error} <button type="button" className="link"
+        onClick={() => { setError(''); setAttempt(attempt + 1) }}>重试</button></p>
+        : nodes ? <Directory nodes={nodes} {...props} /> : <p role="status">正在加载学习地图…</p>}
+    </Modal>
+  )
+}
+
+export function TopicPicker({ onPick, ...props }) {
+  const [open, setOpen] = useState(false)
+  const close = () => setOpen(false)
+  return (
+    <>
+      <button type="button" className="link browse-topics" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+        <ListTree size={15} />浏览全部知识点
+      </button>
+      {open && createPortal(<PickerDialog {...props} close={close}
+        choose={(subject, topic) => { onPick(subject, topic); close() }} />, document.body)}
+    </>
+  )
+}

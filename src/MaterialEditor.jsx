@@ -1,3 +1,5 @@
+import { TopicPicker } from './TopicPicker'
+import { SuggestInput, stages } from './SuggestInput'
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ChartSpline, Eye, ImagePlus, Images, ListTree, Pencil, Plus, Sparkles, TableCellsMerge, Trash2, X } from 'lucide-react'
 import { api } from './api'
@@ -22,16 +24,6 @@ const lines = (text) =>
     .split('\n')
     .map((s) => s.trim())
     .filter(Boolean)
-
-function Suggestions({ id, items }) {
-  return (
-    <datalist id={id}>
-      {[...new Set(items)].filter(Boolean).map((value) => (
-        <option value={value} key={value} />
-      ))}
-    </datalist>
-  )
-}
 
 function readImage(file) {
   if (file.size > 12 * 1024 * 1024) throw Error('图片最大为 12 MiB')
@@ -364,7 +356,7 @@ function readBlocks(text, label) {
   return blocks
 }
 
-function MapFields({ meta, setMeta, entries, subject }) {
+function MapFields({ meta, setMeta, entries, subject, setSubject, spaceId }) {
   const suggestions = useMemo(() => entries.flatMap(topicsOf), [entries])
   const parents = useMemo(() => entries
     .filter(item => item.subject === subject.trim())
@@ -384,37 +376,58 @@ function MapFields({ meta, setMeta, entries, subject }) {
   const prerequisites = map.prerequisites ?? []
   const set = (key, value) => setMeta(format({ ...data, roadmap: { ...map, [key]: value } }))
   const text = value => typeof value === 'string' ? value : ''
+  function browse(value, update, getValue) {
+    return <TopicPicker spaceId={spaceId} subject={subject} fixedSubject={!!subject.trim()} value={value}
+      getValue={getValue} onPick={(name, topic) => {
+        if (!subject.trim()) setSubject(name)
+        update(topic)
+      }} />
+  }
+  function parentChoice(node, index) {
+    const topic = text(map.topic).trim()
+    for (let current = node; current; current = index.get(current.parentId)?.node) {
+      if (current.topic === topic || current.aliases.includes(topic)) return
+    }
+    return node.topic
+  }
   function field(key, label, placeholder, list) {
     return (
       <label className="field">
         {label}
-        <input value={text(map[key])} placeholder={placeholder} list={list}
-          onChange={e => set(key, e.target.value)} />
+        {list ? <SuggestInput items={list} value={text(map[key])} placeholder={placeholder}
+          onValueChange={value => set(key, value)} />
+          : <input value={text(map[key])} placeholder={placeholder} onChange={e => set(key, e.target.value)} />}
       </label>
     )
   }
   return (
     <div className="lib-map-fields">
       <div className="lib-map-pair">
-        {field('topic', '主知识点', '默认用第一个标签', 'map-topics')}
-        {field('stage', '学段', '可自定义', 'map-stages')}
+        <div>
+          {field('topic', '主知识点', '默认用第一个标签', suggestions)}
+          {browse(text(map.topic), topic => set('topic', topic))}
+        </div>
+        {field('stage', '学段', '可自定义', stages)}
         {field('book', '教材或教辅', '如 高中数学必修一')}
         {field('chapter', '章节', '如 第三章 函数')}
       </div>
-      {field('parent', '上位知识点', '本知识点属于哪个同学科考点', 'map-parents')}
+      <div>
+        {field('parent', '上位知识点', '本知识点属于哪个同学科考点', parents.filter(name => name !== text(map.topic).trim()))}
+        {browse(text(map.parent), parent => set('parent', parent), parentChoice)}
+      </div>
       {field('goal', '学习要求', '可填写课标要求或本节目标')}
-      <Suggestions id="map-topics" items={suggestions} />
-      <Suggestions id="map-parents" items={parents.filter(name => name !== text(map.topic).trim())} />
-      <Suggestions id="map-stages" items={['小学', '初中', '高中', '大学']} />
       {prerequisites.map((p, i) => {
         const ref = typeof p === 'string' ? { topic: p } : p ?? {}
         const update = patch => set('prerequisites', prerequisites.with(i, { ...ref, ...patch }))
         return (
           <div key={i} className="lib-map-prerequisite">
-            <input aria-label={'前置知识点 ' + (i + 1)} list="map-topics" placeholder="前置知识点"
-              value={text(ref.topic)} onChange={e => update({ topic: e.target.value })} />
-            <input aria-label={'前置学段 ' + (i + 1)} list="map-stages" placeholder="学段"
-              value={text(ref.stage)} onChange={e => update({ stage: e.target.value })} />
+            <div>
+              <SuggestInput aria-label={'前置知识点 ' + (i + 1)} items={suggestions} placeholder="前置知识点"
+                value={text(ref.topic)} onValueChange={topic => update({ topic })} />
+              {browse(text(ref.topic), topic => update({ topic }))}
+            </div>
+            <SuggestInput aria-label={'前置学段 ' + (i + 1)} items={stages} placeholder="学段"
+              value={text(ref.stage)} onValueChange={stage => update({ stage })} />
             <button type="button" className="iconBtn" aria-label={'删除前置知识点 ' + (i + 1)}
               onClick={() => set('prerequisites', prerequisites.filter((_, j) => i !== j))}><X /></button>
           </div>
@@ -431,6 +444,7 @@ function MapFields({ meta, setMeta, entries, subject }) {
 export function MaterialEditor({ item, entries, spaceId, types, subjects, onClose, onSave }) {
   const q = item?.question
   const [exercise, setExercise] = useState(Boolean(q))
+  const [type, setType] = useState(item?.type || '')
   const [kind, setKind] = useState(q?.kind || '单选题')
   const [mode, setMode] = useState(q?.mode || 'single')
   const [blocks, setBlocks] = useState(format(item?.blocks || []))
@@ -524,25 +538,18 @@ export function MaterialEditor({ item, entries, spaceId, types, subjects, onClos
             </label>
             <label className="field">
               资料类型
-              <input
-                list="material-types"
-                name="type"
+              <SuggestInput name="type" value={type}
+                items={[...types, '课标要求', '教材知识', '练习题', '补充笔记', '图示']}
                 placeholder={exercise ? '练习题' : '知识笔记'}
-                defaultValue={item?.type}
-                onChange={(e) => {
-                  if (e.target.value === '练习题') setExercise(true)
-                }}
-              />
+                onValueChange={value => {
+                  setType(value)
+                  if (value === '练习题') setExercise(true)
+                }} />
             </label>
-            <Suggestions
-              id="material-types"
-              items={[...types, '课标要求', '教材知识', '练习题', '补充笔记', '图示']}
-            />
             <label className="field">
               学科
-              <input list="material-subjects" name="subject" value={subject} onChange={e => setSubject(e.target.value)} />
+              <SuggestInput items={subjects} name="subject" value={subject} onValueChange={setSubject} />
             </label>
-            <Suggestions id="material-subjects" items={subjects} />
           </div>
           <div className="lib-tags">
             <label className="field">
@@ -558,22 +565,18 @@ export function MaterialEditor({ item, entries, spaceId, types, subjects, onClos
           </div>
           <details>
             <summary>学习地图 · 层级与前置关系</summary>
-            <MapFields {...{ meta, setMeta, entries, subject }} />
+            <MapFields {...{ meta, setMeta, entries, subject, setSubject, spaceId }} />
           </details>
           <fieldset className="lib-question-fields" hidden={!exercise} disabled={!exercise}>
             <div className="lib-pair">
               <label className="field">
                 题型
-                <input
-                  list="question-kinds"
-                  value={kind}
-                  onChange={(e) => {
-                    setKind(e.target.value)
-                    if (Object.hasOwn(presets, e.target.value)) setMode(presets[e.target.value])
-                  }}
-                />
+                <SuggestInput items={Object.keys(presets)} value={kind}
+                  onValueChange={value => {
+                    setKind(value)
+                    if (Object.hasOwn(presets, value)) setMode(presets[value])
+                  }} />
               </label>
-              <Suggestions id="question-kinds" items={Object.keys(presets)} />
               <label className="field">
                 作答方式
                 <select value={mode} onChange={(e) => setMode(e.target.value)}>
