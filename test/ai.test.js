@@ -54,7 +54,7 @@ test('ChatGPT credentials are bound to the initiating session and rotating refre
         assert.equal(args.headers.Authorization, 'Bearer renewed')
         assert.equal(JSON.parse(args.body).reasoning.effort, 'high')
         const delta = 'data: {"type":"response.output_text.delta","delta":"50"}\n\n'
-        const done = 'data: {"type":"response.completed"}\n\n'
+        const done = 'data: {"type":"response.completed","response":{"usage":{"total_tokens":40}}}\n\n'
         return new Response(JSON.parse(args.body).instructions === 'truncate' ? delta : delta + done)
       }
       default: throw new Error('Unexpected upstream request')
@@ -93,6 +93,11 @@ test('ChatGPT credentials are bound to the initiating session and rotating refre
   assert.deepEqual(await Promise.all([ask('score'), ask('score')]), ['50', '50'])
   assert.equal(renewals, 1)
   await assert.rejects(ask('truncate'), { status: 502 })
+  const usage = await web(base + '/api/ai/usage', { headers: { cookie } })
+  const [plan] = (await usage.json()).today
+  assert.equal(plan.total, 80)
+  assert.equal(plan.missing, 2)
+  assert.equal(plan.priced, 0)
   assert.equal(catalogRequests, 1)
   // A settings refresh replaces the cached capabilities without silently lowering the effort.
   levels = ['low']
@@ -212,4 +217,34 @@ test('Mac loopback consent enables only the same NAS account on another device',
   assert.equal((await guest('/ai')).plan, false)
   await ipad('/ai/disconnect', {})
   assert.equal((await ipad('/ai')).plan, false)
+})
+
+test('usage separates accounts and estimates cached text and image calls without pricing missing usage', async t => {
+  let ai
+  const { client } = await setup(t, (...args) => (ai = initAI(...args)))
+  const learner = client()
+  const { user, spaces } = await learner('/me')
+  await learner('/ai', { provider: 'key', key: 'test-key', model: 'gpt-6.2-sol', imageModel: 'gpt-image-2.5-flare' })
+  t.mock.method(globalThis, 'fetch', (url, options) => {
+    if (url.endsWith('/images/generations')) return Response.json({
+      data: [{ b64_json: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=' }],
+      usage: { input_tokens: 10, output_tokens: 1000 },
+    })
+    const usage = JSON.parse(options.body).instructions === 'missing' ? undefined : {
+      input_tokens: 1000, output_tokens: 100, total_tokens: 1100,
+      input_tokens_details: { cached_tokens: 500, cache_write_tokens: 200 },
+    }
+    return new Response('data: {"type":"response.output_text.delta","delta":"OK"}\n\n' +
+      'data: ' + JSON.stringify({ type: 'response.completed', response: { usage } }) + '\n\n')
+  })
+  await Promise.all(['one', 'two', 'missing'].map(system => ai.ask(user.id, { system, prompt: 'test' })))
+  await learner('/ai/image', { spaceId: spaces[0].id, prompt: 'test' })
+  const [text, image] = (await learner('/ai/usage')).all
+  assert.deepEqual(text, { provider: 'key', model: 'gpt-6.2-sol', calls: 3, missing: 1,
+    input: 2000, output: 200, total: 2200, priced: 2, usd: 0.0043 })
+  assert.equal(image.total, 1010)
+  assert.equal(image.usd, 0.03005)
+  const other = client()
+  await other('/me')
+  assert.deepEqual((await other('/ai/usage')).all, [])
 })

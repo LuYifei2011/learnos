@@ -1,6 +1,7 @@
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { initUsage } from './aiUsage.js'
 import { initOAuth } from './oauth.js'
 import { modelEfforts, reasoningEfforts } from '../src/reasoning.js'
 
@@ -75,7 +76,7 @@ async function request(token, path, body) {
 }
 
 // A partial SSE stream must never be committed as a completed grade.
-async function readText(response, onDelta) {
+async function readText(response, onDelta, onUsage) {
   let buffer = ''
   let output = ''
   try {
@@ -93,7 +94,11 @@ async function readText(response, onDelta) {
         if (event.type === 'response.failed' || event.type === 'error') {
           throw providerError(502, event.response?.error?.code ?? event.code, response.headers.get('x-request-id'))
         }
-        if (event.type === 'response.completed' && output.trim()) return output.trim()
+        if (event.type === 'response.completed') {
+          onUsage(event.response?.usage)
+          if (!output.trim()) throw error('未收到完整的 AI 回答，请重试。', 502)
+          return output.trim()
+        }
       }
     }
   } catch (err) {
@@ -135,6 +140,7 @@ function checkEffort(effort, levels) {
 
 export function initAI(app, db, dataDir, core) {
   const secrets = vault(dataDir)
+  const record = initUsage(app, db, core)
   db.exec(`CREATE TABLE IF NOT EXISTS ai_settings (
     user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
     provider TEXT NOT NULL DEFAULT 'key',
@@ -254,6 +260,7 @@ export function initAI(app, db, dataDir, core) {
       size: '1024x1024',
     })
     const data = await response.json().catch(() => null)
+    if (data) record(id, 'key', row.image_model || imageModel, data.usage)
     if (!data?.data?.[0]?.b64_json) throw error('OpenAI 未返回有效图片。', 502)
     res.json({ url: core.saveAsset(id, spaceId, `data:image/png;base64,${data.data[0].b64_json}`) })
   })
@@ -294,7 +301,7 @@ export function initAI(app, db, dataDir, core) {
       input: [{ role: 'user', content }],
       text: json ? { format: { type: 'json_object' } } : undefined,
     })
-    return readText(response, onDelta)
+    return readText(response, onDelta, usage => record(id, row.provider, model, usage))
   }
   return { ready, ask }
 }

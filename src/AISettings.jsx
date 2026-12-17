@@ -1,5 +1,5 @@
 import { useEffect, useId, useState } from 'react'
-import { Check, ChevronDown, CircleCheck, ExternalLink, Image } from 'lucide-react'
+import { ChartColumn, Check, ChevronDown, CircleCheck, ExternalLink, Image } from 'lucide-react'
 import { api } from './api'
 import { modelEfforts } from './reasoning'
 import { Modal } from './ui'
@@ -208,6 +208,61 @@ function preferences({ provider, model, imageModel, planModel, effort, planEffor
   return { provider, model, imageModel, planModel, effort, planEffort, key: '' }
 }
 
+const count = n => n.toLocaleString('zh-CN')
+const dollars = n => n > 0 && n < 0.000001 ? '< $0.000001' : '$' + n.toLocaleString('en-US', {
+  minimumFractionDigits: 2, maximumFractionDigits: 6,
+})
+
+function TokenUsage() {
+  const [data, setData] = useState()
+  const [period, setPeriod] = useState('month')
+  const [error, setError] = useState('')
+  useEffect(() => {
+    api('/ai/usage').then(setData).catch(err => setError(err.message))
+  }, [])
+  const rows = data?.[period] ?? []
+  const sum = field => rows.reduce((n, row) => n + row[field], 0)
+  const unpriced = rows.filter(row => row.provider === 'key').reduce((n, row) => n + row.calls - row.priced, 0)
+  return (
+    <details className="ai-disclosure">
+      <summary>
+        <ChartColumn size={17} /> Token 统计
+        <small className="muted">{data && '本月 ' + count(data.month.reduce((n, row) => n + row.total, 0))}</small>
+        <ChevronDown size={16} />
+      </summary>
+      {!data ? <small>{error || '读取中…'}</small> : (
+        <div className="ai-login ai-usage">
+          <div className="segment" role="group" aria-label="统计时段">
+            {Object.entries({ today: '今日', month: '本月', all: '累计' }).map(([key, label]) => (
+              <button type="button" key={key} aria-pressed={period === key}
+                className={period === key ? 'current' : ''} onClick={() => setPeriod(key)}>{label}</button>
+            ))}
+          </div>
+          <div className="ai-inline">
+            <strong>{count(sum('total'))} Tokens</strong>
+            {!!sum('priced') && <strong>API 估算 {dollars(sum('usd'))}</strong>}
+          </div>
+          <small className="muted">输入 {count(sum('input'))} · 输出 {count(sum('output'))} · {count(sum('calls'))} 次调用</small>
+          {rows.map(row => (
+            <div key={row.provider + row.model} className="ai-identity">
+              <div className="ai-inline">
+                <span>{row.model}</span>
+                <span>{row.provider === 'chatgpt' ? 'ChatGPT 套餐' : row.priced ? dollars(row.usd) : '未估价'}</span>
+              </div>
+              <small className="muted">输入 {count(row.input)} · 输出 {count(row.output)} · {count(row.calls)} 次</small>
+            </div>
+          ))}
+          {!!sum('missing') && <small>{sum('missing')} 次调用未返回完整用量。</small>}
+          {!!unpriced && <small>{unpriced} 次 API 调用缺少用量或适用单价，未计入费用。</small>}
+          <small className="muted">按北京时间统计启用后的用量。仅按
+            <a href="https://developers.openai.com/api/docs/pricing/" target="_blank" rel="noreferrer">标准单价</a>
+            估算 API Key 费用（美元），实际金额以账单为准。</small>
+        </div>
+      )}
+    </details>
+  )
+}
+
 export function AISettings({ user, onChange, initial }) {
   const keyId = useId()
   const [info, setInfo] = useState(initial)
@@ -403,6 +458,7 @@ export function AISettings({ user, onChange, initial }) {
           </details>
         </>
       )}
+      <TokenUsage key={user.id} />
       {website && (
         <details className="ai-disclosure">
           <summary>

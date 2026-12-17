@@ -1,0 +1,66 @@
+// Standard USD per million tokens: input, cached input, output, 30-minute write.
+// https://developers.openai.com/api/docs/pricing/ (2026-12-17)
+// Image generations here accept only text prompts.
+const rates = new Map([
+  ['gpt-6.3-astra', [8, 0.4, 40, 10]],
+  ['gpt-6.2-sol', [2, 0.1, 10, 2.5]],
+  ['gpt-6.1-terra', [1, 0.05, 5, 1.25]],
+  ['gpt-6-luna', [0.1, 0.01, 0.5, 0.125]],
+  ['gpt-5.4', [2.5, 0.25, 15]],
+  ['gpt-4.1', [2, 0.5, 8]],
+  ['gpt-image-2.5-flare', [5, 1.25, 30]],
+  ['gpt-image-2.6-flare', [5, 1.25, 30]],
+  ['gpt-image-2.6-sunburst', [5, 1.25, 30]],
+])
+
+const valid = n => Number.isSafeInteger(n) && n >= 0
+
+function estimate(model, input, output, details) {
+  const rate = rates.get(model)
+  if (!rate || input > 272000) return null
+  const [base, hit, generated, write = base] = rate
+  const cached = details?.cached_tokens ?? 0
+  const written = details?.cache_write_tokens ?? 0
+  if (!valid(cached) || !valid(written) || cached + written > input) return null
+  return Math.round(1000 * ((input - cached - written) * base + cached * hit + written * write + output * generated))
+}
+
+export function initUsage(app, db, core) {
+  db.exec(`CREATE TABLE IF NOT EXISTS ai_usage (
+    user_id TEXT REFERENCES users(id) ON DELETE CASCADE,
+    day TEXT, provider TEXT, model TEXT,
+    calls INTEGER, missing INTEGER, input INTEGER, output INTEGER, total INTEGER,
+    priced INTEGER, nanodollars INTEGER,
+    PRIMARY KEY(user_id, day, provider, model)
+  )`)
+  const add = db.prepare(`INSERT INTO ai_usage VALUES(?,?,?,?,1,?,?,?,?,?,?)
+    ON CONFLICT(user_id,day,provider,model) DO UPDATE SET
+    calls=calls+1, missing=missing+excluded.missing, input=input+excluded.input,
+    output=output+excluded.output, total=total+excluded.total,
+    priced=priced+excluded.priced, nanodollars=nanodollars+excluded.nanodollars`)
+  const summary = db.prepare(`SELECT provider, model, sum(calls) calls, sum(missing) missing,
+    sum(input) input, sum(output) output, sum(total) total,
+    sum(priced) priced, sum(nanodollars)/1e9 usd
+    FROM ai_usage WHERE user_id=? AND day>=? GROUP BY provider, model ORDER BY total DESC`)
+  const today = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Shanghai' })
+
+  app.get('/api/ai/usage', core.auth, (req, res) => {
+    const day = today()
+    const since = start => summary.all(req.user.id, start)
+    res.json({ today: since(day), month: since(day.slice(0, 7)), all: since('') })
+  })
+
+  return function record(id, provider, model, usage) {
+    const { input_tokens: input, output_tokens: output, total_tokens: total } = usage ?? {}
+    const known = valid(input) && valid(output)
+    const cost = provider === 'key' && known ? estimate(model, input, output, usage.input_tokens_details) : null
+    try {
+      add.run(id, today(), provider, model, known ? 0 : 1,
+        valid(input) ? input : 0, valid(output) ? output : 0,
+        valid(total) ? total : known ? input + output : 0, cost === null ? 0 : 1, cost ?? 0)
+    } catch (err) {
+      // Never turn a completed generation into a retry just because accounting failed.
+      console.warn('AI usage write failed', err.code)
+    }
+  }
+}
