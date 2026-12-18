@@ -22,7 +22,6 @@ final class StudyController: UIViewController, WKNavigationDelegate, WKUIDelegat
     private weak var sketch: SketchController?
     private let notice = StudyNotice()
     private let inkPickers = InkPickers()
-    private lazy var browserBottom = browser.bottomAnchor.constraint(equalTo: view.bottomAnchor)
     private var surfaces: [String: InkSession] = [:]
 
     init(_ site: StudyView) {
@@ -56,25 +55,47 @@ final class StudyController: UIViewController, WKNavigationDelegate, WKUIDelegat
         let safe = view.safeAreaLayoutGuide
         NSLayoutConstraint.activate([
             browser.topAnchor.constraint(equalTo: safe.topAnchor),
-            browserBottom,
+            browser.bottomAnchor.constraint(equalTo: view.bottomAnchor),
             browser.leadingAnchor.constraint(equalTo: safe.leadingAnchor),
             browser.trailingAnchor.constraint(equalTo: safe.trailingAnchor),
             spinner.centerXAnchor.constraint(equalTo: view.centerXAnchor),
             spinner.centerYAnchor.constraint(equalTo: view.centerYAnchor)
         ])
-        inkPickers.onLayoutChange = { [weak self] in self?.updatePickerInset() }
+        inkPickers.host = browser
+        inkPickers.measureSubmit = { [weak self] in self?.measureSubmit() }
+        inkPickers.onSubmitInset = { [weak browser] inset in
+            browser?.callAsyncJavaScript("""
+                const footer = document.querySelector('.exercise-footer')
+                if (footer) footer.style.setProperty('--pane-bottom', inset ? inset + 'px' : '')
+                """, arguments: ["inset": inset], in: nil, in: .page, completionHandler: nil)
+        }
         notice.install(in: view)
         spinner.startAnimating()
         browser.load(URLRequest(url: site.server.url, cachePolicy: .reloadIgnoringLocalCacheData))
     }
 
-    override func viewSafeAreaInsetsDidChange() {
-        super.viewSafeAreaInsetsDidChange()
-        updatePickerInset()
-    }
-
-    private func updatePickerInset() {
-        browserBottom.constant = -inkPickers.bottomInset(in: view)
+    // Project the submit button back to its resting position even when the
+    // footer has extra padding. Leave the web viewport and drawing layers alone.
+    private func measureSubmit() {
+        browser.evaluateJavaScript("""
+            (() => {
+                const button = document.querySelector('.exercise-footer .submit')
+                if (!button || !button.offsetWidth) return []
+                const r = button.getBoundingClientRect()
+                const v = visualViewport
+                const y = button.parentElement.getBoundingClientRect().bottom - 10 - r.height
+                return [r.x - v.offsetLeft, y - v.offsetTop, r.width, r.height, v.width]
+            })()
+            """) { [weak self] result, _ in
+                guard let self else { return }
+                guard let r = result as? [CGFloat], r.count == 5, r[4] > 0 else {
+                    self.inkPickers.submitFrame = .zero
+                    return
+                }
+                let scale = self.browser.bounds.width / r[4]
+                self.inkPickers.submitFrame = CGRect(x: r[0] * scale, y: r[1] * scale,
+                                                     width: r[2] * scale, height: r[3] * scale)
+            }
     }
 
     @objc private func backup() {
@@ -239,7 +260,9 @@ final class StudyController: UIViewController, WKNavigationDelegate, WKUIDelegat
         }
         guard let surface = surfaces[token] else { return nil }
         switch action {
-        case "layout": try surface.layout(body)
+        case "layout":
+            try surface.layout(body)
+            inkPickers.needsMeasurement = true
         case "flush": return try surface.flush(automatic: body["automatic"] as? Bool == true)
         case "ack": surface.acknowledge(body)
         case "remove":

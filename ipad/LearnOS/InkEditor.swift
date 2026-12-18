@@ -3,19 +3,80 @@ import UIKit
 
 @MainActor
 final class InkPickers: NSObject, PKToolPickerObserver {
-    var onLayoutChange: (() -> Void)?
+    var measureSubmit: (() -> Void)?
+    var needsMeasurement = false
+    var onSubmitInset: ((CGFloat) -> Void)?
+    weak var host: UIView?
+    var submitFrame = CGRect.zero
+    private var monitor: Timer?
+    private var inset: CGFloat = 0
 
-    func toolPickerVisibilityDidChange(_ toolPicker: PKToolPicker) { onLayoutChange?() }
-    func toolPickerFramesObscuredDidChange(_ toolPicker: PKToolPicker) { onLayoutChange?() }
+    func toolPickerVisibilityDidChange(_ toolPicker: PKToolPicker) {
+        let visible = pickers.values.contains { $0.isVisible }
+        guard visible != (monitor != nil) else { return }
+        if visible {
+            // Movable iPad palettes can change docks without a frame callback.
+            monitor = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { [weak self] timer in
+                MainActor.assumeIsolated {
+                    guard let self else { timer.invalidate(); return }
+                    self.updateSubmitInset()
+                }
+            }
+        } else {
+            monitor?.invalidate()
+            monitor = nil
+            submitFrame = .zero
+            // WebKit takes focus on touch-down, before the button fires.
+            // Keep the target in place until the tap and dismissal finish.
+            if inset > 0 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+                    guard let self, self.monitor == nil else { return }
+                    self.setInset(0)
+                }
+            }
+        }
+        needsMeasurement = visible
+    }
 
-    func bottomInset(in view: UIView) -> CGFloat {
-        guard let picker = pickers.values.first(where: { $0.isVisible }) else { return 0 }
-        let frame = picker.frameObscured(in: view)
-        // A movable iPad palette returns CGRect.null. Allow room for the
-        // expanded palette at its default bottom dock, including its handle.
-        if frame.isNull || frame.isEmpty { return 116 + view.safeAreaInsets.bottom }
-        guard frame.midY > view.bounds.midY else { return 0 }
-        return min(frame.height + view.safeAreaInsets.bottom + 8, view.bounds.maxY - frame.minY + 8)
+    private func setInset(_ value: CGFloat) {
+        guard inset != value else { return }
+        inset = value
+        onSubmitInset?(value)
+    }
+
+    private func updateSubmitInset() {
+        if needsMeasurement {
+            needsMeasurement = false
+            measureSubmit?()
+        }
+        guard let host, let picker = pickers.values.first(where: { $0.isVisible }),
+              !submitFrame.isEmpty, let window = host.window else { return setInset(0) }
+        let bottom = host.bounds.maxY
+        let frame = picker.frameObscured(in: host)
+        if !frame.isNull {
+            return setInset(frame.intersects(submitFrame) && frame.width > frame.height ? bottom - frame.minY + 6 : 0)
+        }
+
+        // With a movable palette PencilKit returns CGRect.null. Probe only
+        // the submit button's original position, never the shifted button.
+        for overlay in window.windowScene?.windows ?? [] where overlay !== window && !overlay.isHidden {
+            for x in [submitFrame.midX, submitFrame.minX + 4, submitFrame.maxX - 4] {
+                func covered(_ y: CGFloat) -> Bool {
+                    overlay.hitTest(host.convert(CGPoint(x: x, y: y), to: overlay), with: nil) != nil
+                }
+                var low = bottom - 192
+                var high = submitFrame.midY
+                // Exclude tall overlays, including keyboards and side docks.
+                guard covered(high), !covered(low) else { continue }
+                if inset > 0 && covered(bottom - inset + 8) && !covered(bottom - inset + 5) { return }
+                while high - low > 1 {
+                    let mid = (low + high) / 2
+                    if covered(mid) { high = mid } else { low = mid }
+                }
+                return setInset(ceil(bottom - low) + 6)
+            }
+        }
+        setInset(0)
     }
 
     // A worksheet can mount dozens of blanks. Share their tool state, but

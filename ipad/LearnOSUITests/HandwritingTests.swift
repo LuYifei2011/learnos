@@ -85,16 +85,48 @@ final class HandwritingTests: XCTestCase {
         thick.tap()
         app.buttons["ink.draft.color"].tap()
         app.buttons["蓝色"].firstMatch.tap()
+        let fullPage = web.frame
+        let submit = web.buttons["提交答案"].firstMatch
+        let originalSubmit = submit.frame
+        let paper = app.descendants(matching: .any)["ink.draft.surface"].firstMatch
+        let originalPaper = paper.frame
         app.buttons["ink.draft.more"].tap()
         app.buttons["系统绘图工具"].tap()
         let toggle = app.buttons["ink.draft.picker"]
         XCTAssertTrue(toggle.waitForExistence(timeout: 5))
-        let submit = web.buttons["提交答案"].firstMatch
+        let palette = app.otherElements["Drawing-Palette"].firstMatch
+        let handle = app.otherElements["工具调板控制柄"].firstMatch
+        XCTAssertTrue(palette.waitForExistence(timeout: 5))
+        if !handle.exists { palette.tap() }
+        func dragPalette(_ x: CGFloat, _ y: CGFloat) {
+            // At the very top, the window manager intercepts handle drags.
+            let frame = palette.frame
+            let source = frame.width > frame.height && frame.midY < fullPage.midY
+                ? palette.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2))
+                : handle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            source.press(forDuration: 0.18, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)),
+                         withVelocity: .slow, thenHoldForDuration: 0.25)
+        }
+
+        for (name, x, y) in [("Dock right", 0.97, 0.5), ("Dock left", 0.03, 0.5),
+                             ("Dock top", 0.5, 0.05), ("Minimized", 0.95, 0.93)] {
+            dragPalette(x, y)
+            XCTAssertTrue(submit.wait(for: \.frame, toEqual: originalSubmit, timeout: 5))
+            XCTAssertEqual(web.frame, fullPage)
+            XCTAssertEqual(paper.frame, originalPaper)
+            snapshot(name)
+        }
+        palette.tap()
+        dragPalette(0.5, 0.95)
+        XCTAssertLessThanOrEqual(submit.frame.maxY, palette.frame.minY)
+        XCTAssertEqual(paper.frame, originalPaper)
+        XCTAssertEqual(web.frame, fullPage)
         XCTAssertTrue(submit.isHittable)
         snapshot("Submit with palette")
         submit.tap()
         let close = app.buttons["notice.close"]
         XCTAssertTrue(close.waitForExistence(timeout: 5))
+        XCTAssertTrue(submit.wait(for: \.frame, toEqual: originalSubmit, timeout: 5))
         snapshot("Notice")
         close.tap()
         XCTAssertTrue(close.waitForNonExistence(timeout: 5))
@@ -110,6 +142,12 @@ final class HandwritingTests: XCTestCase {
         // Navigation must flush the native layer even without a Done button.
         web.buttons["学习概览"].firstMatch.tap()
         XCTAssertTrue(touch.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(web.wait(for: \.frame, toEqual: fullPage, timeout: 5))
+        web.buttons["新建练习"].firstMatch.tap()
+        let topic = web.descendants(matching: .any)["知识点"].firstMatch
+        XCTAssertTrue(topic.waitForExistence(timeout: 5))
+        topic.tap()
+        snapshot("Input")
         app.terminate()
         app.launch()
         let practice = web.buttons["智能练习"]
