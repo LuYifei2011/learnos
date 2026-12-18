@@ -28,6 +28,19 @@ precondition(outline.first?.prefix(2) == [130, 140] && outline.last?.prefix(2) =
 precondition(outline.allSatisfy { abs(hypot($0[0] - 100, $0[1] - 100) - 50) < 0.3 })
 precondition(outline.contains { $0[0] < 50.5 } && outline.contains { $0[1] < 50.5 })
 
+// Transfer a 3-4-5 opening, then cross the angle discontinuity on the left.
+var span = Compass(from: .zero, to: CGPoint(x: 30, y: 40))
+span.pivot = CGPoint(x: 100, y: 100)
+var turn = CompassTurn(span, from: CGPoint(x: 70, y: 60))
+_ = turn.turn(to: CGPoint(x: 80, y: 100))
+_ = turn.turn(to: CGPoint(x: 55, y: 160))
+let arc = InkShape.compass.stroke(from: span.pivot, to: turn.start.tip, ink: PKInk(.pen),
+                                  width: 2, duration: 0.4, sweep: turn.sweep)
+let replayArc = try InkExport.strokes(PKDrawing(strokes: [arc]), width: 200, height: 200)
+let curve = replayArc[0]["points"] as! [[Double]]
+precondition(curve.first?.prefix(2) == [70, 60] && curve.last?.prefix(2) == [70, 140])
+precondition(curve.allSatisfy { $0[0] <= 70 && abs(hypot($0[0] - 100, $0[1] - 100) - 50) < 0.3 })
+
 // A spline through just the vertices would round off all four corners.
 let rectangle = InkShape.rectangle.stroke(from: CGPoint(x: 155, y: 90), to: CGPoint(x: 15, y: 20),
                                           ink: PKInk(.pen), width: 2, duration: 0.4)

@@ -85,6 +85,25 @@
   pointer-events: auto;
   -webkit-touch-callout: none;
 }
+.ink-compass {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  color: var(--blue);
+}
+.ink-compass small {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 95%;
+  padding: 4px 10px;
+  border-radius: 12px;
+  background: var(--tint);
+  font-size: var(--type-12);
+}
 :root[data-theme='dark'] .ink-question .ink-board:has(img) > canvas {
   filter: drop-shadow(0 0 1px var(--surface));
 }

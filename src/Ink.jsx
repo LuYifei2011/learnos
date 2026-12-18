@@ -5,6 +5,7 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Circle,
   DraftingCompass,
   Eraser,
   Highlighter,
@@ -49,7 +50,8 @@ const toolNames = {
 }
 const tools = { pen: Pen, marker: Highlighter, eraser: Eraser }
 const shapes = {
-  circle: { icon: DraftingCompass, label: '圆规', hint: '从圆心拖到圆周' },
+  compass: { icon: DraftingCompass, label: '圆规', hint: '先取长，再绕圆心画弧' },
+  circle: { icon: Circle, label: '整圆', hint: '从圆心拖到圆周' },
   line: { icon: Ruler, label: '线段', hint: '从起点拖到终点' },
   rectangle: { icon: RectangleHorizontal, label: '矩形', hint: '拖动对角线' },
 }
@@ -114,7 +116,7 @@ function Tool({ icon: Icon, label, ...props }) {
   )
 }
 
-function Brushes({ tool, setTool, style, update, dark, compact, hand, draft }) {
+function Brushes({ tool, setTool, style, update, dark, compact, hand, draft, resetCompass }) {
   const [open, setOpen] = useState(false)
   const shape = !hand && shapes[tool]
   const anchor = useRef(null)
@@ -171,6 +173,17 @@ function Brushes({ tool, setTool, style, update, dark, compact, hand, draft }) {
       </button>
       {open === 'shape' && (
         <div className="ink-palette ink-shapes">
+          {resetCompass && (
+            <button type="button" onClick={() => {
+              resetCompass()
+              setTool('compass')
+              setOpen(false)
+            }}>
+              <DraftingCompass size={18} />
+              重新取长
+              <small>调整圆规开口</small>
+            </button>
+          )}
           {Object.entries(shapes).map(([name, { icon: Icon, label, hint }]) => (
             <button
               key={name}
@@ -183,7 +196,7 @@ function Brushes({ tool, setTool, style, update, dark, compact, hand, draft }) {
             >
               <Icon size={18} />
               {label}
-              <small>{hint}</small>
+              <small>{name === 'compass' && resetCompass ? '沿用上次开口' : hint}</small>
             </button>
           ))}
         </div>
@@ -217,6 +230,31 @@ function Brushes({ tool, setTool, style, update, dark, compact, hand, draft }) {
           <TouchMode draft={draft} />
         </div>
       )}
+    </div>
+  )
+}
+
+function CompassGuide({ compass, origin, fit }) {
+  const { x, y, radius, angle } = compass ?? {}
+  const r = radius * fit
+  const dx = r * Math.cos(angle), dy = r * Math.sin(angle)
+  const lift = Math.min(64, r * 0.65)
+  const hx = dx / 2 + lift * Math.sin(angle), hy = dy / 2 - lift * Math.cos(angle)
+  return (
+    <div className="ink-compass" data-snapshot-ignore="">
+      {compass && (
+        <svg width="100%" height="100%" aria-hidden="true">
+          <g transform={`translate(${(x - origin.left) * fit} ${(y - origin.top) * fit})`} fill="none" stroke="currentColor">
+            <circle r={r} strokeDasharray="4 5" opacity=".5" />
+            <path d={`M0 0 L${hx} ${hy} L${dx} ${dy}`} strokeWidth="3" strokeLinejoin="round" opacity=".65" />
+            <circle cx={hx} cy={hy} r="5" strokeWidth="2" fill="var(--surface)" />
+            <circle r="6" strokeWidth="1.5" />
+            <path d="M-10 0H10 M0 -10V10" />
+            <circle cx={dx} cy={dy} r="4" fill="currentColor" stroke="var(--surface)" />
+          </g>
+        </svg>
+      )}
+      <small>{compass ? '点按换圆心 · 绕针画弧 · 菜单可重新取长' : '从一点拖到另一点，量取圆规开口'}</small>
     </div>
   )
 }
@@ -274,6 +312,8 @@ export function Ink({
     [events, layer, blank]
   )
   const [tool, setTool] = useState('pen')
+  const [compass, setCompass] = useState(null)
+  const [guide, setGuide] = useState(null)
   const brushTool = shapes[tool] ? 'pen' : tool
   const [styles, setStyles] = useState(() => loadBrushes(layer))
   const [reviewPage, setReviewPage] = useState(null)
@@ -298,6 +338,10 @@ export function Ink({
     step?.page ??
     1
   const showReview = hasReview && !replay && annotated && (readOnly || !!selection)
+  useLayoutEffect(() => {
+    setCompass(null)
+    setGuide(null)
+  }, [page, layer])
   const lesson = useMemo(() => {
     if (!showReview || selection?.legacy) return
     const latest = turns.findLast((t) => t.board.some((e) => e.page === page))
@@ -581,15 +625,19 @@ export function Ink({
 
   function finish(commitShape = false) {
     if (!current.current) return
-    const { stroke, live, shape, center, end } = current.current
+    const { stroke, live, shape, center, end, guide } = current.current
     if (live) tipPath.current.removeAttribute('d')
     current.current = null
     if (shape) {
+      if (shape === 'compass') {
+        if (commitShape && guide) setCompass(guide)
+        setGuide(null)
+      }
       if (!commitShape || !stroke.points.length) {
         paint()
         return
       }
-      if (draft && shape === 'circle') fitCircle(stroke, center, end)
+      if (draft && (shape === 'circle' || shape === 'compass')) fitCircle(stroke, center, end)
     }
     if (question) anchorStroke(stroke, content.current)
     onEvent(stroke)
@@ -705,6 +753,7 @@ export function Ink({
     if (navigable) {
       if (viewport.start(e, !drawable || scroll)) {
         if (current.current) {
+          setGuide(null)
           current.current = null
           paint()
         }
@@ -718,6 +767,7 @@ export function Ink({
       if (!draft && (scroll || current.current?.kind === 'touch')) {
         // The second finger turns the pending line into a scroll gesture.
         // With finger writing disabled, one finger can scroll between strokes.
+        setGuide(null)
         current.current = null
         paint()
         pan.current = { id: e.pointerId, y: e.clientY, scroller: canvas.closest('.question-scroll') }
@@ -747,7 +797,8 @@ export function Ink({
       points: [],
     }
     const live = stroke.smooth ? {} : null
-    current.current = { id: e.pointerId, kind, origin: e.timeStamp, stroke, live, shape }
+    setGuide(null)
+    current.current = { id: e.pointerId, kind, origin: e.timeStamp, stroke, live, shape, compass }
     collectSamples(e.nativeEvent, current.current, rect)
     paint()
   }
@@ -764,6 +815,7 @@ export function Ink({
     const rect = board.current.getBoundingClientRect()
     if (!rect.width || !rect.height) return
     collectSamples(e.nativeEvent, current.current, rect)
+    if (current.current.shape === 'compass') setGuide(current.current.guide)
     if (e.type !== 'pointerup') paint(current.current.stroke, Infinity, true)
   }
 
@@ -851,6 +903,7 @@ export function Ink({
                 dark={dark}
                 update={updateBrush}
                 compact={!!blank}
+                resetCompass={compass && (() => setCompass(null))}
               />
               <span className="ink-separator" />
               <Tool label="撤销" icon={Undo2} disabled={!history.canUndo} onClick={() => record('undo')} />
@@ -967,6 +1020,9 @@ export function Ink({
           <svg className="ink-tip" aria-hidden="true" data-snapshot-ignore="" preserveAspectRatio="none">
             <path ref={tipPath} fill="none" strokeLinecap="round" />
           </svg>
+          {drawable && !inline.active && tool === 'compass' && !(draft && viewport.hand) && (
+            <CompassGuide compass={guide ?? compass} origin={origin} fit={fit} />
+          )}
           {reviewing && marks.length > 0 && (
             <Annotations {...{ marks, fit, note }} choose={(i) => choose(i, 'comment')} />
           )}

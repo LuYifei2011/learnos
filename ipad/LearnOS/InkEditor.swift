@@ -155,6 +155,10 @@ final class InkSurface: UIView, PKCanvasViewDelegate, PKToolPickerObserver {
     let shapeButton = UIButton(type: .system)
     private let shapeDrag = ShapeDrag()
     private var shape: InkShape?
+    private let movePin = UITapGestureRecognizer()
+    private let compassGuide = CompassGuide()
+    private var compass: Compass?
+    private var turn: CompassTurn?
     private let picker: PKToolPicker
     private let fullScreen: Bool
     private var isOnscreen = false
@@ -216,6 +220,14 @@ final class InkSurface: UIView, PKCanvasViewDelegate, PKToolPickerObserver {
             shapeDrag.maximumNumberOfTouches = 1
             shapeDrag.addTarget(self, action: #selector(drawShape))
             canvas.addGestureRecognizer(shapeDrag)
+            movePin.isEnabled = false
+            movePin.addTarget(self, action: #selector(placeCompass))
+            movePin.require(toFail: shapeDrag)
+            canvas.addGestureRecognizer(movePin)
+            compassGuide.backgroundColor = .clear
+            compassGuide.isHidden = true
+            compassGuide.isUserInteractionEnabled = false
+            addSubview(compassGuide)
             shapeButton.accessibilityIdentifier = "ink.\(kind).shape"
             shapeButton.showsMenuAsPrimaryAction = true
             updateShapeButton()
@@ -244,6 +256,7 @@ final class InkSurface: UIView, PKCanvasViewDelegate, PKToolPickerObserver {
     override func layoutSubviews() {
         super.layoutSubviews()
         guard !bounds.isEmpty, viewport != bounds.size else { return }
+        defer { refreshCompass() }
         let old = viewport
         viewport = bounds.size
         if kind == "draft" {
@@ -320,8 +333,14 @@ final class InkSurface: UIView, PKCanvasViewDelegate, PKToolPickerObserver {
                                 width: page.width * canvas.zoomScale, height: page.height * canvas.zoomScale)
     }
 
-    func scrollViewDidZoom(_ scrollView: UIScrollView) { layoutPaper() }
-    func scrollViewDidScroll(_ scrollView: UIScrollView) { alignPaper() }
+    func scrollViewDidZoom(_ scrollView: UIScrollView) {
+        layoutPaper()
+        refreshCompass()
+    }
+    func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        alignPaper()
+        refreshCompass()
+    }
 
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         if kind != "draft", canvas.drawingPolicy == .pencilOnly {
@@ -425,8 +444,14 @@ final class InkSurface: UIView, PKCanvasViewDelegate, PKToolPickerObserver {
                                   state: option == shape ? .on : .off) { [weak self] _ in
                 self?.selectShape(option)
             }
-            action.subtitle = option.hint
+            action.subtitle = option == .compass && compass != nil ? "沿用上次开口" : option.hint
             return action
+        }
+        if compass != nil {
+            actions.insert(UIAction(title: "重新取长", image: UIImage(systemName: "arrow.clockwise")) { [weak self] _ in
+                self?.compass = nil
+                self?.selectShape(.compass)
+            }, at: 0)
         }
         if shape != nil {
             actions.append(UIAction(title: "自由书写", image: UIImage(systemName: "pencil.tip")) { [weak self] _ in
@@ -444,6 +469,9 @@ final class InkSurface: UIView, PKCanvasViewDelegate, PKToolPickerObserver {
             picker.isRulerActive = false
         }
         shape = option
+        movePin.isEnabled = option == .compass
+        compassGuide.isHidden = option != .compass
+        refreshCompass()
         shapeDrag.isEnabled = option != nil
         canvas.drawingGestureRecognizer.isEnabled = option == nil
         updateShapeInput()
@@ -454,6 +482,66 @@ final class InkSurface: UIView, PKCanvasViewDelegate, PKToolPickerObserver {
     private func updateShapeInput() {
         let types: [UITouch.TouchType] = allowsFinger ? [.direct, .pencil] : [.pencil]
         shapeDrag.allowedTouchTypes = types.map { NSNumber(value: $0.rawValue) }
+        movePin.allowedTouchTypes = shapeDrag.allowedTouchTypes
+    }
+
+    private func refreshCompass(_ preview: Compass? = nil, sweep: CGFloat = 0) {
+        guard shape == .compass else { return }
+        let zoom = canvas.zoomScale
+        compassGuide.frame = canvas.convert(canvas.bounds, to: self)
+        compassGuide.sweep = sweep
+        compassGuide.compass = (preview ?? compass).map { state in
+            var result = state
+            let scaled = state.pivot.applying(CGAffineTransform(scaleX: zoom, y: zoom))
+            result.pivot = canvas.convert(scaled, to: compassGuide)
+            result.radius *= zoom * canvas.transform.a
+            return result
+        }
+        compassGuide.setNeedsDisplay()
+    }
+
+    @objc private func placeCompass() {
+        guard compass != nil else { return }
+        let scale = 1 / canvas.zoomScale
+        compass?.pivot = movePin.location(in: canvas).applying(CGAffineTransform(scaleX: scale, y: scale))
+        refreshCompass()
+    }
+
+    private func useCompass(_ drag: ShapeDrag, pen: PKInkingTool) {
+        let zoom = canvas.zoomScale, scale = zoom * canvas.transform.a
+        let transform = CGAffineTransform(scaleX: 1 / zoom, y: 1 / zoom)
+        let start = drag.start.applying(transform), end = drag.location(in: canvas).applying(transform)
+        if drag.state == .began {
+            turn = nil
+            if let compass, hypot(start.x - compass.pivot.x, start.y - compass.pivot.y) > min(15 / scale, compass.radius / 2) {
+                turn = CompassTurn(compass, from: start)
+            }
+            compassGuide.penColor = PKInkingTool.convertColor(pen.color, from: .light, to: overrideUserInterfaceStyle)
+            compassGuide.penWidth = pen.width * scale
+        }
+        var next = compass ?? Compass(from: start, to: end)
+        if let rotated = turn?.turn(to: end) {
+            next = rotated
+        } else if compass != nil {
+            next.pivot = end
+        }
+        if drag.state == .began || drag.state == .changed {
+            refreshCompass(next, sweep: turn?.sweep ?? 0)
+            return
+        }
+        defer {
+            turn = nil
+            refreshCompass()
+        }
+        guard drag.state == .ended, next.radius * scale >= 3 else { return }
+        let measured = compass == nil
+        compass = next
+        if measured { updateShapeButton() }
+        guard let turn, abs(turn.sweep) * next.radius * scale >= 2 else { return }
+        let stroke = InkShape.compass.stroke(from: next.pivot, to: turn.start.tip, ink: PKInk(.pen, color: pen.color),
+                                             width: pen.width, duration: ProcessInfo.processInfo.systemUptime - drag.began,
+                                             sweep: turn.sweep)
+        replace(drawing.appending(PKDrawing(strokes: [stroke])))
     }
 
     @objc private func drawShape(_ drag: ShapeDrag) {
@@ -461,6 +549,7 @@ final class InkSurface: UIView, PKCanvasViewDelegate, PKToolPickerObserver {
         let preview = drag.state == .began || drag.state == .changed
         defer { if !preview { canvasViewDidEndUsingTool(canvas) } }
         guard let shape, let pen = picker.selectedTool as? PKInkingTool else { return }
+        if shape == .compass { return useCompass(drag, pen: pen) }
         let end = drag.location(in: canvas)
         let zoom = canvas.zoomScale
         let scale = canvas.transform.a

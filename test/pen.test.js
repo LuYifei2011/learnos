@@ -26,7 +26,28 @@ test('zoomed pen input saves every real sample and replaces a predicted tip on a
   ])
 })
 
-test('a zoomed compass replaces its preview and keeps the entire circle beyond the visible draft', () => {
+test('a compass transfers the measured length across zoom and sweeps only the chosen arc past ±π', () => {
+  let compass
+  function gesture(width, ...samples) {
+    const stroke = { width, height: width, paperX: -30, paperY: 10, points: [] }
+    const drag = { stroke, shape: 'compass', compass, origin: 0 }
+    samples.forEach(([clientX, clientY], i) => {
+      const type = i === samples.length - 1 ? 'pointerup' : i ? 'pointermove' : 'pointerdown'
+      collectSamples({ type, clientX, clientY, timeStamp: i * 40 }, drag, { left: 0, top: 0, width: 400, height: 400 })
+    })
+    compass = drag.guide
+    return stroke.points
+  }
+  assert.deepEqual(gesture(400, [30, 30], [60, 70]), [])
+  assert.deepEqual(gesture(200, [200, 200], [200, 200]), [])
+  const arc = gesture(200, [140, 120], [150, 200], [110, 320])
+  assert.deepEqual(arc[0].slice(0, 2), [70, 60])
+  assert.deepEqual(arc.at(-1).slice(0, 2), [70, 140])
+  assert.ok(arc.some(([x]) => x < 50.2))
+  assert.ok(arc.every(([x, y]) => x <= 70 && Math.abs(Math.hypot(x - 100, y - 100) - 50) < 0.01))
+})
+
+test('a zoomed circle replaces its preview and keeps the entire circle beyond the visible draft', () => {
   const rect = { left: 30, top: 10, width: 400, height: 300 }
   const stroke = { width: 200, height: 150, paperX: -100, paperY: 20, size: 1, points: [] }
   const drag = { stroke, shape: 'circle', origin: 100 }

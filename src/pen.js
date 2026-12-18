@@ -33,6 +33,10 @@ export function collectSamples(event, current, rect) {
     const { stroke, shape, origin } = current
     const x = Math.max(0, Math.min(rect.width, event.clientX - rect.left)) * stroke.width / rect.width
     const y = Math.max(0, Math.min(rect.height, event.clientY - rect.top)) * stroke.height / rect.height
+    if (shape === 'compass') {
+      turnCompass(current, x, y, rect.width / stroke.width, event.timeStamp - origin, event.type === 'pointerup')
+      return
+    }
     current.center ??= [x, y]
     current.end = [x, y]
     stroke.points = shapePoints(shape, current.center, current.end, rect.width / stroke.width, event.timeStamp - origin)
@@ -44,9 +48,44 @@ export function collectSamples(event, current, rect) {
   if (current.live) current.live.tip = moving ? predictedTip(event, current.stroke, rect) : undefined
 }
 
+// Keep the opening in paper units. Only the angle depends on the moving
+// pointer, so drifting toward or away from the pivot cannot distort the arc.
+function turnCompass(drag, x, y, scale, duration, released) {
+  const { stroke, compass } = drag
+  const px = x + (stroke.paperX ?? 0), py = y + (stroke.paperY ?? 0)
+  drag.down ??= [px, py]
+  const [a, b] = drag.down
+  const distance = Math.hypot(px - a, py - b)
+  if (!compass) {
+    drag.guide = distance * scale < 3 ? null :
+      { x: a, y: b, radius: distance, angle: Math.atan2(py - b, px - a) }
+    return
+  }
+  const { x: cx, y: cy, radius } = compass
+  const movePin = Math.hypot(a - cx, b - cy) <= Math.min(15 / scale, radius / 2)
+  if (distance * scale >= 4) drag.moved = true
+  if (movePin || !drag.moved) {
+    drag.guide = movePin || released ? { ...compass, x: px, y: py } : compass
+    return
+  }
+  const start = Math.atan2(b - cy, a - cx)
+  const angle = Math.atan2(py - cy, px - cx)
+  const change = angle - (drag.lastAngle ?? start)
+  drag.lastAngle = angle
+  // Unwrap both directions across the negative x axis.
+  const turn = 2 * Math.PI
+  drag.sweep = Math.max(-turn, Math.min(turn, (drag.sweep ?? 0) + Math.atan2(Math.sin(change), Math.cos(change))))
+  const sweep = Math.abs(drag.sweep) > turn - 0.06 ? Math.sign(drag.sweep) * turn : drag.sweep
+  drag.guide = { ...compass, angle: start + sweep }
+  drag.center = [cx - (stroke.paperX ?? 0), cy - (stroke.paperY ?? 0)]
+  drag.end = [drag.center[0] + radius * Math.cos(start), drag.center[1] + radius * Math.sin(start)]
+  stroke.points = Math.abs(sweep) * radius * scale < 2 ? [] :
+    shapePoints('circle', drag.center, drag.end, scale, duration, sweep)
+}
+
 // Replace the preview on every drag. Ordinary pen samples let replay trace
 // the perimeter and let existing erasers work anywhere along the outline.
-function shapePoints(shape, [x, y], [u, v], scale, duration) {
+function shapePoints(shape, [x, y], [u, v], scale, duration, sweep = 2 * Math.PI) {
   const dx = u - x, dy = v - y
   const radius = Math.hypot(dx, dy)
   if (radius * scale < 2) return []
@@ -55,9 +94,10 @@ function shapePoints(shape, [x, y], [u, v], scale, duration) {
     points.push([Math.round(a * 100) / 100, Math.round(b * 100) / 100, 0.5, Math.round(duration * fraction)])
   }
   if (shape === 'circle') {
-    const count = Math.min(512, Math.max(32, 4 * Math.ceil(Math.sqrt(radius * scale))))
+    const full = Math.min(1024, Math.max(48, 6 * Math.ceil(Math.sqrt(radius * scale))))
+    const count = Math.max(2, Math.ceil(full * Math.abs(sweep) / (2 * Math.PI)))
     for (let i = 0; i <= count; i++) {
-      const angle = 2 * Math.PI * i / count
+      const angle = sweep * i / count
       add(x + dx * Math.cos(angle) - dy * Math.sin(angle), y + dx * Math.sin(angle) + dy * Math.cos(angle), i / count)
     }
   } else {
