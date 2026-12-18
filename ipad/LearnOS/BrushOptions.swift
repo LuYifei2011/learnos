@@ -51,15 +51,16 @@ final class BrushOptions: UIViewController, UIPopoverPresentationControllerDeleg
                 ("紫色", .systemPurple)
             ]
             row(colors.map { name, color in
-                choice(name, PKInkingTool(ink.inkType, color: color, width: ink.width),
-                       selected: color.isEqual(ink.color), color: color)
+                var changed = ink
+                changed.color = color.withAlphaComponent(ink.color.cgColor.alpha)
+                return choice(name, changed, selected: changed.color.isEqual(ink.color), color: color)
             })
             let range = ink.inkType.validWidthRange
             let widths: [CGFloat] = ink.inkType == .marker ? [10, 16, 22] : [1.5, 2.5, 4]
             row(zip(["细", "中", "粗"], widths).map { label, value in
-                let width = min(range.upperBound, max(range.lowerBound, value))
-                return choice(label, PKInkingTool(ink.inkType, color: ink.color, width: width),
-                              selected: abs(width - ink.width) < 0.01)
+                var changed = ink
+                changed.width = min(range.upperBound, max(range.lowerBound, value))
+                return choice(label, changed, selected: abs(changed.width - ink.width) < 0.01)
             })
         } else if let eraser = tool as? PKEraserTool {
             let type = PKEraserTool.EraserType.fixedWidthBitmap

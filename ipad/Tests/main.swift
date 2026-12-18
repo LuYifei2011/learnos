@@ -34,9 +34,13 @@ span.pivot = CGPoint(x: 100, y: 100)
 var turn = CompassTurn(span, from: CGPoint(x: 70, y: 60))
 _ = turn.turn(to: CGPoint(x: 80, y: 100))
 _ = turn.turn(to: CGPoint(x: 55, y: 160))
-let arc = InkShape.compass.stroke(from: span.pivot, to: turn.start.tip, ink: PKInk(.pen),
-                                  width: 2, duration: 0.4, sweep: turn.sweep)
-let replayArc = try InkExport.strokes(PKDrawing(strokes: [arc]), width: 200, height: 200)
+let arc = InkShape.compass.stroke(from: span.pivot, to: turn.start.tip, ink: PKInk(.monoline, color: .red),
+                                  width: 4, duration: 0.4, sweep: turn.sweep)
+let savedArc = try PKDrawing(data: PKDrawing(strokes: [arc]).dataRepresentation())
+// PencilKit can encode monoline as a fixed-width pen on archive round trip.
+precondition(arc.ink.inkType == .monoline)
+let replayArc = try InkExport.strokes(savedArc, width: 200, height: 200)
+precondition(replayArc[0]["color"] as? String == "#ff0000" && replayArc[0]["size"] as? Double == 4)
 let curve = replayArc[0]["points"] as! [[Double]]
 precondition(curve.first?.prefix(2) == [70, 60] && curve.last?.prefix(2) == [70, 140])
 precondition(curve.allSatisfy { $0[0] <= 70 && abs(hypot($0[0] - 100, $0[1] - 100) - 50) < 0.3 })

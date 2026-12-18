@@ -428,9 +428,20 @@ final class InkSurface: UIView, PKCanvasViewDelegate, PKToolPickerObserver {
     func toolPickerSelectedToolItemDidChange(_ toolPicker: PKToolPicker) { changedTool() }
     func toolPickerSelectedToolDidChange(_ toolPicker: PKToolPicker) { changedTool() }
 
+    private var selectedTool: PKTool {
+        if #available(iOS 18.0, *), let item = picker.selectedToolItem as? PKToolPickerInkingItem {
+            return item.inkingTool
+        }
+        return picker.selectedTool
+    }
+
     private func changedTool() {
-        if shape != nil, Brush(picker.selectedTool) != .pen { selectShape(nil) }
+        if shape != nil, !(selectedTool is PKInkingTool) { selectShape(nil) }
         updateTools()
+    }
+
+    func toolPickerIsRulerActiveDidChange(_ toolPicker: PKToolPicker) {
+        if shape != nil, toolPicker.isRulerActive { selectShape(nil) }
     }
 
     private func updateShapeButton() {
@@ -465,15 +476,27 @@ final class InkSurface: UIView, PKCanvasViewDelegate, PKToolPickerObserver {
         guard !isDrawing || option == nil else { return }
         if option != nil {
             activate()
-            if Brush(picker.selectedTool) != .pen { select(.pen) }
+            if !(selectedTool is PKInkingTool) { select(.pen) }
             picker.isRulerActive = false
         }
+        let wasFreehand = shape == nil
         shape = option
+        // PencilKit resets drawing input when its observed tool changes, even
+        // for a new color. While constructing, only InkSurface observes the
+        // palette. Reattaching the canvas restores the latest tool and ruler.
+        if wasFreehand != (option == nil) {
+            if option != nil { picker.removeObserver(canvas) }
+            if #available(iOS 18.0, *) {
+                canvas.isDrawingEnabled = option == nil
+            } else {
+                canvas.drawingGestureRecognizer.isEnabled = option == nil
+            }
+            if option == nil && isOnscreen { picker.addObserver(canvas) }
+        }
         movePin.isEnabled = option == .compass
         compassGuide.isHidden = option != .compass
         refreshCompass()
         shapeDrag.isEnabled = option != nil
-        canvas.drawingGestureRecognizer.isEnabled = option == nil
         updateShapeInput()
         updateShapeButton()
         updateTools()
@@ -538,17 +561,17 @@ final class InkSurface: UIView, PKCanvasViewDelegate, PKToolPickerObserver {
         compass = next
         if measured { updateShapeButton() }
         guard let turn, abs(turn.sweep) * next.radius * scale >= 2 else { return }
-        let stroke = InkShape.compass.stroke(from: next.pivot, to: turn.start.tip, ink: PKInk(.pen, color: pen.color),
+        let stroke = InkShape.compass.stroke(from: next.pivot, to: turn.start.tip, ink: pen.ink,
                                              width: pen.width, duration: ProcessInfo.processInfo.systemUptime - drag.began,
                                              sweep: turn.sweep)
-        replace(drawing.appending(PKDrawing(strokes: [stroke])))
+        appendShape(stroke)
     }
 
     @objc private func drawShape(_ drag: ShapeDrag) {
         if drag.state == .began { canvasViewDidBeginUsingTool(canvas) }
         let preview = drag.state == .began || drag.state == .changed
         defer { if !preview { canvasViewDidEndUsingTool(canvas) } }
-        guard let shape, let pen = picker.selectedTool as? PKInkingTool else { return }
+        guard let shape, let pen = selectedTool as? PKInkingTool else { return }
         if shape == .compass { return useCompass(drag, pen: pen) }
         let end = drag.location(in: canvas)
         let zoom = canvas.zoomScale
@@ -565,9 +588,15 @@ final class InkSurface: UIView, PKCanvasViewDelegate, PKToolPickerObserver {
         // the scroll offset. PKDrawing stores the unzoomed paper coordinates.
         let transform = CGAffineTransform(scaleX: 1 / zoom, y: 1 / zoom)
         let stroke = shape.stroke(from: drag.start.applying(transform), to: end.applying(transform),
-                                  ink: PKInk(.pen, color: pen.color), width: pen.width,
+                                  ink: pen.ink, width: pen.width,
                                   duration: ProcessInfo.processInfo.systemUptime - drag.began)
-        replace(drawing.appending(PKDrawing(strokes: [stroke])))
+        appendShape(stroke)
+    }
+
+    private func appendShape(_ stroke: PKStroke) {
+        var edited = drawing
+        edited.strokes.append(stroke)
+        replace(edited)
     }
 
     private enum Brush: String, CaseIterable {
@@ -598,7 +627,7 @@ final class InkSurface: UIView, PKCanvasViewDelegate, PKToolPickerObserver {
     }
 
     private func select(_ brush: Brush) {
-        if shape != nil { selectShape(nil) }
+        if shape != nil, brush == .eraser || brush == .lasso { selectShape(nil) }
         activate()
         if #available(iOS 18.0, *) {
             let item = picker.toolItems.first { item in
@@ -625,12 +654,12 @@ final class InkSurface: UIView, PKCanvasViewDelegate, PKToolPickerObserver {
     private func updateTools() {
         guard !fullScreen else { return }
         let expanded = canvas.isFirstResponder && picker.isVisible
-        let tool = picker.selectedTool
+        let tool = selectedTool
         let selected = Brush(tool)
         if #unavailable(iOS 18.0) { previousTools[selected] = tool }
         for brush in Brush.allCases {
             guard let button = buttons[brush.rawValue] else { continue }
-            let current = shape == nil && brush == selected
+            let current = brush == selected
             button.backgroundColor = current ? tintColor.withAlphaComponent(0.14) : .clear
             button.tintColor = current ? tintColor : .secondaryLabel
             button.accessibilityTraits = current ? [.button, .selected] : .button
@@ -650,7 +679,7 @@ final class InkSurface: UIView, PKCanvasViewDelegate, PKToolPickerObserver {
     }
 
     private func showOptions(from id: String) {
-        guard let button = buttons[id], let options = BrushOptions(tool: picker.selectedTool, style: overrideUserInterfaceStyle,
+        guard let button = buttons[id], let options = BrushOptions(tool: selectedTool, style: overrideUserInterfaceStyle,
             select: { [weak self] tool in
                 // Selecting an item by identifier alone doesn't update its color or width.
                 self?.picker.selectedTool = tool
@@ -681,7 +710,7 @@ final class InkSurface: UIView, PKCanvasViewDelegate, PKToolPickerObserver {
         }
         for brush in Brush.allCases {
             add(brush.rawValue, brush.label, brush.symbol) { surface in
-                if surface.shape == nil && Brush(surface.picker.selectedTool) == brush {
+                if Brush(surface.selectedTool) == brush {
                     surface.showOptions(from: brush.rawValue)
                 } else {
                     surface.select(brush)
