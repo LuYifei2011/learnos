@@ -48,7 +48,7 @@ final class InkSession {
     private var outstanding: [String: Any]?
     private var timer: Task<Void, Never>?
 
-    init(token: String, body: [String: Any], server: ServerAddress, browser: WKWebView) throws {
+    init(token: String, body: [String: Any], server: ServerAddress, browser: WKWebView, pickers: InkPickers) throws {
         guard let host = browser.superview,
               let layer = body["layer"] as? String, ["draft", "blank", "question"].contains(layer),
               let page = body["page"] as? Int, (1...(layer == "draft" ? 8 : 100)).contains(page),
@@ -80,7 +80,8 @@ final class InkSession {
             drawing = try PKDrawing(data: data)
         }
         surface = InkSurface(layer: layer, width: width, height: height, drawing: drawing ?? PKDrawing(), dark: dark,
-                             position: layer == "draft" ? archive?.position : nil)
+                             position: layer == "draft" ? archive?.position : nil,
+                             picker: pickers.picker(for: archive == nil ? "sketch" : layer))
         surface.setBackdrop(try Self.image(body["background"]))
         board.addSubview(surface)
         tools.addSubview(surface.toolbar)
@@ -121,12 +122,14 @@ final class InkSession {
         let visible = try rect("clip").intersection(browser.frame)
         surface.setDark(dark)
         board.place(surface, frame: try rect("board"), within: visible)
+        surface.setOnscreen(!board.isHidden)
         tools.place(surface.toolbar, frame: try rect("tools"), within: try rect("toolClip").intersection(browser.frame))
     }
 
     func remove() {
         timer?.cancel()
         backup()
+        surface.setOnscreen(false)
         board.removeFromSuperview()
         tools.removeFromSuperview()
     }

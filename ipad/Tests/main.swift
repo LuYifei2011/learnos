@@ -37,6 +37,16 @@ let points = exported[0]["points"] as! [[Double]]
 precondition(points.first == [50, 20, 0.5, 0] && points.last == [50, 40, 0.5, 100])
 precondition(exported[0]["size"] as? Double == 4)
 
+// Native picker nibs must survive reopening and still produce a journal
+// that can be replayed by clients with only a pen and highlighter.
+let pencil = PKStroke(ink: PKInk(.pencil, color: .blue), path: path)
+let marker = PKStroke(ink: PKInk(.marker, color: .yellow), path: path)
+let mixed = try PKDrawing(data: PKDrawing(strokes: [pencil, marker]).dataRepresentation())
+precondition(mixed.strokes.first?.ink.inkType == .pencil)
+let replay = try InkExport.strokes(mixed, width: 100, height: 100)
+precondition(replay.compactMap { $0["tool"] as? String } == ["pen", "marker"])
+precondition(replay[0]["color"] as? String == "#0000ff")
+
 var stream = InkExport.Page()
 let original = try stream.export(drawing, width: 100, height: 100)
 let appended = try stream.export(drawing.appending(drawing), width: 100, height: 100)

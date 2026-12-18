@@ -11,6 +11,8 @@ final class HandwritingTests: XCTestCase {
 
     func testAssistantSketchAttachment() {
         continueAfterFailure = false
+        XCUIDevice.shared.orientation = .landscapeLeft
+        defer { XCUIDevice.shared.orientation = .portrait }
         let app = XCUIApplication()
         app.launchArguments = ["-server", "http://127.0.0.1:31987/", "-AppleLanguages", "(zh-Hans)"]
         app.launch()
@@ -21,18 +23,24 @@ final class HandwritingTests: XCTestCase {
         let sketch = web.buttons["添加速绘图片"]
         XCTAssertTrue(sketch.wait(for: \.isEnabled, toEqual: true, timeout: 10))
         sketch.tap()
-        let finger = app.buttons["ink.draft.finger"]
-        XCTAssertTrue(finger.waitForExistence(timeout: 10))
+        let finger = app.buttons["sketch.finger"]
+        let close = app.buttons["sketch.close"]
+        let attach = app.buttons["添加到附件"]
+        let pencil = app.buttons["铅笔"].firstMatch
+        XCTAssertTrue(pencil.waitForExistence(timeout: 10))
+        pencil.tap()
+        XCTAssertTrue(pencil.wait(for: \.isSelected, toEqual: true, timeout: 5))
         finger.tap()
         let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.5))
         start.press(forDuration: 0.15, thenDragTo: start.withOffset(CGVector(dx: 100, dy: 60)))
-        web.buttons["关闭"].firstMatch.tap()
-        let resume = web.buttons["继续编辑"]
+        XCTAssertTrue(attach.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+        snapshot("Full screen sketch")
+        close.tap()
+        let resume = app.alerts.buttons["继续编辑"]
         XCTAssertTrue(resume.waitForExistence(timeout: 5))
-        XCTAssertTrue(finger.waitForNonExistence(timeout: 5))
         resume.tap()
-        XCTAssertTrue(finger.waitForExistence(timeout: 5))
-        web.buttons["添加到附件"].tap()
+        XCTAssertTrue(pencil.waitForExistence(timeout: 5))
+        attach.tap()
         XCTAssertTrue(finger.waitForNonExistence(timeout: 5))
         let preview = web.buttons["预览 速绘.png"]
         XCTAssertTrue(preview.waitForExistence(timeout: 10))
@@ -41,8 +49,9 @@ final class HandwritingTests: XCTestCase {
         web.buttons["关闭"].firstMatch.tap()
         sketch.tap()
         XCTAssertTrue(finger.waitForExistence(timeout: 5))
-        XCTAssertFalse(web.buttons["添加到附件"].isEnabled)
-        web.buttons["关闭"].firstMatch.tap()
+        XCTAssertFalse(attach.isEnabled)
+        close.tap()
+        XCTAssertTrue(finger.waitForNonExistence(timeout: 5))
         web.buttons["移除 速绘.png"].tap()
     }
 
@@ -68,12 +77,28 @@ final class HandwritingTests: XCTestCase {
         top.press(forDuration: 0.1, thenDragTo: top.withOffset(CGVector(dx: 0, dy: 230)),
                   withVelocity: .slow, thenHoldForDuration: 2)
         XCTAssertEqual(header.frame.minY, before.minY, accuracy: 1)
-        web.buttons["提交答案"].firstMatch.tap()
+        let pen = app.buttons["ink.draft.pen"]
+        pen.tap()
+        let thick = app.buttons["粗"].firstMatch
+        XCTAssertTrue(thick.waitForExistence(timeout: 5))
+        snapshot("Brush settings")
+        thick.tap()
+        app.buttons["ink.draft.color"].tap()
+        app.buttons["蓝色"].firstMatch.tap()
+        app.buttons["ink.draft.more"].tap()
+        app.buttons["系统绘图工具"].tap()
+        let toggle = app.buttons["ink.draft.picker"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        let submit = web.buttons["提交答案"].firstMatch
+        XCTAssertTrue(submit.isHittable)
+        snapshot("Submit with palette")
+        submit.tap()
         let close = app.buttons["notice.close"]
         XCTAssertTrue(close.waitForExistence(timeout: 5))
         snapshot("Notice")
         close.tap()
         XCTAssertTrue(close.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(pen.waitForExistence(timeout: 5))
         touch.tap()
         let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.66, dy: 0.43))
         start.press(forDuration: 0.15, thenDragTo: start.withOffset(CGVector(dx: 150, dy: 0)))
@@ -98,6 +123,7 @@ final class HandwritingTests: XCTestCase {
         center.press(forDuration: 0.15, thenDragTo: center.withOffset(CGVector(dx: 0, dy: 70)))
         XCTAssertTrue(app.buttons["ink.draft.undo"].wait(for: \.isEnabled, toEqual: true, timeout: 6))
         snapshot("Erased")
+        pen.tap()
         replay.tap()
         XCTAssertTrue(touch.waitForNonExistence(timeout: 8))
         snapshot("Replay")

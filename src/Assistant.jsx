@@ -288,6 +288,19 @@ export function Assistant({ space, materials, setMaterials, reference, provider,
       setDeleting(null)
     }
   }
+  async function openSketch() {
+    const sketch = window.webkit?.messageHandlers?.learnOSSketch
+    if (!sketch) return setSketching(true)
+    try {
+      const png = await sketch.postMessage({ dark: document.documentElement.dataset.theme === 'dark' })
+      if (!png) return
+      const bytes = Uint8Array.from(atob(png), c => c.charCodeAt(0))
+      files.upload([new File([bytes], '速绘.png', { type: 'image/png' })])
+    } catch (e) {
+      setError(e.message || '速绘失败，请重试。')
+    }
+  }
+
   async function ask(e) {
     e?.preventDefault()
     if (!canSend) return
@@ -493,7 +506,7 @@ export function Assistant({ space, materials, setMaterials, reference, provider,
                   aria-label="添加速绘图片"
                   title={files.full ? '附件已满，请先移除一个附件' : '添加速绘图片'}
                   disabled={busy || files.uploading || files.full}
-                  onClick={() => setSketching(true)}
+                  onClick={openSketch}
                 >
                   <PencilLine size={17} />速绘
                 </button>

@@ -18,8 +18,11 @@ final class StudyController: UIViewController, WKNavigationDelegate, WKUIDelegat
     private let site: StudyView
     private let browser = WKWebView()
     private let spinner = UIActivityIndicatorView(style: .large)
-    private let handlers = ["learnOS", "learnOSInk", "learnOSNotice"]
+    private let handlers = ["learnOS", "learnOSInk", "learnOSNotice", "learnOSSketch"]
+    private weak var sketch: SketchController?
     private let notice = StudyNotice()
+    private let inkPickers = InkPickers()
+    private lazy var browserBottom = browser.bottomAnchor.constraint(equalTo: view.bottomAnchor)
     private var surfaces: [String: InkSession] = [:]
 
     init(_ site: StudyView) {
@@ -53,15 +56,25 @@ final class StudyController: UIViewController, WKNavigationDelegate, WKUIDelegat
         let safe = view.safeAreaLayoutGuide
         NSLayoutConstraint.activate([
             browser.topAnchor.constraint(equalTo: safe.topAnchor),
-            browser.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            browserBottom,
             browser.leadingAnchor.constraint(equalTo: safe.leadingAnchor),
             browser.trailingAnchor.constraint(equalTo: safe.trailingAnchor),
             spinner.centerXAnchor.constraint(equalTo: view.centerXAnchor),
             spinner.centerYAnchor.constraint(equalTo: view.centerYAnchor)
         ])
+        inkPickers.onLayoutChange = { [weak self] in self?.updatePickerInset() }
         notice.install(in: view)
         spinner.startAnimating()
         browser.load(URLRequest(url: site.server.url, cachePolicy: .reloadIgnoringLocalCacheData))
+    }
+
+    override func viewSafeAreaInsetsDidChange() {
+        super.viewSafeAreaInsetsDidChange()
+        updatePickerInset()
+    }
+
+    private func updatePickerInset() {
+        browserBottom.constant = -inkPickers.bottomInset(in: view)
     }
 
     @objc private func backup() {
@@ -69,6 +82,7 @@ final class StudyController: UIViewController, WKNavigationDelegate, WKUIDelegat
     }
 
     private func clearSurfaces() {
+        sketch?.cancel()
         notice.close()
         for surface in surfaces.values { surface.remove() }
         surfaces.removeAll()
@@ -170,6 +184,20 @@ final class StudyController: UIViewController, WKNavigationDelegate, WKUIDelegat
             return
         }
         guard presentedViewController == nil else { replyHandler(nil, "请先关闭当前窗口。"); return }
+        if message.name == "learnOSSketch" {
+            guard let dark = body["dark"] as? Bool, view.window != nil else {
+                replyHandler(nil, "无法打开速绘。")
+                return
+            }
+            browser.endEditing(true)
+            let editor = SketchController(dark: dark) { replyHandler($0, nil) }
+            let navigation = UINavigationController(rootViewController: editor)
+            navigation.modalPresentationStyle = .fullScreen
+            navigation.overrideUserInterfaceStyle = dark ? .dark : .light
+            sketch = editor
+            present(navigation, animated: true)
+            return
+        }
         if body["action"] as? String == "settings" {
             replyHandler(nil, nil)
             site.settings()
@@ -204,7 +232,7 @@ final class StudyController: UIViewController, WKNavigationDelegate, WKUIDelegat
         }
         if action == "mount" || action == "mountSketch" {
             guard surfaces[token] == nil, surfaces.count < 102 else { throw InkSession.Failure.invalid }
-            surfaces[token] = try InkSession(token: token, body: body, server: site.server, browser: browser)
+            surfaces[token] = try InkSession(token: token, body: body, server: site.server, browser: browser, pickers: inkPickers)
             view.bringSubviewToFront(notice)
             if action == "mountSketch" { return true }
             return nil

@@ -5,12 +5,10 @@ import PencilKit
 @MainActor
 enum InkExport {
     private enum Failure: LocalizedError {
-        case unsupported, invalid, outsidePaper, tooLarge
+        case invalid, outsidePaper, tooLarge
 
         var errorDescription: String? {
             switch self {
-            case .unsupported:
-                return "有无法同步的笔刷。请撤销这次编辑，改用墨笔或荧光笔。"
             case .invalid:
                 return "笔迹数据异常。请撤销最近的编辑后重试。"
             case .outsidePaper:
@@ -63,7 +61,8 @@ enum InkExport {
                                 remaining: inout Int, commands: inout Int) throws -> [[String: Any]] {
         return try strokes.compactMap { stroke in
             let type = stroke.ink.inkType
-            guard type == .pen || type == .marker else { throw Failure.unsupported }
+            // Preserve native ink in PKDrawing. The journal represents textured
+            // nibs as pressure-sensitive pens and keeps highlighters translucent.
             let path = stroke.path
             // Remove the canvas inset in paper space, after any lasso rotation
             // or scaling. Apply the same translation to the eraser mask below.
