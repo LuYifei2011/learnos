@@ -40,7 +40,7 @@ final class InkSession {
     private let surface: InkSurface
     private let width: Double
     private let height: Double
-    private let archive: InkArchive
+    private let archive: InkArchive?
     private var base: String
     private var changed = false
     private var sequence = 0
@@ -50,7 +50,6 @@ final class InkSession {
 
     init(token: String, body: [String: Any], server: ServerAddress, browser: WKWebView) throws {
         guard let host = browser.superview,
-              let item = body["item"] as? String, (1...128).contains(item.utf8.count),
               let layer = body["layer"] as? String, ["draft", "blank", "question"].contains(layer),
               let page = body["page"] as? Int, (1...(layer == "draft" ? 8 : 100)).contains(page),
               let width = body["width"] as? Double, (1...8192).contains(width),
@@ -62,19 +61,26 @@ final class InkSession {
         self.browser = browser
         self.width = width
         self.height = height
-        let key = [server.url.absoluteString, item, layer, String(page)].joined(separator: "\n")
-        let directory = URL.applicationSupportDirectory.appending(path: "Ink", directoryHint: .isDirectory)
         let id = body["id"] as? String
         base = [version, id ?? "", String(width), String(height)].joined(separator: "/")
-        archive = try InkArchive(directory: directory, key: key, base: base, id: id)
-        var drawing = archive.drawing
+        if body["action"] as? String == "mountSketch" {
+            // An unsent attachment lives only for the lifetime of its dialog.
+            guard layer == "draft", page == 1, id == nil else { throw Failure.invalid }
+            archive = nil
+        } else {
+            guard let item = body["item"] as? String, (1...128).contains(item.utf8.count) else { throw Failure.invalid }
+            let key = [server.url.absoluteString, item, layer, String(page)].joined(separator: "\n")
+            let directory = URL.applicationSupportDirectory.appending(path: "Ink", directoryHint: .isDirectory)
+            archive = try InkArchive(directory: directory, key: key, base: base, id: id)
+        }
+        var drawing = archive?.drawing
         if id != nil && drawing == nil {
             guard let encoded = body["data"] as? String, encoded.utf8.count <= 8 * 1024 * 1024,
                   let data = Data(base64Encoded: encoded) else { throw Failure.missing }
             drawing = try PKDrawing(data: data)
         }
         surface = InkSurface(layer: layer, width: width, height: height, drawing: drawing ?? PKDrawing(), dark: dark,
-                             position: layer == "draft" ? archive.position : nil)
+                             position: layer == "draft" ? archive?.position : nil)
         surface.setBackdrop(try Self.image(body["background"]))
         board.addSubview(surface)
         tools.addSubview(surface.toolbar)
@@ -85,7 +91,7 @@ final class InkSession {
         }
         surface.onScroll = { [weak self] distance in self?.signal(distance) }
         surface.onChange = { [weak self] _ in self?.schedule() }
-        if archive.recovered { schedule() }
+        if archive?.recovered == true { schedule() }
     }
 
     private static func image(_ payload: Any?) throws -> UIImage? {
@@ -143,6 +149,7 @@ final class InkSession {
     }
 
     func backup() {
+        guard let archive else { return }
         if let position = surface.position { archive.remember(position) }
         if changed { _ = try? archive.checkpoint(surface.archiveDrawing, base: base) }
     }
@@ -160,14 +167,14 @@ final class InkSession {
         guard changed else { return outstanding }
         timer?.cancel()
         let id = UUID().uuidString
-        let data = try archive.checkpoint(surface.archiveDrawing, id: id, base: base)
-        guard data.count <= 6 * 1024 * 1024 else { throw Failure.tooLarge }
+        let data = try archive?.checkpoint(surface.archiveDrawing, id: id, base: base)
+        if let data, data.count > 6 * 1024 * 1024 { throw Failure.tooLarge }
         if outstanding != nil { export = InkExport.Page() }
         let (append, strokes) = try export.export(surface.drawing, width: width, height: height,
                                                   horizontalInset: surface.horizontalInset)
         sequence += 1
-        outstanding = ["seq": sequence, "id": id, "data": data.base64EncodedString(),
-                       "append": append, "strokes": strokes]
+        outstanding = ["seq": sequence, "id": id, "append": append, "strokes": strokes]
+        if let data { outstanding?["data"] = data.base64EncodedString() }
         changed = false
         return outstanding
     }

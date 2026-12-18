@@ -9,12 +9,14 @@ import {
   ListTree,
   LockKeyhole,
   PenLine,
+  PencilLine,
   Plus,
   Trash2,
 } from 'lucide-react'
 import { api, requestId } from './api'
 import { DiscardChanges, Modal, sourceLabels } from './ui'
 import { Attachments, useAttachments } from './Attachments'
+import { SketchAttachment } from './SketchAttachment'
 import { useMaterialRefs } from './MaterialRefs'
 import { Preview } from './Library'
 import { Rich } from './Rich'
@@ -161,6 +163,7 @@ export function Assistant({ space, materials, setMaterials, reference, provider,
   const [scope, setScope] = useState('none')
   const [search, setSearch] = useState(false)
   const [preview, setPreview] = useState()
+  const [sketching, setSketching] = useState(false)
   const [history, setHistory] = useState(false)
   const [deleting, setDeleting] = useState()
   const [switching, setSwitching] = useState()
@@ -484,6 +487,16 @@ export function Assistant({ space, materials, setMaterials, reference, provider,
               />
               <div className="assistant-tools" inert={busy}>
                 {files.picker}
+                <button
+                  type="button"
+                  className="ref-button"
+                  aria-label="添加速绘图片"
+                  title={files.full ? '附件已满，请先移除一个附件' : '添加速绘图片'}
+                  disabled={busy || files.uploading || files.full}
+                  onClick={() => setSketching(true)}
+                >
+                  <PencilLine size={17} />速绘
+                </button>
                 {refs.picker}
                 {!organizing && !analyzing && <select
                   aria-label="附带学习记录"
@@ -527,6 +540,12 @@ export function Assistant({ space, materials, setMaterials, reference, provider,
           </div>
         </div>
       </div>
+      {sketching && (
+        <SketchAttachment close={() => setSketching(false)} attach={(file) => {
+          files.upload([file])
+          setSketching(false)
+        }} />
+      )}
       {history && (
         <Modal title="对话记录" onClose={() => setHistory(false)}>
           {list}

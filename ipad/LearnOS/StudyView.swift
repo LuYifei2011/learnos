@@ -202,10 +202,11 @@ final class StudyController: UIViewController, WKNavigationDelegate, WKUIDelegat
         guard let token = body["token"] as? String, (1...128).contains(token.utf8.count) else {
             throw InkSession.Failure.invalid
         }
-        if action == "mount" {
+        if action == "mount" || action == "mountSketch" {
             guard surfaces[token] == nil, surfaces.count < 102 else { throw InkSession.Failure.invalid }
             surfaces[token] = try InkSession(token: token, body: body, server: site.server, browser: browser)
             view.bringSubviewToFront(notice)
+            if action == "mountSketch" { return true }
             return nil
         }
         guard let surface = surfaces[token] else { return nil }

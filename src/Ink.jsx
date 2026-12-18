@@ -212,6 +212,7 @@ function useDimensions(ref) {
 export function Ink({
   children,
   layer,
+  sketch,
   blank,
   events,
   onEvent,
@@ -738,7 +739,7 @@ export function Ink({
     }
   }
 
-  const label = draft ? '草稿纸' : blank ? '第 ' + blank + ' 空手写作答' : '题面圈画'
+  const label = sketch ? '速绘画布' : draft ? '草稿纸' : blank ? '第 ' + blank + ' 空手写作答' : '题面圈画'
   const toolbar = (draft || drawable || replay || (question && readOnly && log.length > 0)) && (
     <div
       className={'ink-tools' + (drawable || replay ? ' ink-expanded' : '')}
@@ -845,7 +846,7 @@ export function Ink({
               <span>追问</span>
             </button>
           )}
-          {!blank && (
+          {!blank && !sketch && (
             <button
               className="ink-replay"
               type="button"
@@ -922,38 +923,42 @@ export function Ink({
       {draft && (
         <div className="ink-pages">
           {navigable && (
-            <div className="ink-navigation" role="group" aria-label="草稿纸视图" title="滚轮平移，按住 Ctrl 或 ⌘ 滚动缩放">
+            <div className="ink-navigation" role="group" aria-label={label + '视图'} title="滚轮平移，按住 Ctrl 或 ⌘ 滚动缩放">
               {drawable && <Tool icon={Hand} label="拖动平移" aria-pressed={viewport.hand} onClick={() => viewport.setHand(!viewport.hand)} />}
-              <Tool icon={Minus} label="缩小草稿纸" disabled={fit <= minZoom} onClick={() => viewport.zoom(0.8)} />
+              <Tool icon={Minus} label={'缩小' + label} disabled={fit <= minZoom} onClick={() => viewport.zoom(0.8)} />
               <button type="button" className="ink-zoom" title="恢复到 100%" aria-label="恢复到 100%" onClick={() => viewport.zoom(1 / fit)}>
                 {fit < 0.005 ? '<1' : Math.round(fit * 100)}%
               </button>
-              <Tool icon={Plus} label="放大草稿纸" disabled={fit >= maxZoom} onClick={() => viewport.zoom(1.25)} />
+              <Tool icon={Plus} label={'放大' + label} disabled={fit >= maxZoom} onClick={() => viewport.zoom(1.25)} />
               <Tool icon={Maximize} label="显示全部笔迹" onClick={() => viewport.setView(overview)} />
             </div>
           )}
-          <Tool
-            label="上一页"
-            icon={ChevronLeft}
-            disabled={replay || page === 1}
-            onClick={() => record('page', page - 1)}
-          />
-          <span>
-            {page} / {pages} 页
-          </span>
-          <Tool
-            label="下一页"
-            icon={ChevronRight}
-            disabled={replay || page === pages}
-            onClick={() => record('page', page + 1)}
-          />
-          {!readOnly && (
-            <Tool
-              label={pages < maxPages ? '添加草稿纸' : '最多 8 页'}
-              icon={Plus}
-              disabled={!drawable || pages >= maxPages}
-              onClick={() => record('page', pages + 1)}
-            />
+          {!sketch && (
+            <>
+              <Tool
+                label="上一页"
+                icon={ChevronLeft}
+                disabled={replay || page === 1}
+                onClick={() => record('page', page - 1)}
+              />
+              <span>
+                {page} / {pages} 页
+              </span>
+              <Tool
+                label="下一页"
+                icon={ChevronRight}
+                disabled={replay || page === pages}
+                onClick={() => record('page', page + 1)}
+              />
+              {!readOnly && (
+                <Tool
+                  label={pages < maxPages ? '添加草稿纸' : '最多 8 页'}
+                  icon={Plus}
+                  disabled={!drawable || pages >= maxPages}
+                  onClick={() => record('page', pages + 1)}
+                />
+              )}
+            </>
           )}
         </div>
       )}

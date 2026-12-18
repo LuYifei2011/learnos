@@ -58,7 +58,7 @@ export function DiscardChanges({ cancel, discard, children }) {
   )
 }
 
-export function EditorModal({ hasChanges, onClose, ...props }) {
+export function EditorModal({ hasChanges, checkChanges, onClose, ...props }) {
   const [confirming, setConfirming] = useState(false)
   const beforeUnload = useEffectEvent(event => {
     if (!hasChanges()) return
@@ -69,8 +69,8 @@ export function EditorModal({ hasChanges, onClose, ...props }) {
     window.addEventListener('beforeunload', beforeUnload)
     return () => window.removeEventListener('beforeunload', beforeUnload)
   }, [])
-  function close() {
-    if (hasChanges()) setConfirming(true)
+  async function close() {
+    if (checkChanges ? await checkChanges() : hasChanges()) setConfirming(true)
     else onClose()
   }
   return (

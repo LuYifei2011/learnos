@@ -23,6 +23,7 @@ export async function flushNativeInk() {
 function track(board, tools, current, post, fail) {
   const viewport = window.visualViewport
   const panel = board.closest('.question-scroll')
+  const dialog = board.closest('dialog')
   let previous, frame
   function layout() {
     frame = null
@@ -33,8 +34,15 @@ function track(board, tools, current, post, fail) {
       return [r.left - offsetLeft, r.top - offsetTop, r.width, r.height]
     }
     const { dark, native } = current.current
-    const hidden = native.hidden || board.closest('[inert], [hidden]') || document.querySelector('dialog[open]')
+    const hidden = native.hidden || board.closest('[inert], [hidden]') ||
+      (dialog && !dialog.open) || [...document.querySelectorAll('dialog[open]')].some(el => el !== dialog)
     const clip = hidden ? [0, 0, 0, 0] : panel ? rect(panel) : [0, 0, width, height]
+    if (!hidden && dialog) {
+      const top = dialog.querySelector('.modal-head').getBoundingClientRect().bottom - offsetTop
+      const bottom = dialog.getBoundingClientRect().bottom - offsetTop
+      clip[1] = Math.max(0, top)
+      clip[3] = Math.max(0, Math.min(height, bottom) - clip[1])
+    }
     // The question toolbar lives in a portal above the scrolling content.
     const toolClip = !hidden && panel && !panel.contains(tools) ? [0, 0, width, height] : clip
     const update = { board: rect(board), tools: rect(tools), clip, toolClip, dark, viewport: width }
@@ -80,12 +88,14 @@ export function useNativeInk({ native, enabled, board, content, layer, page, log
   const height = question ? dimensions.height : 0
   const active = !!native && enabled && failed !== key
   const item = native?.item
+  const sketch = native?.sketch
+  const ready = !sketch || (dimensions.width > 0 && dimensions.height > 0)
   useLayoutEffect(() => {
     current.current = { native, dark, log, strokes, onEvent }
     tracking.current?.refresh()
   })
   useLayoutEffect(() => {
-    if (!active || !tools.current || (question && (!width || !height))) return
+    if (!active || !ready || !tools.current || (question && (!width || !height))) return
     const { native, log, strokes, dark, onEvent } = current.current
     const node = board.current
     const slot = tools.current
@@ -120,7 +130,7 @@ export function useNativeInk({ native, enabled, board, content, layer, page, log
     }
     async function mount(flatten = false) {
       paper = nativePaper(log, strokes, layer, page, flatten)
-      const saved = native.drawings[key]
+      const saved = native.drawings?.[key]
       const req = paper.request
       if (question && req.id && (req.width !== width || req.height !== height)) return mount(true)
       if (!req.id && layer === 'draft' && !paper.backdrop.length) {
@@ -133,12 +143,14 @@ export function useNativeInk({ native, enabled, board, content, layer, page, log
         req.width = question ? width : Math.max(1, rect.width || 500)
         req.height = question ? height : Math.max(1, rect.height || 136)
       }
-      const result = await post('mount', {
-        ...req, item, dark,
+      const result = await post(sketch ? 'mountSketch' : 'mount', {
+        ...req, dark, ...(!sketch && { item }),
         ...(saved && saved.id === req.id && { data: saved.data }),
         ...(!question && paper.backdrop.length && { background: lockedInk(paper, dark) }),
       })
       if (closed) return
+      // Earlier clients ignore unknown actions. Keep their web canvas.
+      if (sketch && result !== true) return setFailed(key)
       if (result?.missing && !flatten) return mount(true)
       const flush = (automatic = false) => post('flush', { automatic }).then(accept)
       sessions.set(token, {
@@ -155,8 +167,8 @@ export function useNativeInk({ native, enabled, board, content, layer, page, log
       tracking.current?.stop()
       tracking.current = null
       setMounted(null)
-      post('remove').then(accept).catch(notify)
+      post('remove').then(result => { if (!sketch) return accept(result) }).catch(notify)
     }
-  }, [active, item, key, layer, page, question, width, height, toolbarSlot, board, content])
+  }, [active, ready, sketch, item, key, layer, page, question, width, height, toolbarSlot, board, content])
   return { active, tools, backdrop: active && mounted?.key === key ? mounted.backdrop : null }
 }

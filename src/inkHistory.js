@@ -174,6 +174,29 @@ function visibleInk(ctx) {
   return false
 }
 
+export async function sketchImage(events) {
+  const { strokes } = historyAt(events, 1)
+  const view = pageBounds(strokes, 1)
+  // pageBounds includes an 8-unit margin on the left and top of draft ink.
+  const width = view.width + 8
+  const height = view.height + 8
+  const scale = Math.min(2, 1536 / Math.max(width, height))
+  const canvas = buffer(width * scale, height * scale)
+  try {
+    const ctx = canvas.getContext('2d')
+    for (const stroke of strokes) drawStroke(ctx, stroke, scale, false, Infinity, undefined, view)
+    if (!visibleInk(ctx)) throw new Error('画布上没有可见笔迹，请先画几笔。')
+    ctx.globalCompositeOperation = 'destination-over'
+    ctx.fillStyle = '#fff'
+    ctx.fillRect(0, 0, canvas.width, canvas.height)
+    const png = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'))
+    if (!png) throw new Error('无法生成速绘图片，请重试。')
+    return png
+  } finally {
+    canvas.width = 0
+  }
+}
+
 async function questionImage(content) {
   await document.fonts.ready
   await Promise.all([...content.querySelectorAll('img')].map((image) => image.decode()))

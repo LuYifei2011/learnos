@@ -9,6 +9,43 @@ final class HandwritingTests: XCTestCase {
         add(preview)
     }
 
+    func testAssistantSketchAttachment() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-server", "http://127.0.0.1:31987/", "-AppleLanguages", "(zh-Hans)"]
+        app.launch()
+        let web = app.webViews.firstMatch
+        let assistant = web.buttons["AI 助手"].firstMatch
+        XCTAssertTrue(assistant.waitForExistence(timeout: 60))
+        assistant.tap()
+        let sketch = web.buttons["添加速绘图片"]
+        XCTAssertTrue(sketch.wait(for: \.isEnabled, toEqual: true, timeout: 10))
+        sketch.tap()
+        let finger = app.buttons["ink.draft.finger"]
+        XCTAssertTrue(finger.waitForExistence(timeout: 10))
+        finger.tap()
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.5))
+        start.press(forDuration: 0.15, thenDragTo: start.withOffset(CGVector(dx: 100, dy: 60)))
+        web.buttons["关闭"].firstMatch.tap()
+        let resume = web.buttons["继续编辑"]
+        XCTAssertTrue(resume.waitForExistence(timeout: 5))
+        XCTAssertTrue(finger.waitForNonExistence(timeout: 5))
+        resume.tap()
+        XCTAssertTrue(finger.waitForExistence(timeout: 5))
+        web.buttons["添加到附件"].tap()
+        XCTAssertTrue(finger.waitForNonExistence(timeout: 5))
+        let preview = web.buttons["预览 速绘.png"]
+        XCTAssertTrue(preview.waitForExistence(timeout: 10))
+        preview.tap()
+        snapshot("Sketch attachment")
+        web.buttons["关闭"].firstMatch.tap()
+        sketch.tap()
+        XCTAssertTrue(finger.waitForExistence(timeout: 5))
+        XCTAssertFalse(web.buttons["添加到附件"].isEnabled)
+        web.buttons["关闭"].firstMatch.tap()
+        web.buttons["移除 速绘.png"].tap()
+    }
+
     // Run against the isolated sample database in docs/ipad.md.
     func testPencilKitRoundTrip() throws {
         continueAfterFailure = false

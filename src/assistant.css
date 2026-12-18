@@ -509,3 +509,31 @@
     padding-left: 5px;
   }
 }
+
+.sketch-board {
+  height: clamp(180px, 100dvh - 170px, 620px);
+  border: 1px solid var(--stroke);
+  border-radius: 10px;
+  overflow: hidden;
+}
+.sketch-board .ink-navigation {
+  border: none;
+  margin: 0;
+  padding: 0;
+}
+@media (max-height: 480px) {
+  .modal:has(.sketch-board) {
+    --inset: 10px;
+  }
+  .modal:has(.sketch-board) .modal-head {
+    padding-block: 4px;
+    min-height: 0;
+    margin-bottom: 6px;
+  }
+  .sketch-board {
+    height: calc(100dvh - 110px);
+  }
+  .sketch-board .ink-palette {
+    max-height: calc(100dvh - 170px);
+  }
+}
