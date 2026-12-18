@@ -17,6 +17,28 @@ let stroke = PKStroke(ink: PKInk(.pen), path: path,
                       transform: CGAffineTransform(a: 0, b: 2, c: -2, d: 0, tx: 50, ty: 20))
 let drawing = PKDrawing(strokes: [stroke])
 
+// A compass outline must survive PencilKit's spline smoothing and conversion
+// to replay samples without including its temporary center or radius.
+let circle = InkShape.circle.stroke(from: CGPoint(x: 100, y: 100), to: CGPoint(x: 130, y: 140),
+                                    ink: PKInk(.pen), width: 2, duration: 0.5)
+let circleData = PKDrawing(strokes: [circle]).dataRepresentation()
+let compass = try InkExport.strokes(PKDrawing(data: circleData), width: 200, height: 200)
+let outline = compass[0]["points"] as! [[Double]]
+precondition(outline.first?.prefix(2) == [130, 140] && outline.last?.prefix(2) == [130, 140])
+precondition(outline.allSatisfy { abs(hypot($0[0] - 100, $0[1] - 100) - 50) < 0.3 })
+precondition(outline.contains { $0[0] < 50.5 } && outline.contains { $0[1] < 50.5 })
+
+// A spline through just the vertices would round off all four corners.
+let rectangle = InkShape.rectangle.stroke(from: CGPoint(x: 155, y: 90), to: CGPoint(x: 15, y: 20),
+                                          ink: PKInk(.pen), width: 2, duration: 0.4)
+let box = try InkExport.strokes(PKDrawing(strokes: [rectangle]), width: 200, height: 100)
+let edges = box[0]["points"] as! [[Double]]
+for x in [15.0, 155.0] {
+    for y in [20.0, 90.0] {
+        precondition(edges.contains { hypot($0[0] - x, $0[1] - y) < 1.5 })
+    }
+}
+
 // A crash during handoff must not destroy the previous editable version.
 let initial = try sheet("empty")
 try initial.checkpoint(drawing, id: "A")

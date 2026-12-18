@@ -15,6 +15,7 @@
 
 - 在「AI 助手」点「速绘」打开全屏原生画布。直接用系统调板选笔，顶部可切换手指书写、查看全部笔迹或清空。点「添加到附件」时由 PencilKit 导出白底 PNG，保留笔刷纹理和视野外的笔迹，不包含点阵及工具栏。关闭有内容的画板时可继续编辑或放弃。速绘不会写入练习和本机恢复文件。全屏速绘需要同时更新客户端和网页，旧版继续使用嵌入式画布，Safari 使用网页画布。
 - 在草稿纸上直接落笔。填空时选择「手写」，圈画题目时选择「圈画」。结束圈画后可继续选择选项、输入答案。每页草稿和每个填空分别保存。
+- 草稿纸、题面圈画和全屏速绘的顶部有「作图工具」。选择「圆规」，从圆心拖到圆周，抬笔后只保留圆。也可以选择「线段」或「矩形」。每个图形都是一笔，可用套索移动、局部擦除或一次撤销。再次打开作图菜单，点「自由书写」退出。
 - 默认用 Apple Pencil 书写。用一根手指向左拖动草稿，就能在右边接着写，反方向也可以延伸。双指捏合可缩放。开启手指书写后，用双指平移。翻页或重新打开时，本机记住有笔迹页面的查看位置。
 - 练习中的常用工具固定在每块画布上方。点笔或荧光笔切换工具，再点已选中的笔或旁边的色点，就近选择颜色和粗细。题面圈画初始使用红笔。橡皮初始为局部擦除，再点橡皮可调整大小或切换为整笔擦除。窄栏里的荧光笔和套索可从「书写选项」中的「工具」选择。
 - 需要铅笔、钢笔、标尺或完整色盘时，点「书写选项」中的「系统绘图工具」。调板可以拖到屏幕四边或缩到角落。只有调板挡住提交按钮时，题目底部的操作栏才会上移，草稿纸保持原位。展开期间可在调板上撤销和重做。点圆圈笔尖按钮收起，恢复顶部快捷工具。
@@ -32,14 +33,17 @@
 
 ## 开发验证
 
-从仓库根目录运行。在 macOS 上可直接用系统 PencilKit 验证原生存档恢复、笔迹转换、服务地址匹配。
+从仓库根目录运行。在 macOS 上可直接用系统 PencilKit 验证原生存档恢复、作图精度、笔迹转换和服务地址匹配。测试程序内嵌独立的 Bundle ID，供 PencilKit 保存内部状态。
 
 ```sh
 npm test
 npm run build
-swiftc -swift-version 6 ipad/LearnOS/InkArchive.swift ipad/LearnOS/InkExport.swift \
-  ipad/LearnOS/ServerAddress.swift ipad/Tests/main.swift -o /tmp/learnos-ink-check
-/tmp/learnos-ink-check
+check="$(mktemp -d)/learnos-ink-check"
+swiftc -swift-version 6 ipad/LearnOS/InkArchive.swift ipad/LearnOS/InkExport.swift ipad/LearnOS/InkShape.swift \
+  ipad/LearnOS/ServerAddress.swift ipad/Tests/main.swift -o "$check" \
+  -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker ipad/Tests/Info.plist
+codesign --force --sign - --identifier io.github.LuYifei2011.LearnOS.InkChecks "$check"
+"$check"
 ```
 
 模拟器 UI 测试需要新的空数据库，使用示例题和手指输入模拟书写。先在独立终端运行以下命令，每次重跑测试前重启服务并使用新的临时目录。

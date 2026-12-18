@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { collectSamples } from '../src/pen.js'
+import { collectSamples, fitCircle } from '../src/pen.js'
 import { nativeEvents, nativePaper } from '../src/nativeInk.js'
 import { strokeBounds } from '../src/draftViewport.js'
 import { historyAt } from '../shared/ink.js'
@@ -24,6 +24,26 @@ test('zoomed pen input saves every real sample and replaces a predicted tip on a
   assert.deepEqual(stroke.points, [
     [10, 5, 0.2, 0], [21, 5, 0.6, 4], [25, 5, 0.7, 8], [25, 11, 0.35, 16], [25, 15, 0.35, 20],
   ])
+})
+
+test('a zoomed compass replaces its preview and keeps the entire circle beyond the visible draft', () => {
+  const rect = { left: 30, top: 10, width: 400, height: 300 }
+  const stroke = { width: 200, height: 150, paperX: -100, paperY: 20, size: 1, points: [] }
+  const drag = { stroke, shape: 'circle', origin: 100 }
+  collectSamples({ clientX: 50, clientY: 50, timeStamp: 100 }, drag, rect)
+  assert.equal(stroke.points.length, 0)
+  collectSamples({ clientX: 180, clientY: 200, timeStamp: 120 }, drag, rect)
+  collectSamples({ clientX: 110, clientY: 130, timeStamp: 250 }, drag, rect)
+  fitCircle(stroke, drag.center, drag.end)
+  const { points, paperX, paperY } = stroke
+  assert.deepEqual(points[0].slice(0, 2), points.at(-1).slice(0, 2))
+  assert.equal(points.at(-1)[3], 150)
+  for (const [x, y] of points) {
+    assert.ok(x >= 0 && y >= 0 && x <= stroke.width && y <= stroke.height)
+    assert.ok(Math.abs(Math.hypot(x + paperX + 90, y + paperY - 40) - 50) < 0.01)
+  }
+  const bounds = strokeBounds(stroke)
+  assert.ok(bounds.left <= -140 && bounds.right >= -40 && bounds.top <= -10 && bounds.bottom >= 90)
 })
 
 test('editing a native layer preserves older web work, earlier review versions and sibling pages', () => {

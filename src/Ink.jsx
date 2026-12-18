@@ -5,6 +5,7 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  DraftingCompass,
   Eraser,
   Highlighter,
   Hand,
@@ -17,7 +18,9 @@ import {
   Pen,
   Play,
   Plus,
+  RectangleHorizontal,
   Redo2,
+  Ruler,
   Trash2,
   Undo2,
   X,
@@ -26,7 +29,7 @@ import { buffer, captureHistory, drawStroke, historyAt, inkColor, inkPalette, pa
 import { useNativeInk, flushNativeInk } from './useNativeInk'
 import { fitPage, homeView, minZoom, maxZoom, strokeBounds } from './draftViewport'
 import { useDraftViewport } from './useDraftViewport'
-import { collectSamples } from './pen'
+import { collectSamples, fitCircle } from './pen'
 import { anchorStroke, questionPlacement } from './questionInk'
 import { Annotations, Working } from './DraftReview'
 import { TeacherBoard } from './TeacherBoard'
@@ -45,6 +48,11 @@ const toolNames = {
   page: '翻页',
 }
 const tools = { pen: Pen, marker: Highlighter, eraser: Eraser }
+const shapes = {
+  circle: { icon: DraftingCompass, label: '圆规', hint: '从圆心拖到圆周' },
+  line: { icon: Ruler, label: '线段', hint: '从起点拖到终点' },
+  rectangle: { icon: RectangleHorizontal, label: '矩形', hint: '拖动对角线' },
+}
 const sizes = { pen: [1.5, 2.5, 4], marker: [10, 16, 22], eraser: [12, 24, 36] }
 const maxPages = 8
 const homeBounds = { left: 0, top: 0, width: 1, height: 1 }
@@ -108,6 +116,7 @@ function Tool({ icon: Icon, label, ...props }) {
 
 function Brushes({ tool, setTool, style, update, dark, compact, hand, draft }) {
   const [open, setOpen] = useState(false)
+  const shape = !hand && shapes[tool]
   const anchor = useRef(null)
   useEffect(() => {
     if (!open) return
@@ -136,22 +145,50 @@ function Brushes({ tool, setTool, style, update, dark, compact, hand, draft }) {
           label={toolNames[name]}
           aria-pressed={!hand && tool === name}
           onClick={() => {
-            setOpen(!hand && tool === name && !open)
+            setOpen(!hand && tool === name && open !== 'brush' && 'brush')
             setTool(name)
           }}
         />
       ))}
+      {!compact && (
+        <Tool
+          icon={shape?.icon ?? DraftingCompass}
+          label={shape ? '作图工具 · ' + shape.label : '作图工具'}
+          aria-pressed={!!shape}
+          aria-expanded={open === 'shape'}
+          onClick={() => setOpen(open !== 'shape' && 'shape')}
+        />
+      )}
       <button
         type="button"
         title="笔触设置"
         aria-label="笔触设置"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
+        aria-expanded={open === 'brush'}
+        onClick={() => setOpen(open !== 'brush' && 'brush')}
       >
         <span className="ink-dot" style={{ background: inkColor(style.color, dark) }} />
         <ChevronDown size={12} />
       </button>
-      {open && (
+      {open === 'shape' && (
+        <div className="ink-palette ink-shapes">
+          {Object.entries(shapes).map(([name, { icon: Icon, label, hint }]) => (
+            <button
+              key={name}
+              type="button"
+              aria-pressed={tool === name && !hand}
+              onClick={() => {
+                setTool(name)
+                setOpen(false)
+              }}
+            >
+              <Icon size={18} />
+              {label}
+              <small>{hint}</small>
+            </button>
+          ))}
+        </div>
+      )}
+      {open === 'brush' && (
         <div className="ink-palette">
           {tool !== 'eraser' && (
             <div className="ink-swatches">
@@ -170,7 +207,7 @@ function Brushes({ tool, setTool, style, update, dark, compact, hand, draft }) {
             </div>
           )}
           <div className="ink-sizes">
-            {sizes[tool].map((size, i) => (
+            {sizes[shapes[tool] ? 'pen' : tool].map((size, i) => (
               <button type="button" aria-pressed={style.size === size} key={size} onClick={() => update({ size })}>
                 <i style={{ height: 2 + i * 3 }} />
                 {['细', '中', '粗'][i]}
@@ -237,6 +274,7 @@ export function Ink({
     [events, layer, blank]
   )
   const [tool, setTool] = useState('pen')
+  const brushTool = shapes[tool] ? 'pen' : tool
   const [styles, setStyles] = useState(() => loadBrushes(layer))
   const [reviewPage, setReviewPage] = useState(null)
   const [annotated, setAnnotated] = useState(true)
@@ -426,6 +464,24 @@ export function Ink({
     }
     if (stroke) {
       drawStroke(ctx, stroke, pixelScale.current, renderedDark.current, until, placement.current?.(stroke), renderedOrigin.current, live)
+      const drag = current.current
+      if (drag?.shape === 'circle' && drag.stroke === stroke) {
+        const [x, y] = drag.center
+        const unit = canvas.width / canvas.clientWidth
+        ctx.save()
+        ctx.scale(pixelScale.current, pixelScale.current)
+        ctx.strokeStyle = ctx.fillStyle = inkColor(stroke.color, renderedDark.current)
+        ctx.lineWidth = unit / pixelScale.current
+        ctx.beginPath()
+        ctx.arc(x, y, 3 * ctx.lineWidth, 0, 2 * Math.PI)
+        ctx.fill()
+        ctx.setLineDash([4 * ctx.lineWidth, 3 * ctx.lineWidth])
+        ctx.beginPath()
+        ctx.moveTo(x, y)
+        ctx.lineTo(...drag.end)
+        ctx.stroke()
+        ctx.restore()
+      }
       if (live) {
         tipPath.current.setAttribute('stroke-width', live.width)
         tipPath.current.setAttribute('d', live.path)
@@ -523,11 +579,18 @@ export function Ink({
     return () => cancelAnimationFrame(frame)
   }, [playing, count, next, step])
 
-  function finish() {
+  function finish(commitShape = false) {
     if (!current.current) return
-    const { stroke, live } = current.current
+    const { stroke, live, shape, center, end } = current.current
     if (live) tipPath.current.removeAttribute('d')
     current.current = null
+    if (shape) {
+      if (!commitShape || !stroke.points.length) {
+        paint()
+        return
+      }
+      if (draft && shape === 'circle') fitCircle(stroke, center, end)
+    }
     if (question) anchorStroke(stroke, content.current)
     onEvent(stroke)
     return stroke
@@ -665,7 +728,8 @@ export function Ink({
     // A stylus takes priority over an incidental palm contact already in flight.
     if (current.current && !(kind === 'pen' && current.current.kind === 'touch')) return
     pan.current = null
-    const brush = erasing ? 'eraser' : tool
+    const brush = erasing ? 'eraser' : brushTool
+    const shape = !erasing && shapes[tool] ? tool : null
     const rect = canvas.getBoundingClientRect()
     const scale = navigable ? view.scale : fit
     const stroke = {
@@ -674,7 +738,7 @@ export function Ink({
       at: Date.now(),
       type: 'stroke',
       tool: brush,
-      ...(kind === 'pen' && brush === 'pen' && { smooth: true }),
+      ...(kind === 'pen' && brush === 'pen' && !shape && { smooth: true }),
       color: styles[brush].color,
       size: styles[brush].size / scale,
       width: question ? rect.width : canvas.clientWidth / scale,
@@ -683,7 +747,7 @@ export function Ink({
       points: [],
     }
     const live = stroke.smooth ? {} : null
-    current.current = { id: e.pointerId, kind, origin: e.timeStamp, stroke, live }
+    current.current = { id: e.pointerId, kind, origin: e.timeStamp, stroke, live, shape }
     collectSamples(e.nativeEvent, current.current, rect)
     paint()
   }
@@ -709,7 +773,7 @@ export function Ink({
     if (pan.current?.id === e.pointerId) pan.current = null
     if (e.pointerId !== current.current?.id) return
     if (e.type === 'pointerup') move(e)
-    finish()
+    finish(e.type === 'pointerup')
   }
 
   async function switchView(action) {
@@ -733,9 +797,9 @@ export function Ink({
   }
 
   function updateBrush(patch) {
-    setStyles({ ...styles, [tool]: { ...styles[tool], ...patch } })
+    setStyles({ ...styles, [brushTool]: { ...styles[brushTool], ...patch } })
     for (const [key, value] of Object.entries(patch)) {
-      localStorage.setItem('ink/' + layer + '/' + tool + '/' + key, String(value))
+      localStorage.setItem('ink/' + layer + '/' + brushTool + '/' + key, String(value))
     }
   }
 
@@ -783,7 +847,7 @@ export function Ink({
                 }}
                 hand={draft && viewport.hand}
                 draft={draft}
-                style={styles[tool]}
+                style={styles[brushTool]}
                 dark={dark}
                 update={updateBrush}
                 compact={!!blank}

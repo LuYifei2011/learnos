@@ -43,7 +43,9 @@ final class SketchController: UIViewController {
         let more = UIBarButtonItem(image: UIImage(systemName: "ellipsis.circle"), menu: UIMenu(children: surface.pageCommands()))
         more.accessibilityLabel = "画布选项"
         attach.isEnabled = false
-        navigationItem.rightBarButtonItems = [attach, more, finger]
+        surface.shapeButton.frame.size = CGSize(width: 44, height: 44)
+        surface.shapeButton.layer.cornerRadius = 10
+        navigationItem.rightBarButtonItems = [attach, more, finger, UIBarButtonItem(customView: surface.shapeButton)]
         surface.onChange = { [weak self] drawing in self?.attach.isEnabled = !drawing.bounds.isEmpty }
     }
 

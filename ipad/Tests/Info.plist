@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0">
+<dict>
+    <key>CFBundleIdentifier</key>
+    <string>io.github.LuYifei2011.LearnOS.InkChecks</string>
+    <key>CFBundleName</key>
+    <string>LearnOSInkChecks</string>
+</dict>
+</plist>

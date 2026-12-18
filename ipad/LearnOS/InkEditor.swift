@@ -152,6 +152,9 @@ final class InkSurface: UIView, PKCanvasViewDelegate, PKToolPickerObserver {
     private var lastDrawing: PKDrawing
     private var viewport = CGSize.zero
     private let scroll = UIPanGestureRecognizer()
+    let shapeButton = UIButton(type: .system)
+    private let shapeDrag = ShapeDrag()
+    private var shape: InkShape?
     private let picker: PKToolPicker
     private let fullScreen: Bool
     private var isOnscreen = false
@@ -208,6 +211,15 @@ final class InkSurface: UIView, PKCanvasViewDelegate, PKToolPickerObserver {
         let hover = UIHoverGestureRecognizer(target: self, action: #selector(hovered(_:)))
         hover.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.pencil.rawValue)]
         canvas.addGestureRecognizer(hover)
+        if kind != "blank" {
+            shapeDrag.isEnabled = false
+            shapeDrag.maximumNumberOfTouches = 1
+            shapeDrag.addTarget(self, action: #selector(drawShape))
+            canvas.addGestureRecognizer(shapeDrag)
+            shapeButton.accessibilityIdentifier = "ink.\(kind).shape"
+            shapeButton.showsMenuAsPrimaryAction = true
+            updateShapeButton()
+        }
         if !fullScreen { configureToolbar() }
     }
 
@@ -336,7 +348,7 @@ final class InkSurface: UIView, PKCanvasViewDelegate, PKToolPickerObserver {
         isOnscreen = visible
         if visible {
             picker.addObserver(canvas)
-            if !fullScreen { picker.addObserver(self) }
+            picker.addObserver(self)
             if #available(iOS 26.0, *) {
                 let state = canvas.pencilKitResponderState
                 state.toolPickerVisibility = fullScreen ? .visible : .hidden
@@ -346,6 +358,7 @@ final class InkSurface: UIView, PKCanvasViewDelegate, PKToolPickerObserver {
             }
             if kind != "blank" { activate() }
         } else {
+            if shape != nil { selectShape(nil) }
             if #available(iOS 26.0, *) {
                 canvas.pencilKitResponderState.toolPickerVisibility = .inactive
                 canvas.pencilKitResponderState.activeToolPicker = nil
@@ -383,7 +396,7 @@ final class InkSurface: UIView, PKCanvasViewDelegate, PKToolPickerObserver {
     func toolPickerVisibilityDidChange(_ toolPicker: PKToolPicker) {
         // A web action (for example Submit) can take focus from a canvas.
         // Returning to the paper should not reopen a full palette over it.
-        if !picker.isVisible && !canvas.isFirstResponder && isOnscreen {
+        if !fullScreen && !picker.isVisible && !canvas.isFirstResponder && isOnscreen {
             if #available(iOS 26.0, *) {
                 canvas.pencilKitResponderState.toolPickerVisibility = .hidden
             } else {
@@ -393,8 +406,80 @@ final class InkSurface: UIView, PKCanvasViewDelegate, PKToolPickerObserver {
         updateTools()
     }
 
-    func toolPickerSelectedToolItemDidChange(_ toolPicker: PKToolPicker) { updateTools() }
-    func toolPickerSelectedToolDidChange(_ toolPicker: PKToolPicker) { updateTools() }
+    func toolPickerSelectedToolItemDidChange(_ toolPicker: PKToolPicker) { changedTool() }
+    func toolPickerSelectedToolDidChange(_ toolPicker: PKToolPicker) { changedTool() }
+
+    private func changedTool() {
+        if shape != nil, Brush(picker.selectedTool) != .pen { selectShape(nil) }
+        updateTools()
+    }
+
+    private func updateShapeButton() {
+        shapeButton.accessibilityLabel = shape.map { "作图工具 · " + $0.rawValue } ?? "作图工具"
+        shapeButton.setImage(UIImage(systemName: shape?.symbol ?? "pencil.and.ruler"), for: .normal)
+        shapeButton.tintColor = shape != nil || fullScreen ? tintColor : .secondaryLabel
+        shapeButton.backgroundColor = shape != nil ? tintColor.withAlphaComponent(0.14) : .clear
+        shapeButton.accessibilityTraits = shape != nil ? [.button, .selected] : .button
+        var actions = InkShape.allCases.map { option in
+            let action = UIAction(title: option.rawValue, image: UIImage(systemName: option.symbol),
+                                  state: option == shape ? .on : .off) { [weak self] _ in
+                self?.selectShape(option)
+            }
+            action.subtitle = option.hint
+            return action
+        }
+        if shape != nil {
+            actions.append(UIAction(title: "自由书写", image: UIImage(systemName: "pencil.tip")) { [weak self] _ in
+                self?.selectShape(nil)
+            })
+        }
+        shapeButton.menu = UIMenu(children: actions)
+    }
+
+    private func selectShape(_ option: InkShape?) {
+        guard !isDrawing || option == nil else { return }
+        if option != nil {
+            activate()
+            if Brush(picker.selectedTool) != .pen { select(.pen) }
+            picker.isRulerActive = false
+        }
+        shape = option
+        shapeDrag.isEnabled = option != nil
+        canvas.drawingGestureRecognizer.isEnabled = option == nil
+        updateShapeInput()
+        updateShapeButton()
+        updateTools()
+    }
+
+    private func updateShapeInput() {
+        let types: [UITouch.TouchType] = allowsFinger ? [.direct, .pencil] : [.pencil]
+        shapeDrag.allowedTouchTypes = types.map { NSNumber(value: $0.rawValue) }
+    }
+
+    @objc private func drawShape(_ drag: ShapeDrag) {
+        if drag.state == .began { canvasViewDidBeginUsingTool(canvas) }
+        let preview = drag.state == .began || drag.state == .changed
+        defer { if !preview { canvasViewDidEndUsingTool(canvas) } }
+        guard let shape, let pen = picker.selectedTool as? PKInkingTool else { return }
+        let end = drag.location(in: canvas)
+        let zoom = canvas.zoomScale
+        let scale = canvas.transform.a
+        if preview {
+            let color = PKInkingTool.convertColor(pen.color, from: .light, to: overrideUserInterfaceStyle)
+            drag.preview(shape, to: end, color: color, width: pen.width * zoom, scale: scale)
+            return
+        }
+        let dx = abs(end.x - drag.start.x), dy = abs(end.y - drag.start.y)
+        guard drag.state == .ended, hypot(dx, dy) * scale >= 2,
+              shape != .rectangle || min(dx, dy) * scale >= 2 else { return }
+        // The recognizer reports canvas bounds coordinates, already including
+        // the scroll offset. PKDrawing stores the unzoomed paper coordinates.
+        let transform = CGAffineTransform(scaleX: 1 / zoom, y: 1 / zoom)
+        let stroke = shape.stroke(from: drag.start.applying(transform), to: end.applying(transform),
+                                  ink: PKInk(.pen, color: pen.color), width: pen.width,
+                                  duration: ProcessInfo.processInfo.systemUptime - drag.began)
+        replace(drawing.appending(PKDrawing(strokes: [stroke])))
+    }
 
     private enum Brush: String, CaseIterable {
         case pen, marker, eraser, lasso
@@ -424,6 +509,7 @@ final class InkSurface: UIView, PKCanvasViewDelegate, PKToolPickerObserver {
     }
 
     private func select(_ brush: Brush) {
+        if shape != nil { selectShape(nil) }
         activate()
         if #available(iOS 18.0, *) {
             let item = picker.toolItems.first { item in
@@ -455,7 +541,7 @@ final class InkSurface: UIView, PKCanvasViewDelegate, PKToolPickerObserver {
         if #unavailable(iOS 18.0) { previousTools[selected] = tool }
         for brush in Brush.allCases {
             guard let button = buttons[brush.rawValue] else { continue }
-            let current = brush == selected
+            let current = shape == nil && brush == selected
             button.backgroundColor = current ? tintColor.withAlphaComponent(0.14) : .clear
             button.tintColor = current ? tintColor : .secondaryLabel
             button.accessibilityTraits = current ? [.button, .selected] : .button
@@ -506,13 +592,14 @@ final class InkSurface: UIView, PKCanvasViewDelegate, PKToolPickerObserver {
         }
         for brush in Brush.allCases {
             add(brush.rawValue, brush.label, brush.symbol) { surface in
-                if Brush(surface.picker.selectedTool) == brush {
+                if surface.shape == nil && Brush(surface.picker.selectedTool) == brush {
                     surface.showOptions(from: brush.rawValue)
                 } else {
                     surface.select(brush)
                 }
             }
         }
+        if kind != "blank" { toolbar.add(shapeButton, secondary: false) }
         add("color", "颜色与粗细", "circle.fill") { $0.showOptions(from: "color") }
         add("picker", "收起绘图工具", "pencil.tip.crop.circle.fill") { $0.togglePicker() }
         add("undo", "撤销", "arrow.uturn.backward") { $0.canvas.undoManager?.undo() }
@@ -530,6 +617,7 @@ final class InkSurface: UIView, PKCanvasViewDelegate, PKToolPickerObserver {
         activate()
         let enabled = canvas.drawingPolicy == .pencilOnly
         canvas.drawingPolicy = enabled ? .anyInput : .pencilOnly
+        updateShapeInput()
         scroll.isEnabled = !enabled
         if kind == "draft" { canvas.panGestureRecognizer.minimumNumberOfTouches = enabled ? 2 : 1 }
         buttons["finger"]?.accessibilityLabel = enabled ? "仅用 Apple Pencil 书写" : "允许手指书写"
