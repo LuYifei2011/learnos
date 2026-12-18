@@ -38,7 +38,9 @@ private struct Workspace: View {
                     }
                 } else {
                     StudyView(server: server, settings: { settings = true }, failed: { failure = $0 })
-                        .ignoresSafeArea(.container, edges: .vertical)
+                        // StudyController handles docked keyboards without shrinking
+                        // the whole page for the Pencil shortcuts bar.
+                        .ignoresSafeArea(.all, edges: .vertical)
                         .id(retry)
                 }
             } else {

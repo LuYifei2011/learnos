@@ -13,10 +13,24 @@ struct StudyView: UIViewControllerRepresentable {
     }
 }
 
+private final class StudyBrowser: WKWebView {
+    override var inputAssistantItem: UITextInputAssistantItem {
+        let item = super.inputAssistantItem
+        // WebKit adds Previous/Next when a form gains focus. Keep the leading
+        // editing and AutoFill groups and the system's own input controls.
+        if !item.trailingBarButtonGroups.isEmpty {
+            item.trailingBarButtonGroups = []
+        }
+        return item
+    }
+}
+
 @MainActor
-final class StudyController: UIViewController, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandlerWithReply, UIDocumentPickerDelegate {
+final class StudyController: UIViewController, UIScrollViewDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandlerWithReply, UIDocumentPickerDelegate {
     private let site: StudyView
-    private let browser = WKWebView()
+    private let browser = StudyBrowser()
+    private lazy var browserBottom = browser.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+    private var compactInputVisible = false
     private let spinner = UIActivityIndicatorView(style: .large)
     private let handlers = ["learnOS", "learnOSInk", "learnOSNotice", "learnOSSketch"]
     private weak var sketch: SketchController?
@@ -41,6 +55,7 @@ final class StudyController: UIViewController, WKNavigationDelegate, WKUIDelegat
         }
         NotificationCenter.default.addObserver(self, selector: #selector(backup),
             name: UIApplication.willResignActiveNotification, object: nil)
+        browser.scrollView.delegate = self
         browser.scrollView.contentInsetAdjustmentBehavior = .never
         // The question, chat and PencilKit have their own scrollers. Stop
         // rubber-banding the entire WebKit viewport above/below those views.
@@ -52,10 +67,12 @@ final class StudyController: UIViewController, WKNavigationDelegate, WKUIDelegat
         view.addSubview(browser)
         spinner.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(spinner)
+        NotificationCenter.default.addObserver(self, selector: #selector(keyboardChanged(_:)),
+            name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
         let safe = view.safeAreaLayoutGuide
         NSLayoutConstraint.activate([
             browser.topAnchor.constraint(equalTo: safe.topAnchor),
-            browser.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            browserBottom,
             browser.leadingAnchor.constraint(equalTo: safe.leadingAnchor),
             browser.trailingAnchor.constraint(equalTo: safe.trailingAnchor),
             spinner.centerXAnchor.constraint(equalTo: view.centerXAnchor),
@@ -72,6 +89,41 @@ final class StudyController: UIViewController, WKNavigationDelegate, WKUIDelegat
         notice.install(in: view)
         spinner.startAnimating()
         browser.load(URLRequest(url: site.server.url, cachePolicy: .reloadIgnoringLocalCacheData))
+    }
+
+    @objc private func keyboardChanged(_ notification: Notification) {
+        guard let window = view.window, let screen = window.windowScene?.screen,
+              let info = notification.userInfo,
+              let frame = info[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
+        if let source = notification.object as? UIScreen, source !== screen { return }
+        let covered = view.bounds.intersection(view.convert(frame, from: screen.coordinateSpace))
+        // iPadOS can report a full-width keyboard frame for just the compact
+        // shortcuts bar. Reserve space only for a docked keyboard with keys.
+        let docked = covered.maxY >= view.bounds.maxY && covered.width >= view.bounds.width - 1
+        let inset = docked && covered.height >= 150 ? covered.height : 0
+        compactInputVisible = docked && covered.height > 0 && inset == 0
+        if compactInputVisible { keepPageInBounds(browser.scrollView) }
+        guard browserBottom.constant != -inset else { return }
+        browserBottom.constant = -inset
+        let duration = info[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0
+        let curve = info[UIResponder.keyboardAnimationCurveUserInfoKey] as? UInt ?? 0
+        UIView.animate(withDuration: duration, delay: 0,
+                       options: [.beginFromCurrentState, UIView.AnimationOptions(rawValue: curve << 16)]) {
+            self.view.layoutIfNeeded()
+        }
+    }
+
+    func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        if compactInputVisible { keepPageInBounds(scrollView) }
+    }
+
+    private func keepPageInBounds(_ scrollView: UIScrollView) {
+        // WebKit can pan a viewport-sized page past its bottom to reveal a
+        // focused field. Leave scrollable documents, zoom and inner panes alone.
+        guard scrollView.zoomScale == 1,
+              scrollView.contentSize.height <= scrollView.bounds.height + 1,
+              scrollView.contentOffset.y > 0 else { return }
+        scrollView.contentOffset.y = 0
     }
 
     // Project the submit button back to its resting position even when the
@@ -114,6 +166,7 @@ final class StudyController: UIViewController, WKNavigationDelegate, WKUIDelegat
         for name in handlers {
             browser.configuration.userContentController.removeScriptMessageHandler(forName: name, contentWorld: .page)
         }
+        browser.scrollView.delegate = nil
         browser.navigationDelegate = nil
         browser.stopLoading()
     }
