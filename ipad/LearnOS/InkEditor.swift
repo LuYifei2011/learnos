@@ -140,7 +140,9 @@ final class InkSurface: UIView, PKCanvasViewDelegate, PKToolPickerObserver {
                                    y: canvas.contentOffset.y / canvas.zoomScale, zoom: canvas.zoomScale)
     }
     private var initialPosition: InkArchive.Position?
-    private(set) var isDrawing = false
+    private var usingTool = false
+    private var pendingShapes = 0
+    var isDrawing: Bool { usingTool || pendingShapes > 0 }
 
     private let kind: String
     private let page: CGSize
@@ -594,6 +596,18 @@ final class InkSurface: UIView, PKCanvasViewDelegate, PKToolPickerObserver {
     }
 
     private func appendShape(_ stroke: PKStroke) {
+        guard fullScreen else { return commitShape(stroke) }
+        // Reopened sketch canvases can leave a tile blank if the drawing is
+        // replaced inside the drag callback. Let UIKit finish the gesture first.
+        // Keep close and export blocked until the stroke is in the drawing.
+        pendingShapes += 1
+        DispatchQueue.main.async {
+            self.commitShape(stroke)
+            self.pendingShapes -= 1
+        }
+    }
+
+    private func commitShape(_ stroke: PKStroke) {
         var edited = drawing
         edited.strokes.append(stroke)
         replace(edited)
@@ -782,12 +796,12 @@ final class InkSurface: UIView, PKCanvasViewDelegate, PKToolPickerObserver {
 
     func canvasViewDidBeginUsingTool(_ canvasView: PKCanvasView) {
         activate()
-        isDrawing = true
+        usingTool = true
         toolbar.isUserInteractionEnabled = false
     }
 
     func canvasViewDidEndUsingTool(_ canvasView: PKCanvasView) {
-        isDrawing = false
+        usingTool = false
         toolbar.isUserInteractionEnabled = true
     }
 

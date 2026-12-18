@@ -2,14 +2,44 @@ import XCTest
 
 @MainActor
 final class HandwritingTests: XCTestCase {
-    func snapshot(_ title: String) {
-        let preview = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+    @discardableResult
+    func snapshot(_ title: String) -> XCUIScreenshot {
+        let screen = XCUIScreen.main.screenshot()
+        let preview = XCTAttachment(screenshot: screen)
         preview.name = title
         preview.lifetime = .keepAlways
         add(preview)
+        return screen
     }
 
-    func testAssistantSketchAttachment() {
+    // An intact PKDrawing can still be missing a rendered tile. Both arcs
+    // must cross a narrow strip through their centers after the guide exits.
+    private func checkArcVisibility(in app: XCUIApplication, from left: CGPoint, to right: CGPoint) throws {
+        let image = try XCTUnwrap(snapshot("Intersecting arcs").image.cgImage)
+        // The underlying screenshot can be portrait even in landscape. Sample
+        // through the screen center along the long axis in either orientation.
+        let size = CGSize(width: image.width, height: image.height)
+        let scale = max(size.width, size.height) / app.frame.width
+        let reach = max(abs(left.x - app.frame.midX), abs(right.x - app.frame.midX)) + 12
+        let span = size.width > size.height ? CGSize(width: 2 * reach, height: 16)
+                                            : CGSize(width: 16, height: 2 * reach)
+        let strip = CGRect(x: (size.width - span.width * scale) / 2, y: (size.height - span.height * scale) / 2,
+                           width: span.width * scale, height: span.height * scale)
+        let crop = try XCTUnwrap(image.cropping(to: strip))
+        let width = crop.width, height = crop.height
+        let context = try XCTUnwrap(CGContext(data: nil, width: width, height: height,
+            bitsPerComponent: 8, bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue))
+        context.draw(crop, in: CGRect(x: 0, y: 0, width: width, height: height))
+        try withExtendedLifetime(context) {
+            let pixels = try XCTUnwrap(context.data).assumingMemoryBound(to: UInt8.self)
+            let offsets = stride(from: 0, to: width * height * 4, by: 4)
+            XCTAssertTrue(offsets.contains { Int(pixels[$0]) - Int(pixels[$0 + 2]) > 60 }, "红弧中段缺失")
+            XCTAssertTrue(offsets.contains { Int(pixels[$0 + 2]) - Int(pixels[$0]) > 60 }, "蓝弧中段缺失")
+        }
+    }
+
+    func testAssistantSketchAttachment() throws {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .landscapeLeft
         defer { XCUIDevice.shared.orientation = .portrait }
@@ -82,7 +112,7 @@ final class HandwritingTests: XCTestCase {
         XCTAssertTrue(geometry.isSelected)
         app.buttons["橡皮擦"].firstMatch.tap()
         XCTAssertFalse(geometry.isSelected)
-        snapshot("Intersecting arcs")
+        try checkArcVisibility(in: app, from: start.screenPoint, to: other.screenPoint)
         app.buttons["撤销"].firstMatch.tap()
         XCTAssertTrue(attach.isEnabled)
         app.buttons["撤销"].firstMatch.tap()
