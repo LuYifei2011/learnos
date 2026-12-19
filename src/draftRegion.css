@@ -46,7 +46,7 @@
 }
 .region-paper {
   position: relative;
-  height: clamp(160px, 100dvh - 266px, 720px);
+  height: clamp(160px, 100dvh - 324px, 720px);
   overflow: hidden;
   border: 1px solid var(--stroke);
   border-radius: 9px;
@@ -110,4 +110,13 @@
   .region-paper {
     height: clamp(144px, 100dvh - 300px, 620px);
   }
+}
+.region-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.region-actions .btn {
+  flex: 1 1 auto;
+  white-space: nowrap;
 }

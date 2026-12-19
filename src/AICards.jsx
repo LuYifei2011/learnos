@@ -23,7 +23,7 @@ function markDuplicates(rows, existing) {
 }
 
 export default function AICards({
-  spaceId, initial = {}, material, hint, suggestions, ready, configureAI, onClose, onSaved,
+  spaceId, initial = {}, crop, material, hint, suggestions, ready, configureAI, onClose, onSaved,
 }) {
   const path = '/cards/' + spaceId
   const [settings, setSettings] = useState(() => ({
@@ -41,14 +41,15 @@ export default function AICards({
   const [error, setError] = useState('')
   const top = useRef()
   const alert = useRef()
-  const files = useAttachments([], !!busy)
+  const uploadedCrop = useRef()
+  const files = useAttachments([], !!busy, crop ? 1 : 0)
   const refs = useMaterialRefs(materials || (material ? [material] : []), material ? [material.id] : [])
   const { value, selected: names, problem } = cardFormValue(settings)
   const { subject, request, kind, count } = value
   const images = files.attachments.filter(f => f.mime.startsWith('image/'))
   const image = kind === 'image'
   const selected = rows.filter(row => row.selected)
-  const hasSource = request.trim() || names.length || files.attachments.length || refs.ids.length
+  const hasSource = crop || request.trim() || names.length || files.attachments.length || refs.ids.length
   const validCount = Number.isInteger(count) && count >= 1 && count <= maxCardBatch
   const remaining = batch?.settings === settings ? batch.remaining : []
   const locked = !!busy || files.uploading
@@ -107,9 +108,14 @@ export default function AICards({
       const collection = suggestions && !saved ? suggestions : (await api(path + '/list', {
         timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
       })).cards
+      const attachments = files.attachments.map(({ id }) => ({ id }))
+      if (crop) {
+        uploadedCrop.current ??= await api('/attachments', { name: crop.startsWith('data:image/png') ? '手写选区.png' : '手写选区.jpg', dataUrl: crop })
+        attachments.unshift({ id: uploadedCrop.current.id })
+      }
       const { cards, topics } = await api(path + '/generate', {
         ...value, materials: refs.selected.map(({ id, revision }) => ({ id, revision })),
-        attachments: files.attachments.map(({ id }) => ({ id })),
+        attachments,
       })
       setExisting(collection)
       setBatch({ settings, topics, remaining: names.slice(count) })
@@ -133,7 +139,7 @@ export default function AICards({
       showReview(false)
     })
   }
-  const invalidImage = image && (images.length !== 1 || !!refs.ids.length)
+  const invalidImage = image && (images.length + Number(!!crop) !== 1 || !!refs.ids.length)
   return (
     <EditorModal wide title="AI 制卡" hasChanges={changed}
       onClose={locked ? undefined : saved ? () => onSaved('已保存 ' + saved + ' 张记忆卡') : onClose}>
@@ -150,6 +156,10 @@ export default function AICards({
             setRows={change => setRows(current => markDuplicates(change(current), existing))} />
         </> : <div className="stack ai-card-options" inert={!!busy}>
           {saved > 0 && <small role="status">已保存 {saved} 张记忆卡。核对剩余知识点后，可继续生成下一批。</small>}
+          {crop && <div className="stack">
+            <img src={crop} alt="制卡手写选区" style={{ maxWidth: '100%', maxHeight: 140, objectFit: 'contain' }} />
+            <small>生成时只附上这块选区和你在这里添加的资料，其他草稿页不会随卡片发送。</small>
+          </div>}
           <CardFields {...{ spaceId, update, problem }} form={settings} selected={names} suggestions={existing} optional />
           <div className="pair">
             <label className="field">卡片类型

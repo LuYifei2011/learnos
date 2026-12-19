@@ -4,7 +4,6 @@ import { Modal } from './ui'
 import { api } from './api'
 import './attachments.css'
 
-const limit = 6
 const path = (file) => '/attachments/' + file.id
 const image = (file) => file.mime.startsWith('image/')
 
@@ -90,7 +89,8 @@ function dataURL(file) {
   })
 }
 
-export function useAttachments(initial = [], disabled = false) {
+export function useAttachments(initial = [], disabled = false, reserved = 0) {
+  const limit = 6 - reserved
   const [attachments, update] = useState(initial)
   const [uploading, setUploading] = useState(false)
   const [problem, setProblem] = useState()

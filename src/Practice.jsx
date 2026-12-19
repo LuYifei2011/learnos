@@ -47,7 +47,7 @@ import { Blanks } from './Blanks'
 import { OptionNote } from './OptionNote'
 import { QuestionCorrection } from './QuestionCorrection'
 import { draftBook, pageLabel } from '../shared/ink'
-import { MakeCard } from './MakeCard'
+import { MakeCard, CardGenerator } from './MakeCard'
 import { CauseEditor, CauseSummary } from './CauseFields'
 import { Modal, time, sourceName, masteryLabels, adaptiveEndLabel, phaseLabels } from './ui'
 import { LearningPath } from './LearningPath'
@@ -715,6 +715,7 @@ export function Practice({
   const submitted = worksheet && !!session.submittedAt
   const pendingGrade = submitted && items.some(row => !row.result)
   const repairing = item.path?.phase === 'repair'
+  const [cardCrop, setCardCrop] = useState()
   const [modal, setModal] = useState(showWorksheet ? 'sheet' : openCorrection ? 'correction' : '')
   const [target, setTarget] = useState(null)
   const waiting = modal === 'wait'
@@ -1560,6 +1561,10 @@ export function Practice({
                 timeline={item.timeline}
                 onAsk={askFromDraft}
                 onAskRegion={askFromDraft}
+                onCard={image => {
+                  setCardCrop(image)
+                  setModal('regionCard')
+                }}
                 ref={draftRef}
                 active={draftVisible}
                 {...inkProps}
@@ -1595,6 +1600,16 @@ export function Practice({
         save={saveCorrection} onClose={() => setModal('')} />}
       {modal === 'cause' && <CauseEditor cause={item.result.cause} value={item.attribution}
         save={saveAttribution} onClose={() => setModal('')} />}
+      {modal === 'regionCard' && <CardGenerator spaceId={session.spaceId} crop={cardCrop}
+        ready={provider.ready} configureAI={configureAI}
+        initial={{ subject: item.subject || config.subject || '', topic: topicTitle, count: 1,
+          request: '请先核验手写步骤，再提炼成一张能独立复习的卡片。原稿如有误，请在背面说明原因和正确做法。看不清的内容不要猜测。' }}
+        onClose={() => { setModal(''); setCardCrop(null) }}
+        onSaved={message => {
+          setModal('')
+          setCardCrop(null)
+          notify(message || '已保存记忆卡')
+        }} />}
       {(modal === 'card' || modal === 'aiCards') && result && <MakeCard item={item} spaceId={session.spaceId}
         ready={provider.ready} generate={modal === 'aiCards'}
         correction={item.correction} onClose={() => setModal('')}

@@ -117,6 +117,7 @@ export function Ink({
   work,
   onAsk,
   onAskRegion,
+  onCard,
   drawings,
   onReplay,
   ref,
@@ -959,6 +960,7 @@ export function Ink({
                     switchView(open)
                   }}
                   onAsk={onAskRegion}
+                  onCard={onCard}
                 />
               )}
             </>

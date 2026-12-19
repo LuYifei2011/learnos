@@ -9,6 +9,12 @@ import { Modal } from './ui'
 import { useDark } from './theme'
 import './draftRegion.css'
 
+const shortcuts = [
+  ['检查错误', '请检查选区内的推导和计算，指出最早出错的一步并解释原因。如果没有错误，请说明判断依据。'],
+  ['转 LaTeX', '请按原来的行序将选区中的手写公式转成可复制的 LaTeX 源码，放在代码块中。看不清的符号单独标明。'],
+  ['解释这一步', '请解释选区内这一步用到的条件、公式和中间过程，暂时不要给出后续答案。'],
+]
+
 function revision(page, events) {
   const edits = events.filter(e => e.layer === 'draft' && e.page === page && e.type !== 'page')
   return { page, count: edits.length, at: edits.at(-1)?.at }
@@ -75,7 +81,7 @@ function snapshot(strokes, region) {
   }
 }
 
-function DraftRegion({ book, page, log, strokes, close, onAsk }) {
+function DraftRegion({ book, page, log, strokes, close, onCard, onAsk }) {
   const canvas = useRef(null)
   const drag = useRef(null)
   const dark = useDark()
@@ -143,7 +149,7 @@ function DraftRegion({ book, page, log, strokes, close, onAsk }) {
     drag.current = null
   }
 
-  function confirm() {
+  function confirm(message, card = false) {
     if (!region || drag.current) return
     let image
     try {
@@ -153,7 +159,8 @@ function DraftRegion({ book, page, log, strokes, close, onAsk }) {
     }
     // Remove the modal's inert backdrop before focusing the chat input.
     flushSync(close)
-    onAsk({ ...revision(page, log), ...region, image }, prompt)
+    if (card) onCard(image)
+    else onAsk({ ...revision(page, log), ...region, image }, message)
   }
 
   return (
@@ -184,6 +191,11 @@ function DraftRegion({ book, page, log, strokes, close, onAsk }) {
             }} />
           )}
         </div>
+        <div className="region-actions">
+          {shortcuts.map(([label, message]) =>
+            <button key={label} className="btn" disabled={!region} onClick={() => confirm(message)}>{label}</button>)}
+          {onCard && <button className="btn" disabled={!region} onClick={() => confirm('', true)}>制作复习卡</button>}
+        </div>
         <div className="region-prompt">
           <select aria-label="追问方式" value={prompt} onChange={e => setPrompt(e.target.value)}>
             <option value="">自己提问</option>
@@ -193,9 +205,9 @@ function DraftRegion({ book, page, log, strokes, close, onAsk }) {
             <option>帮我检查计算</option>
             <option>把这一步转成 LaTeX</option>
           </select>
-          <button type="button" className="btn primary" disabled={!region} onClick={confirm}>加入追问</button>
+          <button type="button" className="btn primary" disabled={!region} onClick={() => confirm(prompt)}>加入追问</button>
         </div>
-        <small className="muted">发送时会附上选区特写、各页最新草稿、题面圈画和手写答案。</small>
+        <small className="muted">追问发送时附上选区、各页草稿、圈画和手写答案。制卡仅带入选区。</small>
       </div>
     </Modal>
   )
