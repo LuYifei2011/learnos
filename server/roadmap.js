@@ -35,7 +35,7 @@ function materialData(row, position) {
 // A prerequisite error is a hypothesis until it recurs or is directly tested.
 // Old papers are placed at exam time. Wrong answers on the same paper take
 // precedence over correct ones, regardless of the order of its rows.
-function assess(node) {
+function assess(node, onChange) {
   const evidence = node.evidence
   evidence.sort((a, b) => a.at - b.at || Number(a.outcome === 'wrong') - Number(b.outcome === 'wrong'))
   let status = 'unseen'
@@ -46,11 +46,11 @@ function assess(node) {
   const suspected = new Set()
   const attempted = new Set()
   const mistakes = new Map()
-  for (const item of evidence) {
+  function apply(item) {
     const { outcome, sourceKey, clue, itemId } = item
     delete item.sourceKey
     delete item.itemId
-    if (outcome === 'unstudied' || outcome === 'unknown') continue
+    if (outcome === 'unstudied' || outcome === 'unknown') return
     const repeated = attempted.has(sourceKey)
     attempted.add(sourceKey)
     if (outcome === 'correct') {
@@ -59,7 +59,7 @@ function assess(node) {
         // demonstrating transfer or clearing other errors on the topic.
         mistakes.delete(sourceKey)
         item.repeat = true
-        continue
+        return
       }
       mistakes.clear()
       passes.add(sourceKey)
@@ -68,7 +68,7 @@ function assess(node) {
       reason = status === 'steady'
         ? `近期连续通过 ${passes.size} 道不同题目，可间隔复测。`
         : `近期通过 ${passes.size} 道不同题目，再做变式验证。`
-      continue
+      return
     }
 
     passes.clear()
@@ -92,6 +92,11 @@ function assess(node) {
       status = 'verify'
       reason = '这次作答不足以证明独立掌握。'
     }
+  }
+  for (const item of evidence) {
+    const before = status
+    apply(item)
+    if (!node.excluded && before !== status) onChange?.(node, item, before, status)
   }
   node.status = node.excluded ? 'unseen' : status
   if (node.status === 'review' && mistakes.size) node.retryId = [...mistakes.values()].at(-1)
@@ -185,7 +190,9 @@ export function generationCatalog(db, userId, spaceId, config, materials) {
   }
 }
 
-export function roadmap(db, core, userId, spaceId, parentChange) {
+// A weekly report observes this same replay, including alias resolution, old
+// papers and prerequisite clues, without adding private fields to map responses.
+export function roadmap(db, core, userId, spaceId, parentChange, history) {
   core.space(userId, spaceId)
   const materials = materialSkills(db, spaceId)
   const { resolve, names } = aliasResolver(materials)
@@ -257,25 +264,41 @@ export function roadmap(db, core, userId, spaceId, parentChange) {
   }
 
   const attempts = db.prepare(`
-    SELECT a.id itemId, a.practiceId, a.position, a.submittedAt, a.snapshot, a.result, a.state,
+    SELECT a.id itemId, a.practiceId, a.position, a.submittedAt, a.snapshot, a.result, a.state, a.excluded,
       p.config ->> 'target' target, p.config ->> 'topic' topic,
       coalesce(a.result ->> 'assisted', EXISTS (SELECT 1 FROM journal j WHERE j.itemId=a.id AND j.kind='chat'
         AND NOT coalesce(j.entry ->> 'after',0))) assisted
     FROM practice p JOIN attempts a ON p.id=a.practiceId
     WHERE p.userId=? AND p.spaceId=? AND a.result IS NOT NULL ORDER BY a.submittedAt, a.rowid
   `).iterate(userId, spaceId)
+  const branchOrigins = new Map()
+  const seen = history && new Set()
   for (const row of attempts) {
+    if (row.excluded && !history) continue
     const snapshot = JSON.parse(row.snapshot)
     const { title, path, question, subject = '' } = snapshot
+    const sourceKey = snapshot.questionKey || questionKey(question)
+    // Seeing a solution makes an identical retry a repeat even if its grade
+    // is discarded. Retain only the problem identity, never the assessment.
+    const identity = history && JSON.stringify([subject, sourceKey])
+    const repeat = seen?.has(identity)
+    seen?.add(identity)
+    if (row.excluded) continue
     const topic = topicsOf(snapshot)[0] || row.topic
     const result = JSON.parse(row.result)
-    const outcome = practiceOutcome(row, result, JSON.parse(row.state))
+    const state = JSON.parse(row.state)
+    const outcome = practiceOutcome(row, result, state)
     const evidence = {
       kind: 'practice', title, detail: result.feedback, at: row.submittedAt, outcome,
       sessionId: row.practiceId, position: row.position, itemId: row.itemId,
-      sourceKey: snapshot.questionKey || questionKey(question),
+      sourceKey,
     }
-    if (!topic) {
+    const main = topic && point(subject, topic)
+    if (!result.skipped) history?.practice({
+      subject, topic: main?.topic || '', kind: question.kind, elapsed: state.elapsed,
+      assisted: row.assisted, result, evidence, repeat,
+    })
+    if (!main) {
       if (result.gap) {
         gapPoint(subject, result.gap, 'practice').evidence.push({
           ...evidence, outcome: 'verify', clue: true, detail: result.gap.evidence,
@@ -283,10 +306,13 @@ export function roadmap(db, core, userId, spaceId, parentChange) {
       }
       continue
     }
-    const main = point(subject, topic)
     main.evidence.push(evidence)
-    if (result.gap) addClue(main, result.gap, evidence)
-    if (!main.excluded && path?.phase === 'return' && outcome === 'correct') {
+    if (result.gap) {
+      addClue(main, result.gap, evidence)
+      if (path) branchOrigins.set(row.practiceId + '/' + row.position, result.gap.focus)
+    }
+    if (!main.excluded && path?.phase === 'return' && outcome === 'correct' &&
+        branchOrigins.get(row.practiceId + '/' + path.origin) === path.focus) {
       const verified = point(subject, path.focus)
       if (verified !== main) verified.evidence.push({ ...evidence, indirect: true, title: '主线回测 · ' + title })
     }
@@ -304,7 +330,7 @@ export function roadmap(db, core, userId, spaceId, parentChange) {
     }
   }
 
-  for (const node of nodes.values()) assess(node)
+  for (const node of nodes.values()) assess(node, history?.change)
   const manual = db.prepare('SELECT topicId,parentId FROM roadmap_parents WHERE userId=? AND spaceId=?')
     .all(userId, spaceId).map(({ topicId, parentId }) => [topicId, parentId])
   const keepEdge = applyParents(nodes, resolve, parents, new Map(manual), parentChange)

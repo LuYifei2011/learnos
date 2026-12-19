@@ -27,8 +27,8 @@ export function hasAnswer(state, events = []) {
   )
 }
 
-export function needsReview({ result, uncertain }) {
-  return !!result && !result.skipped && (
+export function needsReview({ result, uncertain, excluded }) {
+  return !excluded && !!result && !result.skipped && (
     result.correct === false || result.mastery === 'review' || !!uncertain || !!result.assisted
   )
 }

@@ -182,7 +182,7 @@ function learningContext(db, core, userId, spaces) {
     json_extract(a.snapshot,'$.title') AS title, json_extract(a.snapshot,'$.subject') AS subject,
     json_extract(a.snapshot,'$.tags') AS tags
     FROM attempts a JOIN practice p ON p.id=a.practiceId
-    WHERE p.userId=? AND p.spaceId IN (SELECT value FROM json_each(?))
+    WHERE p.userId=? AND p.spaceId IN (SELECT value FROM json_each(?)) AND a.excluded=0
     ORDER BY a.submittedAt DESC`
     )
     .iterate(userId, JSON.stringify([...names.keys()]))

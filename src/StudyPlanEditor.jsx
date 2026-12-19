@@ -6,7 +6,7 @@ import { statusLabel, topicIndex } from './TopicTree'
 import { learningDirectory, routeSteps } from '../shared/directory'
 import { bookLabels } from '../shared/chapters'
 import { searchText } from '../shared/topics'
-import { isRestDay } from '../shared/studyDays'
+import { isRestDay, shiftDate, weekStart } from '../shared/studyDays'
 import './roadmap.css'
 import './studyPlanEditor.css'
 
@@ -155,19 +155,115 @@ function goalError(goal, original, today) {
   if (goal.date < today && goal.date !== original?.date) return '请选择今天或之后的考试日期。'
 }
 
-export function StudyPlanEditor({ settings, nodes, today, calendar, save, onClose, initialGoalId }) {
+function usePlanHours(settings, nodes) {
   const [minutes, setMinutes] = useState(String(settings.minutes))
   const [weekend, setWeekend] = useState(String(settings.weekendMinutes))
-  const [dayOverrides, setDayOverrides] = useState(settings.dayOverrides)
   const [priority, setPriority] = useState(settings.priority)
+  const subjects = new Set(nodes.map(n => n.subject).filter(Boolean))
+  return {
+    values: { minutes: Number(minutes), weekendMinutes: Number(weekend), priority },
+    changed: minutes !== String(settings.minutes) || weekend !== String(settings.weekendMinutes) || priority !== settings.priority,
+    fields: (
+      <div className="plan-hours">
+        <label className="field">工作日（分钟）
+          <input type="number" inputMode="numeric" min="5" max="240" required value={minutes}
+            onChange={e => setMinutes(e.target.value)} />
+        </label>
+        <label className="field">非工作日（分钟）
+          <input type="number" inputMode="numeric" min="5" max="240" required value={weekend}
+            onChange={e => setWeekend(e.target.value)} />
+        </label>
+        <label className="field">优先学科
+          <select value={priority} onChange={e => setPriority(e.target.value)}>
+            <option value="">不限学科</option>
+            {priority && !subjects.has(priority) && <option value={priority}>{priority}（已失效）</option>}
+            {[...subjects].map(s => <option key={s}>{s}</option>)}
+          </select>
+        </label>
+      </div>
+    ),
+  }
+}
+
+export function WeekPlanEditor({ day, current = false, onClose }) {
+  // Keep the week and version that were actually presented to the learner.
+  const [{ plan, map }] = useState(day)
+  const { today, settings, version, calendar } = plan
+  const start = shiftDate(weekStart(today), current ? 0 : 7)
+  const override = settings.weekOverrides[start]
+  const hours = usePlanHours(override || settings, map.nodes.filter(n => n.planExcluded != null))
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [restore, setRestore] = useState(false)
+  const preview = restore ? settings : hours.values
+  const days = Array.from('一二三四五六日', (label, i) => {
+    const date = shiftDate(start, i)
+    const rest = isRestDay(date, settings.dayOverrides, calendar.days)
+    const value = rest ? preview.weekendMinutes : preview.minutes
+    const minutes = date < today ? 0 : Number.isInteger(value) && value >= 5 && value <= 240 ? value : null
+    return { label, date, rest, minutes }
+  })
+  const total = days.every(d => d.minutes != null) && days.reduce((sum, d) => sum + d.minutes, 0)
+  async function submit(e) {
+    e.preventDefault()
+    setBusy(true)
+    setError('')
+    try {
+      const week = { start, current, hours: restore ? null : hours.values }
+      await day.update('/day', { version, week }, 'PUT')
+      onClose()
+    } catch (err) {
+      setBusy(false)
+      setError(err.message)
+    }
+  }
+  return (
+    <EditorModal title={current ? '调整本周计划' : '调整下周计划'} hasChanges={() => restore || hours.changed}
+      onClose={busy ? undefined : onClose}>
+      <form className="plan-editor" onSubmit={submit} onChange={() => setError('')}>
+        <fieldset className="stack" disabled={busy}>
+          <div className="row spread wrap">
+            <strong>{start} 至 {days.at(-1).date}</strong>
+            {!!override && <button type="button" className="link" onClick={() => setRestore(!restore)}>
+              {restore ? '继续单独设置' : '恢复常规计划'}
+            </button>}
+          </div>
+          {restore ? <p>保存后恢复常规计划，工作日 {settings.minutes} 分钟，非工作日 {settings.weekendMinutes} 分钟，
+            {settings.priority ? settings.priority + '优先' : '不限学科'}。</p> : hours.fields}
+          <small className="muted">仅在这一周生效，沿用假期、调休和考试范围。</small>
+          <div className="plan-week">
+            {days.map(({ label, date, rest, minutes }) =>
+              <div key={date} data-rest={rest || undefined}>
+                <span>周{label}</span>
+                <span>{date.slice(5).replace('-', '/')}</span>
+                <b>{minutes || '—'}</b>
+                <span>{date < today ? '已过' : rest ? '休息' : '工作'}</span>
+              </div>)}
+          </div>
+          <small className="muted">{total ? (current ? '从今天起' : '下周') + '可用 ' + total + ' 分钟，每天按当日学情安排任务。'
+            : '学习时长需为 5–240 分钟的整数。'}</small>
+        </fieldset>
+        <div className="plan-editor-actions">
+          {error && <p className="error" role="alert">{error}</p>}
+          <div className="row spread">
+            <small className="muted">{current ? '保存后重排今日任务，同考点练习仍计入进度。' : '不改变今天的任务和常规设置。'}</small>
+            <button className="btn primary" type="submit" disabled={busy}>{busy ? '正在保存…' : '保存计划'}</button>
+          </div>
+        </div>
+      </form>
+    </EditorModal>
+  )
+}
+
+export function StudyPlanEditor({ settings, nodes, today, calendar, save, onClose, initialGoalId }) {
+  const hours = usePlanHours(settings, nodes)
+  const [dayOverrides, setDayOverrides] = useState(settings.dayOverrides)
   const addFirst = initialGoalId === 'new' && nodes.length > 0 && settings.goals.length < 12
   const [goals, setGoals] = useState(() => addFirst ? [newGoal(), ...settings.goals] : settings.goals)
   const [active, setActive] = useState(addFirst ? goals[0].id : initialGoalId)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const subjects = new Set(nodes.map(n => n.subject).filter(Boolean))
-  const changed = () => minutes !== String(settings.minutes) || weekend !== String(settings.weekendMinutes) ||
-    JSON.stringify(dayOverrides) !== JSON.stringify(settings.dayOverrides) || priority !== settings.priority ||
+  const changed = () => hours.changed || JSON.stringify(dayOverrides) !== JSON.stringify(settings.dayOverrides) ||
     JSON.stringify(goals.filter(g => g.name || g.date || g.topicIds.length)) !== JSON.stringify(settings.goals)
   function add() {
     const goal = newGoal()
@@ -189,7 +285,7 @@ export function StudyPlanEditor({ settings, nodes, today, calendar, save, onClos
     setError('')
     try {
       await save({
-        minutes: Number(minutes), weekendMinutes: Number(weekend), dayOverrides, priority,
+        ...hours.values, dayOverrides,
         goals: goals.map(g => ({ ...g, name: g.name.trim() })),
       })
     } catch (err) {
@@ -201,23 +297,9 @@ export function StudyPlanEditor({ settings, nodes, today, calendar, save, onClos
     <EditorModal title="学习计划设置" hasChanges={changed} onClose={busy ? undefined : onClose}>
       <form className="plan-editor" onSubmit={submit} onChange={() => setError('')}>
         <fieldset className="stack" disabled={busy}>
-          <div className="plan-hours">
-            <label className="field">工作日（分钟）
-              <input type="number" inputMode="numeric" min="5" max="240" required value={minutes}
-                onChange={e => setMinutes(e.target.value)} />
-            </label>
-            <label className="field">非工作日（分钟）
-              <input type="number" inputMode="numeric" min="5" max="240" required value={weekend}
-                onChange={e => setWeekend(e.target.value)} />
-            </label>
-            <label className="field">优先学科
-              <select value={priority} onChange={e => setPriority(e.target.value)}>
-                <option value="">不限学科</option>
-                {priority && !subjects.has(priority) && <option value={priority}>{priority}（已失效）</option>}
-                {[...subjects].map(s => <option key={s}>{s}</option>)}
-              </select>
-            </label>
-          </div>
+          {hours.fields}
+          {Object.keys(settings.weekOverrides).length > 0 &&
+            <small className="muted">这里设置常规计划。已有单周安排时，当周优先采用单周设置。</small>}
           <small className="muted">自动识别中国大陆放假和调休安排。学校另有安排时，手动调整优先。</small>
           <DateExceptions key={today} today={today} calendar={calendar} overrides={dayOverrides} update={setDayOverrides} />
           <div className="row spread wrap">

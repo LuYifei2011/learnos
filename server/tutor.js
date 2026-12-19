@@ -72,7 +72,7 @@ export function assetURLs(data) {
   return [...new Set(JSON.stringify(data).match(/\/api\/assets\/[\da-f-]{36}/gi) || [])]
 }
 
-function privateURLs(data) {
+export function privateURLs(data) {
   return [...new Set(JSON.stringify(data).match(/\/api\/attachments\/[\da-f-]{36}/gi) || [])]
 }
 
@@ -440,7 +440,7 @@ export function validInkPage(question, layer, page) {
 }
 
 // Keep the journal intact for replay. Older clients and saved worksheets may include intermediate images.
-function submission(item, captures) {
+export function submission(item, captures) {
   if (
     !Array.isArray(captures) ||
     captures.length > 118 ||
@@ -492,7 +492,7 @@ function submission(item, captures) {
   return { answer, handwritten, missing, captures: frames, pages, counts }
 }
 
-function missingFrames({ pages, captures }) {
+export function missingFrames({ pages, captures }) {
   return [...pages].some(([key, at]) => !captures.some(
     (c) => c.layer + '/' + (c.page ?? 1) === key && (c.at === undefined || c.at === at)
   ))
@@ -506,7 +506,7 @@ export function worksheetFrames(item, frames) {
   return current.captures
 }
 
-const blankTask =
+export const blankTask =
   'handwritten 列出手写作答的空号，从 1 开始。这些空在 answer 中为 null，只能从 imageOrder 中 layer=blank、page=对应空号的图片辨认，其余空以 answer 中的文字为准。' +
   '手写答案图是最终作答，无须包含推导。看不清或未附图时直接说明，禁止根据参考答案、草稿或之前的对话猜测学生写了什么。'
 
@@ -588,7 +588,7 @@ export async function hint({
   }
 }
 
-function requiresReasoning(question, request) {
+export function requiresReasoning(question, request) {
   if (question.requiresReasoning === true) return true
   // Older questions may express a process requirement only in the prompt.
   const prompts = [request, question.prompt, ...(question.blocks || []).map((b) => b.text)]

@@ -1,10 +1,29 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { setup } from '../fixtures/server.js'
+import { adaptiveProgress } from '../shared/adaptive.js'
 
 const topic = '一元一次方程'
 const gap = { focus: '移项变号', evidence: '把左边的 +1 移到右边仍写成 +1。' }
 const error = { gap, correct: false, reasoningValid: false, mastery: 'review', feedback: '移项需要变号。' }
+
+test('excluding a gap preserves earlier main passes and the positions and cost of later questions', () => {
+  const passed = { result: { correct: true }, independent: true, path: { phase: 'main', focus: topic } }
+  const mistake = { result: error, path: passed.path }
+  const first = { ...mistake, excluded: true }
+  const repair = { ...passed, path: { phase: 'repair', focus: gap.focus, origin: 1 } }
+  const config = { topic, count: 5 }
+  const items = [passed, first, repair]
+  const progress = adaptiveProgress(config, items)
+  assert.equal(progress.streak, 1)
+  assert.deepEqual(progress.next, { phase: 'main', focus: topic })
+  items.push(mistake)
+  assert.deepEqual(adaptiveProgress(config, items).next, { phase: 'return', focus: gap.focus, origin: 3 })
+  items.push({ ...passed, path: { phase: 'return', focus: gap.focus, origin: 3 }, excluded: true })
+  const end = adaptiveProgress(config, items)
+  assert.equal(end.reason, 'limit')
+  assert.deepEqual(end.unresolved, [{ focus: gap.focus, origin: 3 }])
+})
 
 async function exercise(t, count = 12) {
   const model = {

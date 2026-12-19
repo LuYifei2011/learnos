@@ -24,6 +24,24 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
 }
+.plan-week {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 3px;
+  font-size: var(--type-13);
+  font-variant-numeric: tabular-nums;
+}
+.plan-week > div {
+  display: grid;
+  text-align: center;
+  gap: 4px;
+  padding: 8px 0;
+  border-radius: 8px;
+  background: var(--bar);
+  color: var(--secondary);
+}
+.plan-week b { font-size: var(--type-17); }
+.plan-week [data-rest] { color: var(--blue); background: var(--tint); }
 .plan-exceptions summary {
   color: var(--blue);
   cursor: pointer;

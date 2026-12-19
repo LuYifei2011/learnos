@@ -7,6 +7,7 @@ import './history.css'
 const pageSize = 60
 const filters = {
   sessions: '全部练习', all: '全部题目', mistakes: '错题', flag: '已标记', uncertain: '不确定',
+  disputes: '纠错待处理', resolved: '纠错已解决',
   open: '未提交', pending: '待批改', ...masteryLabels,
 }
 
@@ -43,9 +44,10 @@ export function SessionList({ sessions, resume }) {
 }
 
 function QuestionInfo({ record }) {
-  const { session, result, submittedAt, flag, path, tags, position } = record
+  const { session, result, submittedAt, flag, path, tags, position, correction, excluded } = record
   const detail = [subjectOf(record), tags[0] || session.config.topic, '第 ' + (position + 1) + ' 题',
-    path && phaseLabels[path.phase], time(record.elapsed)]
+    path && phaseLabels[path.phase], time(record.elapsed),
+    correction && (correction.status === 'open' ? filters.disputes : filters.resolved), correction?.category]
   const verdict = !result ? (submittedAt != null ? '待批改' : '未提交') :
     result.skipped ? (session.config.worksheet ? '未作答' : '还不会') :
     result.correct === false ? '答错' : result.reasoningValid === false ? '推导有误' :
@@ -57,8 +59,8 @@ function QuestionInfo({ record }) {
         <small>{detail.filter(Boolean).join(' · ')}</small>
       </div>
       <div className="history-verdict">
-        <span className={isMistake(record) ? 'error' : result?.mastery || 'muted'}>
-          {[verdict, masteryLabels[result?.mastery]].filter(Boolean).join(' · ')}
+        <span className={excluded ? 'muted' : isMistake(record) ? 'error' : result?.mastery || 'muted'}>
+          {excluded && result ? '不计学情' : [verdict, masteryLabels[result?.mastery]].filter(Boolean).join(' · ')}
         </span>
         <small>{studyDate.format(submittedAt ?? session.updatedAt)}</small>
       </div>
@@ -158,7 +160,7 @@ export function History({ records, places, placeKey, resume, retry, busy }) {
       </div>
       <div className="history-filters" role="group" aria-label="筛选记录">
         {Object.entries(filters).map(([key, label]) => {
-          if (key === 'pending' && !groups.pending.length && filter !== key) return null
+          if (['pending', 'disputes', 'resolved'].includes(key) && !groups[key].length && filter !== key) return null
           return (
             <button key={key} aria-pressed={!onlySelected && key === filter}
               disabled={!!selection && key === 'sessions'} onClick={() => change(key)}>
@@ -199,7 +201,7 @@ export function History({ records, places, placeKey, resume, retry, busy }) {
           }}><ListChecks />选题重练</button>
         )}
       </div>
-      {selection ? <small className="history-hint">按勾选顺序重练已批改的原题，使用参考答案核对或自评。</small> :
+      {selection ? <small className="history-hint">按勾选顺序重练，有订正版时采用订正版。使用参考答案核对或自评。</small> :
         mistakes && <small className="history-hint">错题包括答案或推导有误的作答。待重练仅保留每道题最近一次错误，之后独立答对即移出。</small>}
       {!visible.length ? (
         <div className="report-empty">

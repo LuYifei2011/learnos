@@ -40,10 +40,13 @@ import { Library, Preview } from './Library'
 import { AISettings, ChatGPTSignIn } from './AISettings'
 import { Practice } from './Practice'
 import { Report } from './Report'
+import { WeekPlan } from './WeekPlan'
 import { needsReview } from '../shared/worksheet'
 import { usePageHistory } from './usePageHistory'
 
 if (window.webkit?.messageHandlers?.learnOS) document.documentElement.dataset.ipad = ''
+
+const StudyTrends = lazy(() => import('./StudyTrends').then(module => ({ default: module.StudyTrends })))
 
 const pages = [
   ['dashboard', LayoutGrid, '学习概览'],
@@ -75,13 +78,16 @@ function App() {
   const beforeLeave = useRef(null)
   const mapPlaces = useRef(new Map())
   const historyPlaces = useRef(new Map())
+  const trendPlaces = useRef(new Map())
   const libraryPlaces = useRef(new Map())
   const timeout = useRef()
   const noticeVersion = useRef(0)
   const actions = useRef()
+  const section = page === 'trends' ? 'history' : page
+  const pageTitle = page === 'trends' ? '学习趋势与周报' : pages.find(([key]) => key === page)[2]
   useEffect(() => {
-    document.title = 'LearnOS · ' + pages.find(([key]) => key === page)[2]
-  }, [page])
+    document.title = 'LearnOS · ' + pageTitle
+  }, [pageTitle])
   useEffect(() => {
     if (!menu) return
     const outside = (e) => {
@@ -141,7 +147,7 @@ function App() {
       setMaterials(await api('/spaces/' + id + '/materials'))
       setReference(null)
       setExamTarget(null)
-    } else if (next !== 'library') {
+    } else if (next !== 'library' && next !== 'trends') {
       const list = await api('/study/' + id)
       if (next === 'practice') {
         const selected = list.find(s => s.id === target?.session)
@@ -173,7 +179,7 @@ function App() {
       const saved = initial && history.state?.userId === info.user.id &&
         info.spaces.some(s => s.id === history.state.spaceId) ? history.state : null
       const selected = saved?.spaceId ?? localStorage.getItem('space/' + info.user.id)
-      const route = initial && pages.find(([key]) => key === location.hash.slice(1))?.[0]
+      const route = initial && (location.hash === '#trends' ? 'trends' : pages.find(([key]) => key === location.hash.slice(1))?.[0])
       const query = new URLSearchParams(location.search)
       await refreshAI()
       await load(route || 'dashboard', info.spaces.find((s) => s.id === selected)?.id || info.spaces[0].id, info, saved)
@@ -294,8 +300,8 @@ function App() {
             {pages.map(([key, Icon, label]) => (
               <button
                 key={key}
-                aria-current={page === key ? 'page' : undefined}
-                className={page === key ? 'current' : ''}
+                aria-current={section === key ? 'page' : undefined}
+                className={section === key ? 'current' : ''}
                 onClick={() => navigate(key)}
               >
                 <Icon />
@@ -319,16 +325,16 @@ function App() {
               aria-expanded={menu === 'pages'}
               onClick={() => setMenu(menu === 'pages' ? '' : 'pages')}
             >
-              {pages.find(([key]) => key === page)[2]}
+              {pageTitle}
               <ChevronDown size={14} />
             </button>
             {menu === 'pages' && (
               <nav className="popover mobile-pages-menu" aria-label="切换页面">
                 {pages.map(([key, Icon, label]) => (
-                  <button key={key} aria-current={page === key ? 'page' : undefined} onClick={() => navigate(key)}>
+                  <button key={key} aria-current={section === key ? 'page' : undefined} onClick={() => navigate(key)}>
                     <Icon />
                     {label}
-                    {key === page && <Check className="ml blue" />}
+                    {key === section && <Check className="ml blue" />}
                   </button>
                 ))}
               </nav>
@@ -454,6 +460,14 @@ function App() {
             showMap={() => navigate('dashboard')}
           />
         )}
+        {page === 'trends' && (
+          <Suspense fallback={<p className="muted">正在打开周报…</p>}>
+            <StudyTrends key={user.id + spaceId} {...{ spaceId, configureAI, busy }} ready={provider.ready}
+              places={trendPlaces.current} placeKey={user.id + '/' + spaceId}
+              openEvidence={target => openStudyItem({ spaceId, target })}
+              adjustPlan={() => setModal('weekPlan')} />
+          </Suspense>
+        )}
         {['dashboard', 'history'].includes(page) && (
           <Report
             key={user.id + spaceId + page}
@@ -469,6 +483,7 @@ function App() {
           />
         )}
       </main>
+      {modal === 'weekPlan' && <WeekPlan spaceId={spaceId} onClose={() => setModal('')} />}
       {modal === 'material' && (
         <Preview item={preview} onClose={() => setModal('')} ask={askMaterial} practice={practiceMaterial} />
       )}

@@ -62,14 +62,14 @@ function sourcePaper(db, userId, spaceId, config) {
       .get(config.followupOf, userId, spaceId)
     if (!row) throw fail('找不到这份练习。', 404)
     const source = JSON.parse(row.config)
-    const attempts = db.prepare('SELECT position,snapshot,state,result FROM attempts WHERE practiceId=? ORDER BY position')
+    const attempts = db.prepare('SELECT position,snapshot,state,result,excluded FROM attempts WHERE practiceId=? ORDER BY position')
       .all(config.followupOf)
     if (!source.worksheet || attempts.length !== source.count || attempts.some(i => !i.result))
       throw fail('整份练习批改完成后才能规划补练。')
     const title = [source.subject, source.topic].filter(Boolean).join(' · ') || '上次练习'
     const items = attempts.flatMap(row => {
       const result = JSON.parse(row.result), state = JSON.parse(row.state)
-      if (!needsReview({ result, uncertain: state.uncertain })) return []
+      if (!needsReview({ result, uncertain: state.uncertain, excluded: row.excluded })) return []
       const { subject, tags, question } = JSON.parse(row.snapshot)
       return [{
         number: String(row.position + 1), subject, topic: tags[0] || source.topic, gap: result.gap,

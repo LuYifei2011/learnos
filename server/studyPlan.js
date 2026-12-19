@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { canSchedule, covered, dailySchedule, unstudied } from './dailySchedule.js'
-import { dailyMinutes, isWeekend } from '../shared/studyDays.js'
+import { dailyMinutes, isWeekend, shiftDate, weekStart } from '../shared/studyDays.js'
 import { holidayCalendar } from './holidayCalendar.js'
 
 function check(valid, message, status = 400) {
@@ -36,6 +36,15 @@ function overrides(input, today, previous = {}) {
   return Object.fromEntries(Object.entries(days).filter(([date]) => date >= today))
 }
 
+function schedule(input, previous, nodes) {
+  const { minutes, weekendMinutes, priority } = input || {}
+  check([minutes, weekendMinutes].every(m => Number.isInteger(m) && m >= 5 && m <= 240),
+    '工作日和非工作日的学习时长均需为 5–240 分钟的整数')
+  check(priority === '' || priority === previous.priority || nodes.some(n => n.subject === priority),
+    '请选择当前学习地图中的学科')
+  return { minutes, weekendMinutes, priority }
+}
+
 function validate(input, previous, nodes, today) {
   // Older clients send a single value. Keep a previously configured split
   // when an older page saves an unrelated change such as an exam title.
@@ -43,11 +52,8 @@ function validate(input, previous, nodes, today) {
     minutes, priority, goals,
     weekendMinutes = minutes === previous.minutes ? previous.weekendMinutes : minutes,
   } = input || {}
-  check([minutes, weekendMinutes].every(m => Number.isInteger(m) && m >= 5 && m <= 240),
-    '工作日和非工作日的学习时长均需为 5–240 分钟的整数')
+  const hours = schedule({ minutes, weekendMinutes, priority }, previous, nodes)
   const dayOverrides = overrides(input, today, previous.dayOverrides)
-  check(priority === '' || priority === previous.priority || nodes.some(n => n.subject === priority),
-    '请选择当前学习地图中的学科')
   check(Array.isArray(goals) && goals.length <= 12, '最多可设置 12 项考试')
   const used = new Set()
   const available = new Set(nodes.filter(n => n.planExcluded != null).map(n => n.id))
@@ -65,7 +71,7 @@ function validate(input, previous, nodes, today) {
     check(topicIds.every(key => available.has(key) || known.has(key)), '考试范围已变化，请刷新学习概览再选择')
     return { id, name: name.trim(), date, topicIds: [...new Set(topicIds)] }
   })
-  return { minutes, weekendMinutes, dayOverrides, priority, goals: exams }
+  return { ...hours, dayOverrides, goals: exams }
 }
 
 // Keep the practice link out of the AI request and reusable practice settings.
@@ -95,6 +101,16 @@ export function initStudyPlan(db, ai, holidays) {
   const store = db.prepare(`INSERT INTO study_plans VALUES(?,?,?,?,?,?)
     ON CONFLICT(userId,spaceId) DO UPDATE SET settings=excluded.settings, version=excluded.version,
       day=excluded.day, tasks=excluded.tasks`)
+  const source = db.prepare('SELECT practiceId,position FROM attempts WHERE id=?')
+
+  function stillWrong(node, retryId) {
+    // A newer attempt may change the suggested retry without invalidating
+    // yesterday's mistake. Match its exact position in this learner's map.
+    if (node.retryId === retryId) return true
+    const row = source.get(retryId)
+    return row && node.evidence.some(e => e.kind === 'practice' && e.outcome === 'wrong' &&
+      e.sessionId === row.practiceId && e.position === row.position)
+  }
 
   // The caller has just read this learner's roadmap and checked membership.
   return function studyDay(req, map, format = calendar(req.body?.timeZone)) {
@@ -108,6 +124,8 @@ export function initStudyPlan(db, ai, holidays) {
     const stored = row ? JSON.parse(row.settings) : { minutes: 45, priority: '', goals: [] }
     let settings = { ...stored, dayOverrides: overrides(stored, today) }
     settings.weekendMinutes ??= settings.minutes
+    const monday = weekStart(today)
+    const weeks = Object.fromEntries(Object.entries(stored.weekOverrides || {}).filter(([start]) => start >= monday))
     delete settings.swappedDates
     delete settings.scheduledMinutes
     let version = row?.version || 0
@@ -118,11 +136,22 @@ export function initStudyPlan(db, ai, holidays) {
         node.planCovered = covered(node)
       } else if (node.subject && unstudied(node)) node.planExcluded = true
     }
+    let replan = editing
     if (editing) {
       check(req.body.version === version, '计划已在其他页面更新，请刷新后再调整', 409)
-      settings = validate(req.body.settings, settings, nodes, today)
+      if (req.body.week !== undefined) {
+        const { start, current, hours } = req.body.week || {}
+        // A dialog left open across midnight on Sunday must not overwrite
+        // the just-started week with an edit meant for next week.
+        replan = current === true
+        check(replan ? start === monday && weeks[start] : start === shiftDate(monday, 7),
+          '周次已变化，请重新打开计划', 409)
+        if (hours === null) delete weeks[start]
+        else weeks[start] = schedule(hours, weeks[start] || settings, nodes)
+      } else settings = validate(req.body.settings, settings, nodes, today)
       version++
     }
+    settings.weekOverrides = weeks
     const byId = new Map(nodes.map(node => [node.id, node]))
     const localOnly = !ai.ready(userId)
     const minutes = dailyMinutes(settings, today, calendar.days)
@@ -130,20 +159,35 @@ export function initStudyPlan(db, ai, holidays) {
     // Freeze the assignment for the day. A correct answer often removes the
     // very candidate we need to show as completed. Always derive progress live.
     const saved = row?.day === today ? JSON.parse(row.tasks) : []
-    let assigned = saved.filter(task => canSchedule(byId.get(task.id)))
+    const attemptsToday = node => node.evidence.filter(e => e.kind === 'practice' && !e.clue && !e.indirect &&
+      e.outcome !== 'unknown' && format.format(e.at) === today)
+    let assigned = []
+    for (const task of saved) {
+      const node = byId.get(task.id)
+      if (!canSchedule(node)) continue
+      // A disputed or corrected answer may have been the only basis for
+      // a frozen retry. Keep credit for a completed task, never its old link.
+      if ((task.retryId && !stillWrong(node, task.retryId)) || (task.category !== 'unseen' && node.status === 'unseen')) {
+        if (attemptsToday(node).length >= task.count)
+          assigned.push({ ...task, retryId: undefined, sessionId: undefined, reason: '', request: '' })
+      } else assigned.push(task)
+    }
     const priorMinutes = stored.scheduledMinutes ?? dailyMinutes(settings, today, {})
-    if (editing || (!assigned.length && tasks.length) || (saved.length && minutes !== priorMinutes)) {
+    const rebuild = replan || (!assigned.length && tasks.length) || (saved.length && minutes !== priorMinutes)
+    if (rebuild) {
+      const retained = assigned
       assigned = tasks.map(task => {
-        const prior = saved.find(t => t.id === task.id)
+        const prior = retained.find(t => t.id === task.id)
         return { ...task, key: randomUUID(), sessionId: prior?.sessionId }
       })
-      store.run(userId, spaceId, JSON.stringify({ ...settings, scheduledMinutes: minutes }), version, today, JSON.stringify(assigned))
     }
+    if (editing || rebuild)
+      store.run(userId, spaceId, JSON.stringify({ ...settings, scheduledMinutes: minutes }), version, today,
+        JSON.stringify(rebuild ? assigned : saved))
 
     const progress = assigned.map(task => {
       const node = byId.get(task.id)
-      const attempts = node.evidence.filter(e => e.kind === 'practice' && !e.clue && !e.indirect &&
-        e.outcome !== 'unknown' && format.format(e.at) === today)
+      const attempts = attemptsToday(node)
       return {
         ...task, bankCount: node.bankCount, completed: Math.min(task.count, attempts.length),
         last: attempts.length ? { sessionId: attempts[0].sessionId, position: attempts[0].position, at: attempts[0].at } : null,

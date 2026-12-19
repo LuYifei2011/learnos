@@ -17,7 +17,7 @@ export function gradingTopics(db, userId, spaceId) {
           a.result ->> '$.gap.focus' focus
         FROM practice p JOIN attempts a ON p.id=a.practiceId
         WHERE p.userId=? AND p.spaceId=? AND a.snapshot ->> 'subject'=?
-          AND a.result IS NOT NULL AND NOT coalesce(a.result ->> 'skipped',0)
+          AND a.excluded=0 AND a.result IS NOT NULL AND NOT coalesce(a.result ->> 'skipped',0)
         UNION ALL
         SELECT t.entry ->> '$.exam.at', i.value ->> 'topic', i.value ->> '$.gap.focus'
         FROM conversations c JOIN turns t ON c.id=t.threadId, json_each(t.entry,'$.exam.items') i

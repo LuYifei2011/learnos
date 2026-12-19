@@ -1,5 +1,5 @@
 import { practiceCandidates } from './practiceCandidates.js'
-import { dailyMinutes, isRestDay, isWeekend } from '../shared/studyDays.js'
+import { dailyMinutes, isWeekend, scheduleForDate, shiftDate } from '../shared/studyDays.js'
 import { holidayCalendar } from './holidayCalendar.js'
 
 const minutesPerQuestion = 4
@@ -32,13 +32,20 @@ function examBudget(settings, today, end, days, holidays) {
     const weekday = (first + i) % 7
     if (weekday === 0 || weekday === 6) rest++
   }
+  const usable = minutes => Math.floor(minutes / minutesPerQuestion) * minutesPerQuestion
+  const workday = usable(settings.minutes)
+  const weekend = usable(settings.weekendMinutes ?? settings.minutes)
+  let budget = (days - rest) * workday + rest * weekend
+  // Correct the regular budget once per date, even when a school override,
+  // a holiday and a temporary week all coincide.
   const exceptions = new Set([...Object.keys(holidays), ...Object.keys(settings.dayOverrides || {})])
+  for (const start of Object.keys(settings.weekOverrides || {}))
+    for (let i = 0; i < 7; i++) exceptions.add(shiftDate(start, i))
   for (const date of exceptions) {
     if (date >= today && date <= end)
-      rest += Number(isRestDay(date, settings.dayOverrides, holidays)) - Number(isWeekend(date))
+      budget += usable(dailyMinutes(settings, date, holidays)) - (isWeekend(date) ? weekend : workday)
   }
-  const usable = minutes => Math.floor(minutes / minutesPerQuestion) * minutesPerQuestion
-  return (days - rest) * usable(settings.minutes) + rest * usable(settings.weekendMinutes ?? settings.minutes)
+  return budget
 }
 
 function summarize(goal, today, byId, targets, settings, holidays) {
@@ -114,8 +121,9 @@ export function dailySchedule(nodes, settings, today, now, localOnly = false, ho
   ranked.sort((a, b) => a.needsAI - b.needsAI || a.days - b.days || a.rank - b.rank)
   const subjects = new Map()
   for (const row of ranked) row.round = nextRound(subjects, row.item.subject)
+  const { priority } = scheduleForDate(settings, today)
   ranked.sort((a, b) => a.needsAI - b.needsAI || a.round - b.round || a.days - b.days ||
-    Number(b.item.subject === settings.priority) - Number(a.item.subject === settings.priority))
+    Number(b.item.subject === priority) - Number(a.item.subject === priority))
 
   let remaining = Math.floor(dailyMinutes(settings, today, holidays) / minutesPerQuestion)
   const tasks = []

@@ -3,8 +3,8 @@ import { searchText } from './topics.js'
 export const retryLimit = 20
 
 // A correct choice can hide a reasoning error. Uncertainty alone isn't a mistake.
-export function isMistake({ result }) {
-  return !!result && !result.skipped && (result.correct === false || result.reasoningValid === false)
+export function isMistake({ result, excluded }) {
+  return !excluded && !!result && !result.skipped && (result.correct === false || result.reasoningValid === false)
 }
 
 export const subjectOf = record => record.subject || record.session.config.subject
@@ -14,7 +14,7 @@ export const subjectOf = record => record.subject || record.session.config.subje
 export function pendingMistakes(records) {
   const latest = new Map()
   for (const record of records) {
-    if (!isMistake(record) && !record.independent) continue
+    if (record.excluded || (!isMistake(record) && !record.independent)) continue
     const key = JSON.stringify([subjectOf(record), record.questionKey || record.id])
     const prior = latest.get(key)
     if (!prior || record.submittedAt > prior.submittedAt ||
@@ -27,7 +27,7 @@ export function historyGroups(records, subject, query) {
   const words = searchText(query).trim().toLowerCase().split(/\s+/).filter(Boolean)
   const groups = {
     sessions: new Set(), all: [], mistakes: [], flag: [], uncertain: [], open: [], pending: [],
-    mastered: [], review: [], unknown: [],
+    mastered: [], review: [], unknown: [], disputes: [], resolved: [],
   }
   for (const record of records) {
     if (subject && subject !== subjectOf(record)) continue
@@ -35,7 +35,7 @@ export function historyGroups(records, subject, query) {
     if (words.length) {
       const text = searchText([
         subjectOf(record), session.config.topic, ...record.tags, record.title, record.kind,
-        record.prompt, result?.feedback,
+        record.prompt, result?.feedback, record.correction?.category,
       ].join('\n')).toLowerCase()
       if (!words.every(word => text.includes(word))) continue
     }
@@ -48,12 +48,15 @@ export function historyGroups(records, subject, query) {
   for (const record of groups.all) {
     const { result } = record
     if (isMistake(record)) groups.mistakes.push(record)
+    if (record.correction?.status === 'open') groups.disputes.push(record)
+    if (record.correction?.status === 'resolved') groups.resolved.push(record)
     if (record.flag) groups.flag.push(record)
     if (record.uncertain) groups.uncertain.push(record)
     // A worksheet locks all answers at once, but grading can be interrupted.
-    if (result) groups[result.mastery].push(record)
-    else if (record.submittedAt != null) groups.pending.push(record)
-    else groups.open.push(record)
+    if (!result) {
+      if (record.submittedAt != null) groups.pending.push(record)
+      else groups.open.push(record)
+    } else if (!record.excluded) groups[result.mastery].push(record)
   }
   return { ...groups, sessions: [...groups.sessions] }
 }

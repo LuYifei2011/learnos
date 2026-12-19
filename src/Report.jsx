@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowRight, BookOpen, CheckCheck, ChevronRight, NotebookPen, NotebookTabs, Plus, Sparkles, Target, Timer } from 'lucide-react'
+import { ArrowRight, BookOpen, ChartNoAxesCombined, CheckCheck, ChevronRight, NotebookPen, NotebookTabs, Plus, Sparkles, Target, Timer } from 'lucide-react'
 import { api } from './api'
 import { Rich } from './Rich'
 import { sessionName, sourceName, sessionProgress, studyDate, phaseLabels } from './ui'
@@ -195,7 +195,7 @@ function Week({ done }) {
 
 function Statistics({ records }) {
   const done = records.filter(r => r.submittedAt != null)
-  const checked = done.filter(r => typeof r.result?.correct === 'boolean')
+  const checked = done.filter(r => !r.excluded && typeof r.result?.correct === 'boolean')
   const correct = checked.filter((r) => r.result.correct)
   const seconds = Math.floor(records.reduce((a, r) => a + r.elapsed, 0) / 1000)
   return (
@@ -208,7 +208,7 @@ function Statistics({ records }) {
             '已判题正确率',
             checked.length ? Math.round((correct.length * 100) / checked.length) + '%' : '—',
           ],
-          [CheckCheck, '已掌握', done.filter((r) => r.result?.mastery === 'mastered').length, '题'],
+          [CheckCheck, '已掌握', done.filter((r) => !r.excluded && r.result?.mastery === 'mastered').length, '题'],
           [Timer, '累计作答', Math.floor(seconds / 60), '分 ' + (seconds % 60) + ' 秒'],
         ].map(([Icon, label, value, unit]) => (
           <div key={label}>
@@ -246,6 +246,9 @@ export function Report({
       <div className="row spread">
         <h1>{overview ? '学习概览' : '学习记录'}</h1>
         <div className="row wrap report-actions">
+          <button className="link" onClick={() => navigate('trends')}>
+            <ChartNoAxesCombined />学习趋势与周报
+          </button>
           {mistakes > 0 && (
             <button className="link" onClick={() => openHistory('mistakes')}>
               <NotebookTabs />错题 {mistakes}<ChevronRight />

@@ -13,6 +13,52 @@ const stroke = {
   width: 100, height: 100, size: 2, color: '#000000', points: [[0.5, 0.5, 0.5, 0]],
 }
 
+test('disputed worksheet answers remain viewable but leave history mistakes, assistant evidence and followup plans', async t => {
+  let learning
+  const { client } = await setup(t, () => ({ ask(_, { prompt }) {
+    const data = JSON.parse(prompt)
+    if (data.slots) return JSON.stringify({ items: [question(2), question(3)] })
+    if (data.paper) return JSON.stringify({ reply: '练习乘方。', practice: {
+      plan: [{ topic: '乘方', count: 1, goal: '符号判断', evidence: ['2'] }],
+    } })
+    learning = data.learning
+    if (!data.study) return JSON.stringify({ studyQuery: { kind: 'mistakes' } })
+    return JSON.stringify({ reply: '回看错题。' })
+  } }))
+  const user = client()
+  const space = (await user('/me')).spaces[0].id
+  const { session } = await user('/study/' + space, { config: { ...base, count: 2 } })
+  const path = '/practice/' + session.id
+  for (const position of [0, 1]) {
+    const { item } = await user(path + '/open', { position })
+    await user('/items/' + item.id, { revision: 0, saveId: 'answer', state: { ...item.state, answer: ['0'] } }, 'PUT')
+  }
+  const result = await user(path + '/submit', { revisions: [1, 1], local: true })
+  const [first, second] = result.session.items
+  const correct = (revision, options) => user('/items/' + first.id + '/correction', {
+    revision, category: '参考答案', note: '', ...options,
+  })
+  const report = await correct(first.revision, { action: 'report', excluded: true })
+  const groups = async () => {
+    const [session] = await user('/study/' + space)
+    return historyGroups(session.items.map(i => ({ ...i, session })), '', '')
+  }
+  const history = await groups()
+  assert.deepEqual(history.disputes.map(i => i.id), [first.id])
+  assert.deepEqual(history.mistakes.map(i => i.id), [second.id])
+  assert.deepEqual(history.review.map(i => i.id), [second.id])
+  const { pairs } = await user('/assistant/' + space, { message: '查询错题', scope: 'space', requestId: 'mistakes' })
+  assert.equal(learning.totals.wrong, 1)
+  assert.deepEqual(pairs[0].study.items.map(i => i.target.position), [1])
+  const plan = () => user('/planning/' + space, { followupOf: session.id, count: 1 })
+  assert.deepEqual((await plan()).paper.items.map(i => i.number), ['2'])
+  await correct(report.item.revision, { action: 'resolve', decision: 'keep' })
+  const restored = await groups()
+  assert.deepEqual(restored.resolved.map(i => i.id), [first.id])
+  assert.equal(restored.mistakes.length, 2)
+  assert.deepEqual((await plan()).paper.items.map(i => i.number), ['1', '2'])
+})
+
 test('handing in a worksheet locks every answer, keeps ink evidence and resumes only unfinished grades', async t => {
   const picture = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
   let grades = 0

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { grade } from '../server/tutor.js'
 import { setup } from '../fixtures/server.js'
 
-test('without a textbook, grading can reuse a private skill from prior work only for its learner', async t => {
+test('without a textbook, grading can reuse private skills only for the learner and only from included work', async t => {
   const subject = '数学'
   const parent = '负数乘法'
   const calls = []
@@ -31,12 +31,16 @@ test('without a textbook, grading can reuse a private skill from prior work only
     const { item } = await user('/study/' + id, { config: { subject, topic, source: 'generate', count: 1 } })
     const url = '/items/' + item.id
     const { revision } = await user(url, { saveId: item.id, revision: item.revision, state: { ...item.state, answer } }, 'PUT')
-    return (await user(url + '/grade', { revision })).item.result
+    return (await user(url + '/grade', { revision })).item
   }
-  await submit(a, parent, '9')
-  assert.equal((await submit(a, '乘方')).gap.parent, parent)
-  assert.equal((await submit(b, '乘方')).gap.parent, undefined)
+  const original = await submit(a, parent, '9')
+  assert.equal((await submit(a, '乘方')).result.gap.parent, parent)
+  assert.equal((await submit(b, '乘方')).result.gap.parent, undefined)
   assert.deepEqual(calls.at(-1), { 数学: ['乘方'] })
+  await a('/items/' + original.id + '/correction', {
+    revision: original.revision, action: 'report', category: '题干歧义', excluded: true,
+  })
+  assert.equal((await submit(a, '乘方')).result.gap.parent, undefined)
 })
 
 test('a choice needs current working to support a diagnosis, even when the selected answer is correct', async () => {

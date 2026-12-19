@@ -12,6 +12,7 @@ import { adaptiveProgress, independentSuccess, mainGoal, defaultLimit } from '..
 import { hasAnswer, hasInk, missingChoice } from '../shared/worksheet.js'
 import { retryLimit } from '../shared/study.js'
 import { bankExample } from '../shared/bankExample.js'
+import { applyReference, correctAttempt } from './corrections.js'
 
 const encode = JSON.stringify
 const decode = JSON.parse
@@ -274,7 +275,8 @@ export function initPractice(app, db, core, ai) {
     CREATE TABLE IF NOT EXISTS attempts (
       id TEXT PRIMARY KEY, practiceId TEXT REFERENCES practice(id), position INTEGER,
       snapshot TEXT, state TEXT, revision INTEGER DEFAULT 0, saveId TEXT,
-      result TEXT, submittedAt INTEGER, UNIQUE(practiceId,position)
+      result TEXT, submittedAt INTEGER, excluded INTEGER NOT NULL DEFAULT 0, correction TEXT,
+      UNIQUE(practiceId,position)
     );
     CREATE TABLE IF NOT EXISTS journal (
       seq INTEGER PRIMARY KEY, itemId TEXT REFERENCES attempts(id), kind TEXT, entry TEXT
@@ -295,6 +297,9 @@ export function initPractice(app, db, core, ai) {
     );
   `)
   const sql = (query) => db.prepare(query)
+  const columns = sql('PRAGMA table_info(attempts)').all()
+  if (!columns.some(c => c.name === 'excluded')) db.exec('ALTER TABLE attempts ADD COLUMN excluded INTEGER NOT NULL DEFAULT 0')
+  if (!columns.some(c => c.name === 'correction')) db.exec('ALTER TABLE attempts ADD COLUMN correction TEXT')
   const generating = new Set()
   function transaction(write) {
     db.exec('BEGIN IMMEDIATE')
@@ -322,6 +327,7 @@ export function initPractice(app, db, core, ai) {
     const state = readState(row.state)
     const { elapsed, flag, uncertain } = state
     const grade = decode(row.result)
+    const correction = decode(row.correction)
     const answered = config.worksheet && (!!row.visible || hasAnswer(state))
     return {
       title,
@@ -332,8 +338,10 @@ export function initPractice(app, db, core, ai) {
       level,
       prompt,
       id: row.id,
+      excluded: !!row.excluded,
+      ...(correction && { correction: { status: correction.status, category: correction.category } }),
       ...((config.adaptive || config.worksheet || (history && grade)) && {
-        path, questionKey: key || questionKey(question), independent: independentSuccess(grade, state, config),
+        path, questionKey: key || questionKey(question), independent: !row.excluded && independentSuccess(grade, state, config),
       }),
       ...(config.worksheet && {
         answered, revision: row.revision, missingChoice: missingChoice(question.mode, state.answer),
@@ -360,7 +368,7 @@ export function initPractice(app, db, core, ai) {
   // feedback annotations and the worksheet generator out of this read.
   function* studySessions(userId, spaceId) {
     core.space(userId, spaceId)
-    const readItems = sql(`SELECT submittedAt, snapshot ->> 'title' title, snapshot ->> 'subject' subject,
+    const readItems = sql(`SELECT submittedAt, excluded, snapshot ->> 'title' title, snapshot ->> 'subject' subject,
       snapshot -> 'tags' tags, snapshot ->> '$.question.prompt' prompt, snapshot -> 'path' path,
       state ->> 'uncertain' uncertain, state ->> 'elapsed' elapsed,
       CASE WHEN result IS NOT NULL THEN json_object('correct',result -> 'correct',
@@ -372,7 +380,7 @@ export function initPractice(app, db, core, ai) {
       const items = readItems.all(row.id).map(({ tags, path, grade, uncertain, elapsed, ...item }) => {
         const result = decode(grade)
         return { ...item, tags: decode(tags), result, ...(config.adaptive && {
-          path: decode(path), independent: independentSuccess(result, { uncertain, elapsed }, config),
+          path: decode(path), independent: !item.excluded && independentSuccess(result, { uncertain, elapsed }, config),
         }) }
       })
       yield { id: row.id, updatedAt: row.updatedAt, config, items,
@@ -429,6 +437,8 @@ export function initPractice(app, db, core, ai) {
       submittedAt,
       state,
       result,
+      excluded: !!row.excluded,
+      correction: decode(row.correction),
       canSelfAssess: canSelfAssess(result, state),
       ...decode(snapshot),
       events: [],
@@ -438,7 +448,7 @@ export function initPractice(app, db, core, ai) {
     for (const { kind, entry } of sql('SELECT kind,entry FROM journal WHERE itemId=? ORDER BY seq').iterate(id)) {
       item[kind].push(decode(entry))
     }
-    return item
+    return applyReference(item, item.correction)
   }
   function view(userId, practiceId, itemId) {
     const session = practice(userId, practiceId)
@@ -475,6 +485,7 @@ export function initPractice(app, db, core, ai) {
     const all = list(userId, spaceId)
     const history = all
       .flatMap((p) => p.items.toReversed())
+      .filter(item => !item.excluded)
       .map((item) => (item.id === prediction?.id ? prediction : item))
       .sort((a, b) => (b.submittedAt || 0) - (a.submittedAt || 0))
     const materials = core.materials(userId, spaceId)
@@ -535,6 +546,7 @@ export function initPractice(app, db, core, ai) {
       itemId !== currentId ||
       itemId !== last.id ||
       last.result ||
+      last.excluded ||
       !onTrack(last, config) ||
       pending.has(id) ||
       sql("SELECT 1 FROM journal WHERE itemId=? AND kind='chat' LIMIT 1").get(itemId)
@@ -643,7 +655,7 @@ export function initPractice(app, db, core, ai) {
       expect(!materials.length || isDeepStrictEqual(materials, pinned()), '指定资料已变化，请重新规划', 409)
     }
     const original = config.followupOf ? practice(userId, config.followupOf).items : []
-    const previous = original.concat(session?.items || [])
+    const previous = original.filter(item => !item.excluded).concat(session?.items || [])
     let ready = session?.items.length || 0
     const first = session ? null : Promise.withResolvers()
     function onItem(snapshot, position) {
@@ -723,18 +735,18 @@ export function initPractice(app, db, core, ai) {
     return view(userId, practiceId, id)
   }
 
-  function retrySnapshot(row) {
+  function retrySnapshot(row, recovery = false) {
     const snapshot = decode(row.snapshot)
     delete snapshot.path
     delete snapshot.questionKey
-    return snapshot
+    return applyReference(snapshot, decode(row.correction), !recovery)
   }
 
   const { auth } = core
   app.post('/api/items/:id/retry', auth, (req, res) => {
     const userId = req.user.id
     const row = attempt(userId, req.params.id)
-    const snapshot = retrySnapshot(row)
+    const snapshot = retrySnapshot(row, !!req.body.recovery)
     const config = { ...decode(row.config), adaptive: false, count: 1, subject: snapshot.subject, topic: snapshot.tags[0] || '' }
     if (config.worksheet) {
       expect(row.result || req.body.recovery, '交卷批改后才能重练')
@@ -839,6 +851,31 @@ export function initPractice(app, db, core, ai) {
   function verify(row, revision) {
     expect(row.revision === revision, '另一页面已修改这道题，请重新加载进度。', 409)
   }
+  app.post('/api/items/:id/correction', auth, async (req, res) => {
+    const { id } = req.params
+    const userId = req.user.id
+    res.json(await exclusive(id, async () => {
+      const row = attempt(userId, id)
+      verify(row, req.body?.revision)
+      const config = decode(row.config)
+      expect(!config.worksheet || !pending.has(row.practiceId) && (!row.submittedAt || row.result),
+        '整卷正在处理，请完成批改后再纠错', 409)
+      const { correction, result, excluded } = await correctAttempt({
+        item: detail(row), config, input: req.body, userId, spaceId: row.spaceId, core, ai,
+      })
+      transaction(() => {
+        verify(attempt(userId, id), row.revision)
+        sql('UPDATE attempts SET correction=?, excluded=?, result=?, revision=revision+1 WHERE id=?')
+          .run(correction && encode(correction), Number(excluded), result && encode(result), id)
+        log(id, 'timeline', {
+          type: 'correction', at: Date.now(), category: correction?.category,
+          action: req.body.action, decision: correction?.decision, excluded,
+        })
+      })
+      forget(id)
+      return view(userId, row.practiceId, id)
+    }))
+  })
   function updateWorksheetInk(row, state, events) {
     const prior = readState(row.state)
     const last = events.findLast((e) => e.type !== 'page')
@@ -928,7 +965,8 @@ export function initPractice(app, db, core, ai) {
     if (item.chat.some((c) => !c.after)) result.assisted = true
     transaction(() => {
       verify(attempt(userId, item.id), item.revision)
-      sql('UPDATE attempts SET revision=revision+1,result=?,submittedAt=COALESCE(submittedAt,?) WHERE id=?')
+      sql(`UPDATE attempts SET revision=revision+1,result=?,submittedAt=COALESCE(submittedAt,?),
+        correction=json_remove(correction,'$.review') WHERE id=?`)
         .run(encode(result), Date.now(), item.id)
       log(item.id, 'timeline', { at: Date.now(), type: 'grade', result })
       sql('UPDATE worksheet_ink SET frames=NULL WHERE itemId=?').run(item.id)
@@ -1011,7 +1049,7 @@ export function initPractice(app, db, core, ai) {
         saveGrade(userId, item, result)
         const entry = prepared.get(id)
         if (entry) {
-          if (!row.result && !item.chat.length && independentSuccess(result, item.state, config))
+          if (!row.result && !row.excluded && !item.chat.length && independentSuccess(result, item.state, config))
             entry.revision = revision + 1
           else forget(id)
         }
@@ -1028,7 +1066,8 @@ export function initPractice(app, db, core, ai) {
     result.mastery = req.body.mastery
     result.self = true
     transaction(() => {
-      sql('UPDATE attempts SET revision=revision+1,result=? WHERE id=?').run(encode(result), row.id)
+      sql(`UPDATE attempts SET revision=revision+1,result=?,correction=json_remove(correction,'$.review')
+        WHERE id=?`).run(encode(result), row.id)
       log(row.id, 'timeline', { at: Date.now(), type: 'self', result })
     })
     res.json(view(req.user.id, row.practiceId, row.id))

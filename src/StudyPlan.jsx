@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowRight, CalendarDays, CheckCircle2, ChevronDown, ChevronRight, Plus, SlidersHorizontal, Target } from 'lucide-react'
 import { api } from './api'
-import { isRestDay } from '../shared/studyDays'
+import { isRestDay, shiftDate, weekStart } from '../shared/studyDays'
 import { sessionProgress } from './ui'
-import { StudyPlanEditor } from './StudyPlanEditor'
+import { StudyPlanEditor, WeekPlanEditor } from './StudyPlanEditor'
 import './studyPlan.css'
 
 const labels = {
@@ -148,6 +148,7 @@ export function StudyPlan({ day, ...actions }) {
   </div>
   if (!plan) return warning || <p className="muted">正在读取今日计划和学习地图…</p>
   const { settings, tasks, today, calendar } = plan
+  const monday = weekStart(today)
   const rest = isRestDay(today, settings.dayOverrides, calendar.days)
   const holiday = calendar.days[today]
   const source = settings.dayOverrides[today] ? '手动调整' : holiday && holiday.name + (rest ? '放假' : '调休上班')
@@ -172,6 +173,12 @@ export function StudyPlan({ day, ...actions }) {
           {tasks.length > 0 && <small>{done === tasks.length ? '今日已完成' : '已完成 ' + done + ' / ' + tasks.length + ' 项'} · 预计 {minutes} 分钟</small>}
         </div>
         <div className="row wrap">
+          {settings.weekOverrides[monday] && <button type="button" className="link" onClick={() => setEditor({ week: 'current' })}>
+            本周单独安排<ChevronRight />
+          </button>}
+          {settings.weekOverrides[shiftDate(monday, 7)] && <button type="button" className="link" onClick={() => setEditor({ week: 'next' })}>
+            下周单独安排<ChevronRight />
+          </button>}
           {!!nodes.length && settings.goals.length < 12 &&
             <button type="button" className="link" onClick={() => edit('new')}><Plus />添加考试</button>}
           <button type="button" className="link" onClick={() => edit('')}><SlidersHorizontal />调整计划</button>
@@ -187,7 +194,8 @@ export function StudyPlan({ day, ...actions }) {
             : nodes.length ? '暂无可安排的练习，请检查学习地图中的未学标记。'
               : '导入带知识点的资料或完成练习后，即可自动安排每日任务，也可以按考试范围备考。'}</p>}
       </div>
-      {editor && <StudyPlanEditor {...editor} {...{ nodes, today, calendar, save }} onClose={() => setEditor(null)} />}
+      {editor?.week ? <WeekPlanEditor day={day} current={editor.week === 'current'} onClose={() => setEditor(null)} /> :
+        editor && <StudyPlanEditor {...editor} {...{ nodes, today, calendar, save }} onClose={() => setEditor(null)} />}
     </section>
   )
 }

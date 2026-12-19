@@ -117,6 +117,7 @@ function outcome(item, submitted) {
     return ['已作答', 'blue']
   }
   if (!result) return ['待批改', 'muted']
+  if (item.excluded) return ['不计学情', 'muted']
   if (result.skipped) return ['未答', 'muted']
   if (result.correct === false) return ['答错', 'error']
   if (item.independent) return ['独立通过', 'mastered']
@@ -168,11 +169,13 @@ export function Worksheet({
   const graded = rows.filter(row => row.result).length
   useAIOverlay(grading && '正在批改试卷', '已批改 ' + graded + ' / ' + count + ' 题')
   const done = graded === count
-  const passed = rows.filter(row => row.independent).length
+  const counted = rows.filter(row => !row.excluded)
+  const passed = counted.filter(row => row.independent).length
   const review = rows.filter(needsReview).length
-  const correct = rows.filter(row => row.result?.correct === true).length
-  const wrong = rows.filter(row => row.result?.correct === false).length
-  const unknown = count - correct - wrong - blank
+  const correct = counted.filter(row => row.result?.correct === true).length
+  const wrong = counted.filter(row => row.result?.correct === false).length
+  const skipped = counted.filter(row => row.result?.skipped).length
+  const unknown = counted.length - correct - wrong - skipped
   const groups = config.plan?.flatMap(group => Array(group.count).fill(group))
   const title = done ? '整卷报告' : submittedAt ? '整卷批改' : '答题卡'
   return (
@@ -180,16 +183,18 @@ export function Worksheet({
       <section className="worksheet-report">
         <div className="row spread wrap">
           <strong aria-live="polite">
-            {done ? '独立通过' : submittedAt ? '已批改' : '已作答'}{' '}
-            {done ? passed : submittedAt ? graded : rows.length - blank} / {count} 题
+            {done && counted.length ? `独立通过 ${passed} / ${counted.length} 题` :
+              submittedAt ? `已批改 ${graded} / ${count} 题` : `已作答 ${rows.length - blank} / ${count} 题`}
           </strong>
           <small className="row muted" aria-label="总用时"><Timer size={15} />{time(elapsed)}</small>
         </div>
         {done && passed < count && (
           <small className="muted">
-            答对 {correct} · 答错 {wrong}
-            {!!unknown && ' · 待核对 ' + unknown}
-            {!!blank && ' · 未答 ' + blank}
+            {[
+              counted.length && '答对 ' + correct, counted.length && '答错 ' + wrong,
+              unknown && '待核对 ' + unknown, skipped && '未答 ' + skipped,
+              counted.length < count && '不计学情 ' + (count - counted.length),
+            ].filter(Boolean).join(' · ')}
           </small>
         )}
         <ol>
@@ -201,7 +206,8 @@ export function Worksheet({
               evidence?.length ? '源题 ' + evidence.join('、') : config.examExpand && '拓展题',
               submittedAt && row.uncertain && '不确定',
               row.result?.assisted && '用过助教',
-              row.result?.gap && '待验证 · ' + row.result.gap.focus,
+              row.correction?.status === 'open' && '纠错待处理',
+              !row.excluded && row.result?.gap && '待验证 · ' + row.result.gap.focus,
             ].filter(Boolean)
             return (
               <li key={row.id} ref={i === position ? selected : undefined}>

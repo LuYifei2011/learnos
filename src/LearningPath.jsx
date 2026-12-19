@@ -4,6 +4,7 @@ import './learningPath.css'
 
 function outcome(item) {
   if (!item.result) return '未提交'
+  if (item.excluded) return '不计学情'
   if (item.independent) return '独立通过'
   if (item.result.mastery === 'review') return '待巩固'
   return '待验证'
@@ -34,7 +35,7 @@ export function LearningPath({ session, position, open, flag }) {
           <span>{item.title}</span>
         </span>
         {(current ? flag ?? item.flag : item.flag) && <Bookmark aria-label="已标记" />}
-        <small className={item.independent ? 'passed' : item.result ? 'pending' : ''}>{outcome(item)}</small>
+        <small className={item.excluded ? '' : item.independent ? 'passed' : item.result ? 'pending' : ''}>{outcome(item)}</small>
       </button>
     )
   }
@@ -67,7 +68,9 @@ export function PathStats({ sessions }) {
     const branches = new Set()
     const seen = new Set()
     for (const item of session.items) {
-      const { phase, origin } = item.path
+      const { phase, origin, focus } = item.path
+      const source = session.items[origin]
+      if (item.excluded || source?.excluded || source?.result?.gap?.focus !== focus) continue
       if (phase === 'repair') branches.add(origin)
       if (phase !== 'return' || !branches.has(origin) || seen.has(origin)) continue
       seen.add(origin)

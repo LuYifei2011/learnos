@@ -13,7 +13,7 @@ async function submit(user, item, answer) {
   const { revision } = await user(url, {
     saveId: item.id, revision: item.revision, state: { ...item.state, answer },
   }, 'PUT')
-  await user(url + '/grade', { revision, local: true })
+  return user(url + '/grade', { revision, local: true })
 }
 
 test('a viewer can keep private exam goals, reject stale edits and handle changes in shared material', async t => {
@@ -85,9 +85,87 @@ test('daily progress survives re-ranking, matches the local day and links unfini
   await user(study, { config })
   assert.equal((await read()).tasks[0].sessionId, retry.session.id)
   await submit(user, retry.item, 'A')
-  assert.equal((await read()).tasks[0].completed, 1)
+  const completed = (await read()).tasks[0]
+  assert.equal(completed.completed, 1)
+  assert.equal(completed.last.sessionId, retry.session.id)
   t.mock.timers.tick(86_400_000)
   assert.equal((await read()).goals[0].days, -1)
+})
+
+test('a frozen retry survives new practice but drops a disputed or corrected source', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-27T23:59+08:00') })
+  const { client } = await setup(t, () => ({ ready: () => true }))
+  const user = client()
+  const { id } = (await user('/me')).spaces[0]
+  const tasks = async () => (await user('/roadmap/' + id + '/day', clock)).plan.tasks
+  const material = await user('/spaces/' + id + '/materials', exercise('物理', '功'))
+  const problem = exercise('物理', '功')
+  problem.question.prompt = '关于功的另一道判断题'
+  const variant = await user('/spaces/' + id + '/materials', problem)
+  await user('/spaces/' + id + '/materials', exercise('物理', '力'))
+  const { item } = await user('/study/' + id, { materialId: material.id, config: { count: 1 } })
+  const graded = await submit(user, item, 'B')
+  t.mock.timers.tick(60_000)
+  const before = await tasks()
+  const retry = before.find(row => row.retryId === item.id)
+  const other = before.find(row => row.topic === '力')
+  const drill = await user('/study/' + id, {
+    materialId: variant.id, config: { subject: '物理', topic: '功', count: 2 }, taskKey: retry.key,
+  })
+  await submit(user, drill.item, 'A')
+  const active = (await tasks()).find(row => row.key === retry.key)
+  assert.deepEqual([active.sessionId, active.completed, active.count], [drill.session.id, 1, 3])
+  const correct = (view, action) => user('/items/' + item.id + '/correction', {
+    revision: view.item.revision, category: '参考答案', ...action,
+  })
+  const disputed = await correct(graded, { action: 'report', excluded: true })
+  assert.deepEqual((await tasks()).map(t => t.key), [other.key])
+  const original = await correct(disputed, { action: 'restore' })
+  assert.equal((await tasks()).find(row => row.topic === '功').retryId, item.id)
+  await correct(original, { action: 'resolve', decision: 'correct' })
+  assert.deepEqual((await tasks()).map(t => t.key), [other.key])
+})
+
+test('next-week hours preserve today, account for holiday and school exceptions, then expire locally', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-27T23:59+08:00') })
+  const { client } = await setup(t)
+  const user = client()
+  const { id } = (await user('/me')).spaces[0]
+  const path = '/roadmap/' + id + '/day'
+  const read = async () => (await user(path, clock)).plan
+  const save = async (version, values) => (await user(path, { ...clock, version, ...values }, 'PUT')).plan
+  await user('/spaces/' + id + '/materials', exercise('数学', '函数'))
+  await user('/spaces/' + id + '/materials', exercise('物理', '功'))
+  const { map, plan } = await user(path, clock)
+  const goals = [{ id: 'final', name: '期末', date: '2027-01-04', topicIds: map.nodes.map(n => n.id) }]
+  const settings = { minutes: 8, weekendMinutes: 12, priority: '数学', goals, dayOverrides: { '2027-01-02': 'work' } }
+  const regular = await save(plan.version, { settings })
+  assert.equal(regular.tasks[0].subject, '数学')
+  const week = { start: '2026-12-28', hours: { minutes: 5, weekendMinutes: 20, priority: '物理' } }
+  const saved = await save(regular.version, { week })
+  assert.deepEqual(saved.tasks, regular.tasks)
+  // Sunday 12 min, then five short days (4 usable each), two days off
+  // including New Year's Day (20 each), and the following Monday (8).
+  assert.equal(saved.goals[0].availableMinutes, 80)
+  await assert.rejects(save(regular.version, { settings }), { status: 409 })
+  t.mock.timers.tick(60_000)
+  await assert.rejects(save(saved.version, { week }), { status: 409 })
+  const monday = await read()
+  assert.deepEqual(monday.tasks.map(t => t.subject), ['物理'])
+  assert.equal(monday.minutes, 5)
+  const next = await save(monday.version, { week: { ...week, start: '2027-01-04' } })
+  const back = await save(next.version, { week: { start: '2027-01-04', hours: null } })
+  assert.equal(back.minutes, 5)
+  await save(back.version, { settings })
+  t.mock.timers.tick(4 * 86_400_000)
+  assert.equal((await read()).minutes, 20)
+  t.mock.timers.tick(86_400_000)
+  assert.equal((await read()).minutes, 5)
+  t.mock.timers.tick(2 * 86_400_000)
+  const expired = await read()
+  assert.equal(expired.minutes, 8)
+  assert.equal(expired.tasks[0].subject, '数学')
+  assert.deepEqual(expired.settings.goals, goals)
 })
 
 test('the weekend budget starts at local midnight and accepts legacy single-duration edits', async t => {

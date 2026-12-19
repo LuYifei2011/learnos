@@ -27,14 +27,18 @@ export function adaptiveProgress(config, items) {
     submitted++
     const { phase, focus, origin } = item.path
     const branch = outstanding.get(focus)
+    // A disputed attempt still used a slot, including the limit on repairs.
+    // Only an active branch can affect progress after its origin is corrected.
     if (phase === 'repair') {
-      streak = 0
       if (branch?.origin === origin) {
         branch.count++
+        if (item.excluded) continue
+        streak = 0
         branch.streak = item.independent ? branch.streak + 1 : 0
       }
       continue
     }
+    if (item.excluded) continue
     if (phase === 'return' && branch?.origin === origin) {
       branch.returning = true
       if (item.independent) outstanding.delete(focus)

@@ -20,6 +20,7 @@ import {
   CloudOff,
   RefreshCw,
   Grid3X3,
+  MessageSquareWarning,
   Bookmark,
   PencilLine,
   Sparkles,
@@ -38,6 +39,7 @@ import { Rich } from './Rich'
 import { Ink } from './Ink'
 import { Blanks } from './Blanks'
 import { OptionNote } from './OptionNote'
+import { QuestionCorrection } from './QuestionCorrection'
 import { Modal, time, sourceName, masteryLabels, adaptiveEndLabel, phaseLabels } from './ui'
 import { LearningPath } from './LearningPath'
 import { useWorksheetGeneration, Worksheet, WorksheetWait } from './Worksheet'
@@ -442,12 +444,12 @@ function feedbackSummary(item, worksheet) {
   const choices = []
   if (question.mode === 'single' || question.mode === 'multiple') {
     if (state.answer.length) choices.push('你的答案 ' + [state.answer].flat().join('、'))
-    if (question.answer?.length) choices.push('正确答案 ' + [question.answer].flat().join('、'))
+    if (question.answer?.length) choices.push((item.correction ? '参考答案 ' : '正确答案 ') + [question.answer].flat().join('、'))
   }
   return { verdict, choices, mastery: masteryLabels[result.mastery] }
 }
 
-function Feedback({ item, session, summary, review, self, retry, openBoard, openAnnotations }) {
+function Feedback({ item, session, summary, review, self, retry, correct, openBoard, openAnnotations }) {
   const { question: q, result: r } = item
   const pages = [...new Set(r.annotations?.map((a) => a.page))].sort((a, b) => a - b)
   return (
@@ -458,7 +460,7 @@ function Feedback({ item, session, summary, review, self, retry, openBoard, open
           <span className={r.mastery}>{summary.mastery}</span>
           {!r.skipped && (
             <small>
-              {r.method === 'ai' ? 'AI 批改' : '参考答案核对'}
+              {r.method === 'ai' ? 'AI 批改' : r.method === 'manual' ? '人工订正' : '参考答案核对'}
               {item.state.uncertain && ' · 提交时不确定'}
               {r.self && ' · 自评'}
               {r.assisted && ' · 用过助教'}
@@ -466,6 +468,10 @@ function Feedback({ item, session, summary, review, self, retry, openBoard, open
             </small>
           )}
         </div>
+        {item.correction && <button className={item.excluded ? 'quiet review' : 'link'} onClick={correct}>
+          <MessageSquareWarning />{item.correction.category} · {item.correction.status === 'open' ? '待处理' : '已解决'}
+          {item.excluded && ' · 不计学情'}<ChevronRight />
+        </button>}
         {!!summary.choices.length && (
           <div className="choice-comparison">
             {summary.choices.map((text) => <span key={text}>{text}</span>)}
@@ -473,7 +479,7 @@ function Feedback({ item, session, summary, review, self, retry, openBoard, open
         )}
       </div>
       <Content text={r.feedback} />
-      {session.progress && <PathFeedback item={item} session={session} />}
+      {session.progress && !item.excluded && <PathFeedback item={item} session={session} />}
       <BoardLinks board={r.board} open={(page) => openBoard('grade', page)} />
       {!r.board?.length && (pages.length > 0 || !!r.work?.length) && (
         <div className="row wrap">
@@ -504,7 +510,7 @@ function Feedback({ item, session, summary, review, self, retry, openBoard, open
       <div className="row wrap">
         <button className="link" onClick={retry}>
           <RefreshCw />
-          重练本题
+          {item.correction?.reference ? '重练订正版' : '重练本题'}
         </button>
         {!r.skipped && (
           <button className="link" onClick={review}>
@@ -512,6 +518,7 @@ function Feedback({ item, session, summary, review, self, retry, openBoard, open
             AI 复评
           </button>
         )}
+        <button className="link" onClick={correct}><MessageSquareWarning />题目纠错</button>
       </div>
       {item.canSelfAssess && (
         <div className="row wrap">
@@ -534,6 +541,7 @@ function Timeline({ item }) {
     recover: '恢复本机进度',
     submit: '整份交卷',
     grade: '批改',
+    correction: '题目纠错',
     self: '自评',
     answer: '作答',
     handwritten: '切换填空方式',
@@ -558,6 +566,10 @@ function Timeline({ item }) {
           {entry.layer === 'draft' && '草稿第 ' + entry.page + ' 页 · '}
           {entry.layer === 'blank' && '第 ' + entry.page + ' 空 · '}
           {entry.message ? '助教提问' : names[entry.type]} {entry.result && masteryLabels[entry.result.mastery]}
+          {entry.type === 'correction' && <small>
+            {entry.category} {{ report: '记录问题', review: 'AI 核查', resolve: '已处理', restore: '撤回纠错' }[entry.action]}
+            {entry.excluded && ' · 不计学情'}
+          </small>}
           {entry.type === 'answer' && <small>{answerText(entry.patch.answer)}</small>}
           {entry.type === 'handwritten' && (
             <small>
@@ -676,6 +688,7 @@ export function Practice({
   show,
   provider,
   configureAI,
+  openCorrection,
   setup,
   resume,
   report,
@@ -701,7 +714,7 @@ export function Practice({
   const submitted = worksheet && !!session.submittedAt
   const pendingGrade = submitted && items.some(row => !row.result)
   const repairing = item.path?.phase === 'repair'
-  const [modal, setModal] = useState(showWorksheet ? 'sheet' : '')
+  const [modal, setModal] = useState(showWorksheet ? 'sheet' : openCorrection ? 'correction' : '')
   const [target, setTarget] = useState(null)
   const waiting = modal === 'wait'
   const generation = useWorksheetGeneration({ session, show, waiting })
@@ -839,7 +852,7 @@ export function Practice({
   const prepared = useRef(false)
   const prepareNext = config.prefetch && config.source === 'generate' && provider.ready &&
     draft.ready && !draft.recovery && !blocking && !state.paused && !state.uncertain &&
-    !readOnly && !last && position + 1 === items.length
+    !item.excluded && !readOnly && !last && position + 1 === items.length
   useEffect(() => {
     if (!prepareNext || prepared.current) return
     function prepare() {
@@ -946,6 +959,7 @@ export function Practice({
       return notify(unselected ? '还没选择答案，请先选择选项。' : '请先作答，或在草稿纸上写下答案。')
     if (!result && unselected && !confirmed) return setModal({ type: 'unselected', local })
     act(local ? 'local' : 'grade', async () => {
+      notify('')
       let graded
       try {
         const revision = await draft.flush()
@@ -964,7 +978,7 @@ export function Practice({
       }
       const { correct, mastery } = graded.item.result
       if (
-        config.example || result || !correct || mastery !== 'mastered' || graded.item.state.uncertain ||
+        config.example || graded.item.correction || result || !correct || mastery !== 'mastered' || graded.item.state.uncertain ||
         graded.session.progress?.reason === 'limit' || graded.session.items[position].independent === false
       ) {
         show({ ...graded, justSubmitted: !result || justSubmitted })
@@ -995,6 +1009,19 @@ export function Practice({
     run(async () =>
       show({ ...(await api('/items/' + item.id + '/self', { mastery, revision: item.revision })), justSubmitted })
     )
+  }
+  function correct() {
+    if (asking) return notify('助教还在回答，请稍后再纠错。')
+    run(() => setModal('correction'))
+  }
+  async function saveCorrection(input) {
+    const revision = await draft.flush()
+    const review = input.action === 'review'
+    const captures = review ? await capture() : undefined
+    const view = await api('/items/' + item.id + '/correction', { ...input, revision, captures })
+    show({ ...view, justSubmitted, openCorrection: review })
+    if (input.action === 'restore') notify('已撤回纠错')
+    else if (!result && input.action === 'report') notify('问题已保存，可在学习记录中继续处理')
   }
   function retry() {
     run(async () => {
@@ -1174,6 +1201,11 @@ export function Practice({
             )}
             <div className="question-ink-slot" ref={setInkSlot} />
             <div className="ml row">
+              {!drawing && !questionReplay && (!submitted || result) &&
+                <button className={'quiet correction-toggle' + (item.excluded ? ' review' : item.correction ? ' blue' : '')}
+                  title="题目纠错" aria-label="题目纠错" onClick={correct}>
+                  <MessageSquareWarning /><span>{item.correction?.status === 'open' ? '待处理' : '纠错'}</span>
+                </button>}
               {!!result?.optionNotes?.length && !questionReplay && (
                 <button
                   className="quiet option-toggle"
@@ -1253,6 +1285,7 @@ export function Practice({
                 review={() => submit(false)}
                 self={self}
                 retry={retry}
+                correct={correct}
                 openBoard={openBoard}
                 openAnnotations={(page) => {
                   openTab('draft')
@@ -1385,6 +1418,8 @@ export function Practice({
           </button>
         </div>
       </div>
+      {modal === 'correction' && <QuestionCorrection {...{ item, configureAI }} spaceId={session.spaceId} ready={provider.ready}
+        save={saveCorrection} onClose={() => setModal('')} />}
       {draft.recovery && (
         <Modal title="发现两份进度">
           <div className="stack">
