@@ -62,6 +62,17 @@ test('a short exam window spreads diagnostic questions across more untested topi
   assert.equal(new Set(plan.tasks.map(t => t.id)).size, 6)
 })
 
+test('exam diagnostics account for weekends and a day off on the exam date', () => {
+  const nodes = Array.from({ length: 11 }, (_, i) => topic('考点' + i))
+  const date = '2027-01-04'
+  const goals = [{ id: '期末', date, topicIds: nodes.map(n => n.id) }]
+  // Monday through the following Monday. Only the future budget changes.
+  const settings = { minutes: 12, weekendMinutes: 24, goals }
+  assert.equal(dailySchedule(nodes, settings, today, now).tasks[0].count, 2)
+  const adjusted = dailySchedule(nodes, { ...settings, swappedDates: [date] }, today, now)
+  assert.equal(adjusted.tasks[0].count, 3)
+})
+
 test('without AI a retry and a limited bank fit before a topic that needs generation', () => {
   const nodes = [
     topic('受力', { subject: '物理' }), topic('函数', { bankCount: 2 }),

@@ -19,6 +19,23 @@
   color: var(--muted);
   opacity: .65;
 }
+.plan-hours {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.plan-exceptions summary {
+  color: var(--blue);
+  cursor: pointer;
+  padding-block: 6px;
+}
+.plan-exceptions .row { gap: 8px; }
+.plan-exceptions input { flex: 1; }
+.plan-exceptions .btn:disabled { color: var(--muted); }
+@media (max-width: 32em) {
+  .plan-hours { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .plan-hours label:last-child { grid-column: 1 / -1; }
+}
 .plan-editor-actions {
   position: sticky;
   bottom: 0;

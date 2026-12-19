@@ -6,6 +6,7 @@ import { statusLabel, topicIndex } from './TopicTree'
 import { learningDirectory, routeSteps } from '../shared/directory'
 import { bookLabels } from '../shared/chapters'
 import { searchText } from '../shared/topics'
+import { isRestDay } from '../shared/studyDays'
 import './roadmap.css'
 import './studyPlanEditor.css'
 
@@ -102,6 +103,31 @@ function Scope({ nodes, topicIds, update }) {
 
 const newGoal = () => ({ id: requestId(), name: '', date: '', topicIds: [] })
 
+function DateExceptions({ today, dates, update }) {
+  const [date, setDate] = useState(today)
+  const opposite = day => isRestDay(day) ? '工作日' : '非工作日'
+  return (
+    <details className="plan-exceptions">
+      <summary>节假日与调休{dates.length > 0 && ' · ' + dates.length + ' 天'}</summary>
+      <div className="row wrap">
+        <input type="date" aria-label="调休日期" min={today} max="9999-12-31" value={date}
+          onChange={e => setDate(e.target.value)} />
+        <button type="button" className="btn" disabled={!date || date < today || dates.includes(date)}
+          onClick={() => update([...dates, date].sort())}>
+          {dates.includes(date) ? '已调整' : date ? '设为' + opposite(date) : '选择日期'}
+        </button>
+      </div>
+      {dates.map(day => (
+        <div className="row spread" key={day}>
+          <span>{day} · {opposite(day)}</span>
+          <button type="button" className="link" aria-label={'恢复默认 ' + day}
+            onClick={() => update(dates.filter(d => d !== day))}>恢复默认</button>
+        </div>
+      ))}
+    </details>
+  )
+}
+
 function goalError(goal, original, today) {
   if (!goal.name.trim() || !goal.date || !goal.topicIds.length) return '请填写考试名称、日期并至少选择一个知识点。'
   if (goal.topicIds.length > 3000) return '每场考试最多选择 3000 个知识点。'
@@ -110,6 +136,8 @@ function goalError(goal, original, today) {
 
 export function StudyPlanEditor({ settings, nodes, today, save, onClose, initialGoalId }) {
   const [minutes, setMinutes] = useState(String(settings.minutes))
+  const [weekend, setWeekend] = useState(String(settings.weekendMinutes))
+  const [swappedDates, setSwappedDates] = useState(settings.swappedDates)
   const [priority, setPriority] = useState(settings.priority)
   const addFirst = initialGoalId === 'new' && nodes.length > 0 && settings.goals.length < 12
   const [goals, setGoals] = useState(() => addFirst ? [newGoal(), ...settings.goals] : settings.goals)
@@ -117,7 +145,8 @@ export function StudyPlanEditor({ settings, nodes, today, save, onClose, initial
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const subjects = new Set(nodes.map(n => n.subject).filter(Boolean))
-  const changed = () => minutes !== String(settings.minutes) || priority !== settings.priority ||
+  const changed = () => minutes !== String(settings.minutes) || weekend !== String(settings.weekendMinutes) ||
+    swappedDates.join() !== settings.swappedDates.join() || priority !== settings.priority ||
     JSON.stringify(goals.filter(g => g.name || g.date || g.topicIds.length)) !== JSON.stringify(settings.goals)
   function add() {
     const goal = newGoal()
@@ -138,7 +167,10 @@ export function StudyPlanEditor({ settings, nodes, today, save, onClose, initial
     setBusy(true)
     setError('')
     try {
-      await save({ minutes: Number(minutes), priority, goals: goals.map(g => ({ ...g, name: g.name.trim() })) })
+      await save({
+        minutes: Number(minutes), weekendMinutes: Number(weekend), swappedDates, priority,
+        goals: goals.map(g => ({ ...g, name: g.name.trim() })),
+      })
     } catch (err) {
       setBusy(false)
       setError(err.message)
@@ -148,10 +180,14 @@ export function StudyPlanEditor({ settings, nodes, today, save, onClose, initial
     <EditorModal title="学习计划设置" hasChanges={changed} onClose={busy ? undefined : onClose}>
       <form className="plan-editor" onSubmit={submit} onChange={() => setError('')}>
         <fieldset className="stack" disabled={busy}>
-          <div className="pair">
-            <label className="field">每日时长（分钟）
+          <div className="plan-hours">
+            <label className="field">工作日（分钟）
               <input type="number" inputMode="numeric" min="5" max="240" required value={minutes}
                 onChange={e => setMinutes(e.target.value)} />
+            </label>
+            <label className="field">非工作日（分钟）
+              <input type="number" inputMode="numeric" min="5" max="240" required value={weekend}
+                onChange={e => setWeekend(e.target.value)} />
             </label>
             <label className="field">优先学科
               <select value={priority} onChange={e => setPriority(e.target.value)}>
@@ -161,6 +197,8 @@ export function StudyPlanEditor({ settings, nodes, today, save, onClose, initial
               </select>
             </label>
           </div>
+          <small className="muted">周一至周五为工作日，周六、周日为非工作日。放假或补课可单独调整。</small>
+          <DateExceptions key={today} today={today} dates={swappedDates} update={setSwappedDates} />
           <div className="row spread wrap">
             <strong>考试目标</strong>
             <button className="link" type="button" onClick={add} disabled={!nodes.length || goals.length >= 12}>

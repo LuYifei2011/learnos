@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { canSchedule, covered, dailySchedule, unstudied } from './dailySchedule.js'
+import { dailyMinutes } from '../shared/studyDays.js'
 
 function check(valid, message, status = 400) {
   if (!valid) throw Object.assign(new Error(message), { status })
@@ -20,8 +21,16 @@ function validDate(date) {
 }
 
 function validate(input, previous, nodes, today) {
-  const { minutes, priority, goals } = input || {}
-  check(Number.isInteger(minutes) && minutes >= 5 && minutes <= 240, '每天可用时间为 5–240 分钟')
+  // Older clients send a single value. Keep a previously configured split
+  // when an older page saves an unrelated change such as an exam title.
+  const {
+    minutes, priority, goals, swappedDates = previous.swappedDates,
+    weekendMinutes = minutes === previous.minutes ? previous.weekendMinutes : minutes,
+  } = input || {}
+  check([minutes, weekendMinutes].every(m => Number.isInteger(m) && m >= 5 && m <= 240),
+    '工作日和非工作日的学习时长均需为 5–240 分钟的整数')
+  check(Array.isArray(swappedDates) && swappedDates.every(validDate), '请检查调休日期')
+  const dates = [...new Set(swappedDates.filter(date => date >= today))].sort()
   check(priority === '' || priority === previous.priority || nodes.some(n => n.subject === priority),
     '请选择当前学习地图中的学科')
   check(Array.isArray(goals) && goals.length <= 12, '最多可设置 12 项考试')
@@ -41,7 +50,7 @@ function validate(input, previous, nodes, today) {
     check(topicIds.every(key => available.has(key) || known.has(key)), '考试范围已变化，请刷新学习概览再选择')
     return { id, name: name.trim(), date, topicIds: [...new Set(topicIds)] }
   })
-  return { minutes, priority, goals: exams }
+  return { minutes, weekendMinutes, swappedDates: dates, priority, goals: exams }
 }
 
 // Keep the practice link out of the AI request and reusable practice settings.
@@ -81,6 +90,8 @@ export function initStudyPlan(db, ai) {
     const row = read.get(userId, spaceId)
     const editing = req.method === 'PUT'
     let settings = row ? JSON.parse(row.settings) : { minutes: 45, priority: '', goals: [] }
+    settings.weekendMinutes ??= settings.minutes
+    settings.swappedDates = (settings.swappedDates || []).filter(date => date >= today)
     let version = row?.version || 0
     const nodes = map.nodes
     for (const node of nodes) {
@@ -118,6 +129,6 @@ export function initStudyPlan(db, ai) {
         last: attempts.length ? { sessionId: attempts[0].sessionId, position: attempts[0].position, at: attempts[0].at } : null,
       }
     })
-    return { map, plan: { today, settings, version, tasks: progress, goals } }
+    return { map, plan: { today, minutes: dailyMinutes(settings, today), settings, version, tasks: progress, goals } }
   }
 }

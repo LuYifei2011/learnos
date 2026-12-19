@@ -89,3 +89,35 @@ test('daily progress survives re-ranking, matches the local day and links unfini
   t.mock.timers.tick(86_400_000)
   assert.equal((await read()).goals[0].days, -1)
 })
+
+test('the weekend budget starts at local midnight and accepts legacy single-duration edits', async t => {
+  // At midnight in Tokyo it is still Friday in both Shanghai and UTC.
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-18T14:59:00Z') })
+  const { client } = await setup(t)
+  const user = client()
+  const { id } = (await user('/me')).spaces[0]
+  const path = '/roadmap/' + id + '/day'
+  const timeZone = 'Asia/Tokyo'
+  const read = async () => (await user(path, { timeZone })).plan
+  const save = (version, durations) => user(path, {
+    timeZone, version, settings: { priority: '', goals: [], ...durations },
+  }, 'PUT')
+  for (const topic of ['速度', '位移', '加速度', '时间']) {
+    await user('/spaces/' + id + '/materials', exercise('物理', topic))
+  }
+
+  const { version } = await read()
+  await assert.rejects(save(version, { minutes: 5, weekendMinutes: 241 }), { status: 400 })
+  await save(version, { minutes: 5, weekendMinutes: 12 })
+  assert.equal((await read()).tasks.length, 1)
+  t.mock.timers.tick(60_000)
+  const saturday = await read()
+  assert.equal(saturday.tasks.length, 3)
+  await save(saturday.version, { minutes: 8 })
+  const legacy = await read()
+  assert.equal(legacy.tasks.length, 2)
+  await save(legacy.version, { minutes: 5, weekendMinutes: 12, swappedDates: [saturday.today] })
+  assert.equal((await read()).tasks.length, 1)
+  t.mock.timers.tick(86_400_000)
+  assert.equal((await read()).tasks.length, 3)
+})

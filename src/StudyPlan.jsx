@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowRight, CalendarDays, CheckCircle2, ChevronDown, ChevronRight, Plus, SlidersHorizontal, Target } from 'lucide-react'
 import { api } from './api'
+import { isRestDay } from '../shared/studyDays'
 import { sessionProgress } from './ui'
 import { StudyPlanEditor } from './StudyPlanEditor'
 import './studyPlan.css'
@@ -164,8 +165,8 @@ export function StudyPlan({ day, ...actions }) {
       <div className="day-head row spread wrap">
         <div className="row wrap">
           <h2 className="row"><CalendarDays size={19} />今日计划</h2>
-          {tasks.length ? <small>{done === tasks.length ? '今日已完成' : '已完成 ' + done + ' / ' + tasks.length + ' 项'} · 预计 {minutes} 分钟</small> :
-            <small>每天 {settings.minutes} 分钟</small>}
+          <small>{isRestDay(today, settings.swappedDates) ? '非工作日' : '工作日'} · 可用 {plan.minutes} 分钟</small>
+          {tasks.length > 0 && <small>{done === tasks.length ? '今日已完成' : '已完成 ' + done + ' / ' + tasks.length + ' 项'} · 预计 {minutes} 分钟</small>}
         </div>
         <div className="row wrap">
           {!!nodes.length && settings.goals.length < 12 &&
