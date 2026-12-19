@@ -171,6 +171,15 @@ var journal = [InkExport.Event]()
 let head = PKDrawing(strokes: [pencil, hidden])
 let whole = head.appending(drawing)
 let erasedTail = head.appending(PKDrawing(strokes: [partial]))
+let transfer = try InkExport.transfer([
+    "source": erasedTail.dataRepresentation().base64EncodedString(), "count": 2, "indices": [1],
+    "target": mixed.dataRepresentation().base64EncodedString(), "prior": 2,
+    "dx": -120.0, "dy": 50.0, "width": 200.0, "height": 200.0
+])
+let pasted = try PKDrawing(data: Data(base64Encoded: transfer["data"] as! String)!)
+precondition(pasted.strokes.count == 3 && pasted.strokes.first?.ink.inkType == .pencil)
+precondition(pasted.strokes[2].mask != nil && pasted.strokes[2].transform.tx == partial.transform.tx - 120)
+precondition((transfer["strokes"] as! [InkExport.Event]).count == 1)
 let fullBudget = try edit(whole).capacity
 let delta = try edit(erasedTail)
 precondition(delta.keep == nil || delta.keep == 1)

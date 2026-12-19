@@ -72,7 +72,7 @@ function Thumbnail({ page, number, current, log, turns, annotations, selection, 
   )
 }
 
-function PageGrid({ page, book, manage, ...props }) {
+function PageGrid({ page, book, manage, copyInk, ...props }) {
   const grid = useRef(null)
   const drag = useRef()
   const [target, setTarget] = useState(null)
@@ -117,6 +117,7 @@ function PageGrid({ page, book, manage, ...props }) {
     {manage && <div className="page-commands">
       <button type="button" className="btn" disabled={full} onClick={() => manage('insert', page, order.indexOf(page) + 1)}>在当前页后插入</button>
       <button type="button" className="btn" disabled={full} onClick={() => manage('duplicate', page, order.indexOf(page) + 1)}>复制当前页</button>
+      {copyInk && <button type="button" className="btn" onClick={copyInk}>套索复制</button>}
       {removed.length > 0 && <button type="button" className="link" onClick={() => manage('restore')}>撤销删除</button>}
     </div>}
     <div className="draft-pages" ref={grid} onKeyDown={navigate}>
@@ -149,7 +150,7 @@ function PageGrid({ page, book, manage, ...props }) {
   </>
 }
 
-export function DraftPages({ page, book, disabled, prepare, onSelect, ...props }) {
+export function DraftPages({ page, book, disabled, prepare, onSelect, onLasso, ...props }) {
   const pages = book.order.length
   const position = book.order.indexOf(page) + 1
   const trigger = useRef(null)
@@ -171,7 +172,7 @@ export function DraftPages({ page, book, disabled, prepare, onSelect, ...props }
       </button>
       {open && !disabled && createPortal(
         <Modal title="草稿纸缩略图" wide={pages > 2} onClose={() => setOpen(false)}>
-          <PageGrid page={page} book={book} onSelect={choose} {...props} />
+          <PageGrid page={page} book={book} onSelect={choose} copyInk={onLasso && (() => { setOpen(false); onLasso() })} {...props} />
         </Modal>,
         document.body
       )}

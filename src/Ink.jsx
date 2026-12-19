@@ -212,6 +212,7 @@ export function Ink({
     }),
     [savedMarks, left, paperTop]
   )
+  const regionTools = useRef(null)
   const area = useRef(null)
   const board = useRef(null)
   const content = useRef(null)
@@ -244,10 +245,11 @@ export function Ink({
   )
   const lastWritten = draft && !readOnly && history.strokes.at(-1)
   // Resume close enough to read the latest work even if two notes are miles apart.
-  const initialView = lastWritten && !step?.native && lastWritten.paperX !== undefined && width
+  const transfer = draft && log.findLast(e => e.page === page && (e.transfer || e.reset))?.at
+  const initialView = !step?.transfer && lastWritten && !step?.native && lastWritten.paperX !== undefined && width
     ? { left: lastWritten.paperX, top: lastWritten.paperY, scale: Math.min(maxZoom, width / lastWritten.width) }
     : overview
-  const viewport = useDraftViewport(board, navigable, page + '/' + !!readOnly, initialView, current)
+  const viewport = useDraftViewport(board, navigable, page + '/' + !!readOnly + '/' + transfer, initialView, current)
 
   // Make room on the paper after the last written line. Trim only the
   // surrounding whitespace: the canvas and its overlay keep a common origin.
@@ -922,6 +924,7 @@ export function Ink({
                 page={page}
                 book={book}
                 manage={drawable ? manage : undefined}
+                onLasso={drawable && onAskRegion ? () => regionTools.current?.lasso() : undefined}
                 log={log}
                 annotations={annotations}
                 turns={turns}
@@ -951,7 +954,10 @@ export function Ink({
                 <DraftPaperButton value={paperStyle} onChange={setPaperStyle} />
               )}
               {onAskRegion && !replay && !lesson?.historical && (
-                <DraftRegionButton book={book}
+                <DraftRegionButton ref={regionTools} book={book}
+                  paste={drawable ? onEvent : undefined}
+                  drawings={drawings}
+                  bridge={window.learnOSDraftTransfer && native?.bridge}
                   page={page}
                   log={log}
                   strokes={history.strokes}

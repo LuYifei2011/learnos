@@ -1,10 +1,11 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal, flushSync } from 'react-dom'
 import { Focus, Hand, Minus, Plus, Scan, X } from 'lucide-react'
 import { captureBounds, fitPage, maxDraftPages, selectRegion, strokeBounds } from './draftViewport'
 import { buffer, drawStroke, historyAt, visibleInk } from './inkHistory'
 import { useDraftViewport } from './useDraftViewport'
 import { draftBook, pageLabel } from '../shared/ink'
+import { lassoIndices, pasteInk } from './draftTransfer'
 import { Modal } from './ui'
 import { useDark } from './theme'
 import './draftRegion.css'
@@ -81,7 +82,12 @@ function snapshot(strokes, region) {
   }
 }
 
-function DraftRegion({ book, page, log, strokes, close, onCard, onAsk }) {
+function DraftRegion({ book, page, log, strokes, close, onCard, onAsk, startLasso, paste, drawings, bridge }) {
+  const [lasso, setLasso] = useState(startLasso)
+  const [path, setPath] = useState([])
+  const [indices, setIndices] = useState([])
+  const [busy, setBusy] = useState(false)
+  const [target, setTarget] = useState(book.order.length < maxDraftPages ? 0 : book.order.find(p => p !== page))
   const canvas = useRef(null)
   const drag = useRef(null)
   const dark = useDark()
@@ -120,31 +126,66 @@ function DraftRegion({ book, page, log, strokes, close, onCard, onAsk }) {
     return { x: e.clientX - rect.left, y: e.clientY - rect.top }
   }
 
+  function resetLasso() {
+    setPath([])
+    setIndices([])
+    setError('')
+  }
+
+  async function copy() {
+    if (busy || !indices.length) return
+    setBusy(true)
+    try {
+      const { changes, edit } = await pasteInk({ log, book, page, indices, target, bridge, drawings })
+      paste(changes, edit)
+      close()
+    } catch (e) {
+      setBusy(false)
+      setError(e.message || '复制失败，请重试。')
+    }
+  }
+
   function start(e) {
-    if (empty || e.button > 1 || (drag.current?.pen && e.pointerType === 'touch')) return
+    if (busy || empty || e.button > 1 || (drag.current?.pen && e.pointerType === 'touch')) return
     canvas.current.setPointerCapture(e.pointerId)
     e.preventDefault()
     setError('')
     if (viewport.start(e, hand)) {
       // A second finger turns an unfinished rectangle into a pinch.
-      if (drag.current) setRegion(drag.current.previous)
+      if (drag.current) lasso ? resetLasso() : setRegion(drag.current.previous)
       drag.current = null
       return
     }
+    if (lasso) resetLasso()
     drag.current = {
-      id: e.pointerId, from: point(e), view: viewport.freeze(), previous: region, pen: e.pointerType === 'pen',
+      path: [], id: e.pointerId, from: point(e), view: viewport.freeze(), previous: region, pen: e.pointerType === 'pen',
     }
+    if (lasso) move(e)
   }
 
   function move(e) {
     if (viewport.move(e) || drag.current?.id !== e.pointerId) return
     const { from, view } = drag.current
+    if (lasso) {
+      const { x, y } = point(e)
+      const path = drag.current.path
+      const next = { x: view.left + x / view.scale, y: view.top + y / view.scale }
+      const prev = path.at(-1)
+      if (!prev || Math.hypot(next.x - prev.x, next.y - prev.y) * view.scale > 2) {
+        path.push(next)
+        setPath(path.slice())
+      }
+      return
+    }
     setRegion(selectRegion(from, point(e), view, paper, size))
   }
 
   function end(e) {
     if (viewport.end(e) || drag.current?.id !== e.pointerId) return
-    if (e.type === 'pointerup') move(e)
+    if (e.type === 'pointerup') {
+      move(e)
+      if (lasso) setIndices(lassoIndices(strokes, drag.current.path))
+    } else if (lasso) resetLasso()
     else setRegion(drag.current.previous)
     drag.current = null
   }
@@ -164,14 +205,16 @@ function DraftRegion({ book, page, log, strokes, close, onCard, onAsk }) {
   }
 
   return (
-    <Modal wide title={'框选追问 · ' + pageLabel(book.order, page)} onClose={close}>
+    <Modal wide title={(lasso ? '套索复制 · ' : '框选追问 · ') + pageLabel(book.order, page)} onClose={busy ? undefined : close}>
       <div className="draft-region">
         <div className="region-tools">
           <small role="status" className={error ? 'error' : 'muted'}>
-            {error || (empty ? '这一页还没有笔迹。' : hand ? '拖动平移，切回框选后可重新选取。' : '拖动框选要问的步骤，双指可平移或缩放。')}
+            {error || (empty ? '这一页还没有笔迹。' : hand ? '拖动平移，切回选取后可重新圈选。' : lasso ? '圈住要复制的整笔，双指可平移或缩放。' : '拖动框选要问的步骤，双指可平移或缩放。')}
           </small>
           <div className="row">
-            <button type="button" className="iconBtn" aria-label="框选" aria-pressed={!hand} onClick={() => viewport.setHand(false)}><Scan /></button>
+            {paste && <button type="button" className="lasso-mode" aria-pressed={lasso && !hand}
+              onClick={() => { setLasso(true); viewport.setHand(false); setRegion(null) }}>套索复制</button>}
+            <button type="button" className="iconBtn" aria-label="框选" aria-pressed={!hand && !lasso} onClick={() => { setLasso(false); resetLasso(); viewport.setHand(false) }}><Scan /></button>
             <button type="button" className="iconBtn" aria-label="平移" aria-pressed={hand} onClick={() => viewport.setHand(true)}><Hand /></button>
             <button type="button" className="iconBtn" aria-label="缩小" onClick={() => viewport.zoom(0.8)}><Minus /></button>
             <button type="button" className="iconBtn" aria-label="放大" onClick={() => viewport.zoom(1.25)}><Plus /></button>
@@ -182,6 +225,9 @@ function DraftRegion({ book, page, log, strokes, close, onCard, onAsk }) {
           <canvas ref={canvas} aria-label="框选草稿" className={hand ? 'pan' : ''}
             onPointerDown={start} onPointerMove={move} onPointerUp={end}
             onPointerCancel={end} onLostPointerCapture={end} onContextMenu={e => e.preventDefault()} />
+          {lasso && path.length > 1 && <svg className="lasso-overlay" aria-hidden="true">
+            <polygon points={path.map(p => [(p.x - view.left) * view.scale, (p.y - view.top) * view.scale].join(',')).join(' ')} />
+          </svg>}
           {region && (
             <div className="region-box" style={{
               left: (region.left - view.left) * view.scale,
@@ -191,6 +237,19 @@ function DraftRegion({ book, page, log, strokes, close, onCard, onAsk }) {
             }} />
           )}
         </div>
+        {lasso ? <>
+          <div className="region-prompt">
+            <select aria-label="粘贴目标" disabled={busy} value={target} onChange={e => setTarget(Number(e.target.value))}>
+              {book.order.length < maxDraftPages && <option value={0}>新建下一页</option>}
+              {book.order.map((id, i) => id !== page && <option key={id} value={id}>第 {i + 1} 页</option>)}
+            </select>
+            <button className="btn primary" disabled={!indices.length || busy} onClick={copy}>
+              {busy ? '正在复制…' : '粘贴到目标页'}
+            </button>
+          </div>
+          <small className="muted" role="status">已选 {indices.length} 笔，粘贴在目标页已有内容下方。原页保留。
+            {bridge && drawings?.['draft/' + page] ? '原生笔迹可继续编辑。' : '网页笔迹在 iPad 原生画布中作为底图。'}</small>
+        </> : <>
         <div className="region-actions">
           {shortcuts.map(([label, message]) =>
             <button key={label} className="btn" disabled={!region} onClick={() => confirm(message)}>{label}</button>)}
@@ -208,19 +267,21 @@ function DraftRegion({ book, page, log, strokes, close, onCard, onAsk }) {
           <button type="button" className="btn primary" disabled={!region} onClick={() => confirm(prompt)}>加入追问</button>
         </div>
         <small className="muted">追问发送时附上选区、各页草稿、圈画和手写答案。制卡仅带入选区。</small>
+        </>}
       </div>
     </Modal>
   )
 }
 
-export function DraftRegionButton({ prepare, ...props }) {
+export function DraftRegionButton({ prepare, ref, ...props }) {
   const [open, setOpen] = useState(false)
+  useImperativeHandle(ref, () => ({ lasso: () => setOpen('lasso') }))
   return (
     <>
       <button type="button" className="region-ask" title="框选追问" aria-label="框选追问" onClick={() => prepare(() => setOpen(true))}>
         <Scan size={17} /><span>框选追问</span>
       </button>
-      {open && createPortal(<DraftRegion {...props} close={() => setOpen(false)} />, document.body)}
+      {open && createPortal(<DraftRegion startLasso={open === 'lasso'} {...props} close={() => setOpen(false)} />, document.body)}
     </>
   )
 }

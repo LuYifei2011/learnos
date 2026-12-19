@@ -103,6 +103,53 @@ enum InkExport {
         return try page.export(drawing, width: width, height: height).strokes
     }
 
+    // The journal indexes visible strokes. Completely masked strokes may
+    // remain in PKDrawing, so use the same visibility test as a full export.
+    static func transfer(_ body: [String: Any]) throws -> [String: Any] {
+        func decode(_ key: String) throws -> PKDrawing {
+            guard let encoded = body[key] as? String, encoded.utf8.count <= 8 * 1024 * 1024,
+                  let data = Data(base64Encoded: encoded) else { throw Failure.invalid }
+            return try PKDrawing(data: data)
+        }
+        guard let indices = body["indices"] as? [Int], (1...maxStrokes).contains(indices.count),
+              indices == Set(indices).sorted(), let count = body["count"] as? Int,
+              let prior = body["prior"] as? Int, (0...maxStrokes).contains(prior),
+              let dx = body["dx"] as? Double, let dy = body["dy"] as? Double,
+              abs(dx) <= 81920, abs(dy) <= 8192,
+              let width = body["width"] as? Double, let height = body["height"] as? Double,
+              (1...8192).contains(width), (1...8192).contains(height) else { throw Failure.invalid }
+        let source = try decode("source")
+        let target = prior == 0 ? PKDrawing() : try decode("target")
+        guard source.strokes.count <= maxStrokes, target.strokes.count + indices.count <= maxStrokes else {
+            throw Failure.tooLarge
+        }
+        let inset = 32768.0
+        let paper = CGRect(x: -inset, y: 0, width: 2 * inset + 8192, height: 8192)
+        var points = maxPoints, commands = maxCommands
+        let visible = try source.strokes.filter { stroke in
+            guard stroke.mask != nil else { return true }
+            var shifted = stroke
+            shifted.transform.tx += inset
+            return try convert(shifted, paper: paper, remaining: &points, commands: &commands) != nil
+        }
+        guard visible.count == count else { throw Failure.invalid }
+        let projection = CGAffineTransform(translationX: dx, y: dy)
+        let copies = try indices.map { i in
+            guard visible.indices.contains(i) else { throw Failure.invalid }
+            var copy = visible[i]
+            copy.transform = copy.transform.concatenating(projection)
+            return copy
+        }
+        let merged = target.appending(PKDrawing(strokes: copies))
+        let data = merged.dataRepresentation()
+        guard data.count <= 6 * 1024 * 1024 else { throw Failure.tooLarge }
+        var page = Page()
+        let canvas = merged.transformed(using: CGAffineTransform(translationX: inset, y: 0))
+        let batch = try page.export(canvas, width: width, height: height, horizontalInset: inset)
+        guard batch.strokes.count == prior + copies.count else { throw Failure.invalid }
+        return ["data": data.base64EncodedString(), "strokes": Array(batch.strokes.dropFirst(prior))]
+    }
+
     // Each placement projects a journal stroke from its saved question layout
     // into the new one. Compose in page space, preserving the original nib,
     // control points, lasso transform and stroke-local eraser mask.
