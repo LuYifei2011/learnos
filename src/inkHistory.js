@@ -84,47 +84,6 @@ export function drawStroke(ctx, event, scale, dark, until = Infinity, placement,
   ctx.restore()
 }
 
-function isRemoval(e) {
-  return e.type === 'clear' || e.type === 'undo' || e.tool === 'eraser'
-}
-
-// Give each page a final view. Use the remaining budget to show work
-// immediately before erasures, then sample long runs of handwriting.
-export function keyframes(events, limit, finalOnly = false) {
-  const pages = new Map()
-  events.forEach((event, index) => {
-    if (event.type === 'page') return
-    if (!pages.has(event.page)) {
-      if (event.type !== 'stroke') return
-      pages.set(event.page, [])
-    }
-    pages.get(event.page).push(index)
-  })
-  const final = [],
-    before = [],
-    partial = []
-  for (const indices of pages.values()) {
-    final.push({ index: indices.at(-1), final: true })
-    if (finalOnly) continue
-    indices.forEach((index, i) => {
-      if (i && isRemoval(events[index]) && !isRemoval(events[indices[i - 1]])) {
-        before.push({ index: indices[i - 1] })
-      }
-    })
-    if (indices.length >= 10) partial.push({ index: indices[Math.floor(indices.length / 2)] })
-  }
-
-  const frames = final.slice(0, limit)
-  for (const group of [before, partial]) {
-    const count = Math.min(limit - frames.length, group.length)
-    for (let i = 0; i < count; i++) {
-      const candidate = group[Math.floor((i * group.length) / count)]
-      if (!frames.some((f) => candidate.index === f.index)) frames.push(candidate)
-    }
-  }
-  return frames.sort((a, b) => a.index - b.index)
-}
-
 export function buffer(width, height) {
   const canvas = document.createElement('canvas')
   canvas.width = Math.max(1, Math.round(width))
@@ -230,9 +189,13 @@ export function lockedInk({ backdrop, left, top, request: { width, height } }, d
   return png
 }
 
-export async function captureHistory(events, content, maxImages, dark, finalOnly = false) {
-  const frames = keyframes(events, maxImages, finalOnly)
-  if (!frames.length) return []
+export async function captureFinalPages(events, content, dark) {
+  const pages = new Map()
+  for (const event of events) {
+    if (event.type === 'page') continue
+    if (event.type === 'stroke' || pages.has(event.page)) pages.set(event.page, event)
+  }
+  if (!pages.size) return []
   const theme = getComputedStyle(document.documentElement)
   const paper = theme.getPropertyValue('--surface').trim() || 'white'
   const text = theme.getPropertyValue('--text').trim() || '#28344d'
@@ -245,13 +208,12 @@ export async function captureHistory(events, content, maxImages, dark, finalOnly
     for (const e of events) if (e.type === 'stroke') placement(e)
   }
   const captures = []
-  for (const { index, final } of frames) {
-    const { page, at, layer } = events[index]
-    const { strokes } = historyAt(events, page, index + 1)
+  for (const { page, at, layer } of pages.values()) {
+    const { strokes } = historyAt(events, page)
     const extent = layout ?? pageBounds(strokes, page)
     const width = layout ? extent.width : Math.max(220, extent.width + 12)
     const height = layout ? extent.height : Math.max(40, extent.height + 12)
-    const scale = Math.min(2, (final ? 1536 : 1024) / Math.max(width, height))
+    const scale = Math.min(2, 1536 / Math.max(width, height))
     const board = buffer(width * scale, height * scale)
     const ink = board.getContext('2d')
     for (const stroke of strokes) {
@@ -261,7 +223,7 @@ export async function captureHistory(events, content, maxImages, dark, finalOnly
       board.width = 0
       continue
     }
-    const numbered = layer === 'draft' && final
+    const numbered = layer === 'draft'
     const top = numbered ? 66 : 38
     const image = buffer(Math.max(440, board.width), board.height + top + (numbered ? 30 : 0))
     const ctx = image.getContext('2d')
@@ -282,15 +244,8 @@ export async function captureHistory(events, content, maxImages, dark, finalOnly
     ctx.fillStyle = text
     ctx.font = '18px sans-serif'
     const title = content ? '题面圈画' : '草稿纸 第 ' + page + ' 页'
-    const stage = final ? '最终' : '过程'
-    ctx.fillText(
-      layer === 'blank'
-        ? '第 ' + page + ' 空'
-        : title + ' · ' + stage + ' · 第 ' + (index + 1) + ' 步 · ' + new Date(at).toLocaleTimeString('zh-CN'),
-      8,
-      25
-    )
-    const frame = { url: image.toDataURL('image/jpeg', 0.9), at, page, final: !!final }
+    ctx.fillText(layer === 'blank' ? '第 ' + page + ' 空' : title, 8, 25)
+    const frame = { url: image.toDataURL('image/jpeg', 0.9), at, page, final: true }
     if (numbered) frame.count = events.filter((e) => e.page === page && e.type !== 'page').length
     if (regions?.length) frame.draftMap = { regions }
     captures.push(frame)

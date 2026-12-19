@@ -133,7 +133,11 @@ test('a board follows the shared ink version from a hint through grading and pri
     board: [label, { ...label, page: 2 }, { type: 'connect', anchor: 'R1', to: 'R99' }],
   }
   assert.equal((await ask({ captures: [{ ...frame, count: 0 }] })).board, undefined)
-  const hint = await ask({ captures: [frame] })
+  const intermediate = { ...frame, final: false, url: 'data:image/png;base64,Ag==' }
+  const hint = await ask({ captures: [intermediate, frame] })
+  assert.deepEqual(inputs.at(-1).images, [frame.url])
+  assert.equal(inputs.at(-1).timeline, undefined)
+  assert.equal(inputs.at(-1).eventCount, undefined)
   assert.equal(hint.board.length, 1)
   assert.deepEqual(hint.board[0].anchor, [30, 10, 70, 40])
   assert.equal(hint.board[0].count, 1)

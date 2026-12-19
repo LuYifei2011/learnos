@@ -875,7 +875,7 @@ export function Practice({
     window.addEventListener('keydown', close)
     return () => window.removeEventListener('keydown', close)
   }, [expanded, drawing, mobileSide])
-  async function capture(includePaper = true, options) {
+  async function capture(includePaper = true) {
     const photos = []
     for (const board of boards.current.filter(Boolean)) {
       for (const frame of await board.capture()) photos.push({ layer: 'blank', ...frame })
@@ -885,7 +885,7 @@ export function Practice({
       ['question', questionRef],
       ['draft', draftRef],
     ]) {
-      for (const frame of await ref.current.capture(options)) photos.push({ layer, ...frame })
+      for (const frame of await ref.current.capture()) photos.push({ layer, ...frame })
     }
     return photos
   }
@@ -902,7 +902,7 @@ export function Practice({
     await run(async () => {
       const draftPage = includeDraft ? draftRef.current.page : undefined
       // run() flushes the current buffers and saves the attempt before calling us.
-      const captures = includeDraft ? await capture(true, { finalOnly: true }) : []
+      const captures = includeDraft ? await capture() : []
       const key = JSON.stringify([
         message,
         includeDraft,

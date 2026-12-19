@@ -37,16 +37,23 @@ test('handing in a worksheet locks every answer, keeps ink evidence and resumes 
   assert.equal(item.question.answer, undefined)
   const path = '/practice/' + session.id
   const q1 = '/items/' + item.id
-  const state = { ...item.state, answer: ['4'] }
+  const state = { ...item.state, answer: ['4'], values: { slider: 4 } }
+  const timeline = [
+    { type: 'values', at: 98, patch: { values: { slider: 3 } } },
+    { type: 'values', at: 99, patch: { values: state.values } },
+  ]
   const events = [stroke,
     { type: 'undo', layer: 'draft', page: 1, at: 101 },
     { type: 'redo', layer: 'draft', page: 1, at: 102 },
   ]
-  await user(q1, { revision: 0, saveId: 'one', events, state }, 'PUT')
+  await user(q1, { revision: 0, saveId: 'one', events, timeline, state }, 'PUT')
   await user(q1 + '/chat', { message: '提醒我一下', requestId: 'hint' })
   await assert.rejects(user(q1 + '/grade', { revision: 1, regrade: true }), { status: 409 })
   await assert.rejects(user(path + '/submit', { revisions: [1, 0, 0] }), { status: 409 })
-  const captures = [{ at: 102, layer: 'draft', page: 1, final: true, url: picture }]
+  const captures = [
+    { at: 100, layer: 'draft', page: 1, final: false, url: 'data:image/png;base64,AQ==' },
+    { at: 102, layer: 'draft', page: 1, final: true, url: picture },
+  ]
   await user(q1 + '/captures', { revision: 1, captures }, 'PUT')
   const last = await user(path + '/open', { position: 2 })
   await user('/items/' + last.item.id, {
@@ -74,6 +81,13 @@ test('handing in a worksheet locks every answer, keeps ink evidence and resumes 
   assert.equal(first.gap.focus, '负数相乘')
   assert.deepEqual(history(complete.session).mistakes.map(i => i.id), [item.id])
   assert.deepEqual(call.images, [picture])
+  assert.deepEqual(call.data.components, { slider: 4 })
+  assert.equal(call.data.interactions, undefined)
+  assert.equal(call.data.timeline, undefined)
+  assert.equal(call.data.eventCount, undefined)
+  const replay = (await user(path + '/open', { position: 0 })).item
+  assert.deepEqual(replay.events, events)
+  assert.deepEqual(replay.timeline.filter(e => e.type === 'values'), timeline)
   assert.equal(call.data.chat[0].reply, '想想底数。')
   await user(path + '/submit', {})
   assert.equal(grades, 2)

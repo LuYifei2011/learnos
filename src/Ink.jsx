@@ -26,7 +26,7 @@ import {
   Undo2,
   X,
 } from 'lucide-react'
-import { buffer, captureHistory, drawStroke, historyAt, inkColor, inkPalette, pageBounds } from './inkHistory'
+import { buffer, captureFinalPages, drawStroke, historyAt, inkColor, inkPalette, pageBounds } from './inkHistory'
 import { useNativeInk, flushNativeInk } from './useNativeInk'
 import { fitPage, homeView, minZoom, maxZoom, strokeBounds } from './draftViewport'
 import { useDraftViewport } from './useDraftViewport'
@@ -731,10 +731,9 @@ export function Ink({
       setNote(null)
       requestAnimationFrame(() => reveal(target ? '.draft-corrections' : '.draft-example'))
     },
-    capture({ finalOnly = false } = {}) {
+    capture() {
       const stroke = finish()
-      const limit = blank ? 1 : draft ? 12 : 4
-      return captureHistory(stroke ? [...log, stroke] : log, content.current, limit, dark, finalOnly || !!blank)
+      return captureFinalPages(stroke ? [...log, stroke] : log, content.current, dark)
     },
   }))
 

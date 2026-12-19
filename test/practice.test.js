@@ -547,7 +547,7 @@ test('mixed blanks preserve both inputs, but tutor and grader see only the activ
     const data = JSON.parse(prompt)
     assert.ok(!prompt.includes(archive.data))
     assert.deepEqual(data.answer, [state.answer[0], null])
-    assert.deepEqual(data.imageOrder, [{ layer: 'blank', page: 2, at: 2, final: true }])
+    assert.deepEqual(data.imageOrder, [{ layer: 'blank', page: 2, final: true }])
     assert.deepEqual(images, [picture])
   }
 })

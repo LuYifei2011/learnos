@@ -439,7 +439,7 @@ export function validInkPage(question, layer, page) {
   return layer === 'blank' && question.mode === 'blanks' && page <= Math.min(100, question.answer.length)
 }
 
-// Keep the journal intact for replay, but send only the submitted input for each blank.
+// Keep the journal intact for replay. Older clients and saved worksheets may include intermediate images.
 function submission(item, captures) {
   if (
     !Array.isArray(captures) ||
@@ -459,25 +459,29 @@ function submission(item, captures) {
   }
   const handwritten = item.state.handwritten ?? []
   const blanks = new Map(handwritten.map((page) => [page, []]))
-  const events = []
-  for (const e of item.events) {
-    if (e.layer !== 'blank') events.push(e)
-    else if (e.type !== 'page') blanks.get(e.page)?.push(e)
-  }
   const pages = new Map(),
     counts = new Map([[1, 0]])
-  for (const event of events) {
+  for (const event of item.events) {
+    if (event.type === 'page') continue
+    if (event.layer === 'blank') {
+      blanks.get(event.page)?.push(event)
+      continue
+    }
     const key = event.layer + '/' + event.page
-    if (event.type === 'stroke' || (pages.has(key) && event.type !== 'page')) pages.set(key, event.at)
-    if (event.layer === 'draft') counts.set(event.page, (counts.get(event.page) ?? 0) + Number(event.type !== 'page'))
+    if (event.type === 'stroke' || pages.has(key)) pages.set(key, event.at)
+    if (event.layer === 'draft') counts.set(event.page, (counts.get(event.page) ?? 0) + 1)
   }
-  const frames = captures.filter((c) => {
-    if (c.layer === 'blank') return false
-    if (!c.final) return true
+  const finals = new Map()
+  for (const c of captures) {
+    if (c.layer === 'blank' || c.final === false) continue
     const page = c.page ?? 1
-    if (c.layer === 'draft' && c.count !== undefined && c.count !== counts.get(page)) return false
-    return c.at === undefined || c.at === pages.get(c.layer + '/' + page)
-  })
+    const key = c.layer + '/' + page
+    if (c.layer === 'draft' && c.count !== undefined && c.count !== counts.get(page)) continue
+    if (c.at !== undefined && c.at !== pages.get(key)) continue
+    // A legacy single snapshot may omit the final flag.
+    if (c.final || !finals.has(key)) finals.set(key, c)
+  }
+  const frames = [...finals.values()]
   const missing = []
   for (const [page, ink] of blanks) {
     const frame = captures.findLast((c) => c.layer === 'blank' && c.page === page && c.final && c.at === ink.at(-1)?.at)
@@ -485,12 +489,12 @@ function submission(item, captures) {
     else missing.push(page)
   }
   const answer = blanks.size ? item.state.answer.map((text, i) => (blanks.has(i + 1) ? null : text)) : item.state.answer
-  return { answer, handwritten, missing, events, captures: frames, pages, counts }
+  return { answer, handwritten, missing, captures: frames, pages, counts }
 }
 
 function missingFrames({ pages, captures }) {
   return [...pages].some(([key, at]) => !captures.some(
-    (c) => c.layer + '/' + (c.page ?? 1) === key && c.final !== false && (c.at === undefined || c.at === at)
+    (c) => c.layer + '/' + (c.page ?? 1) === key && (c.at === undefined || c.at === at)
   ))
 }
 
@@ -506,7 +510,7 @@ const blankTask =
   'handwritten 列出手写作答的空号，从 1 开始。这些空在 answer 中为 null，只能从 imageOrder 中 layer=blank、page=对应空号的图片辨认，其余空以 answer 中的文字为准。' +
   '手写答案图是最终作答，无须包含推导。看不清或未附图时直接说明，禁止根据参考答案、草稿或之前的对话猜测学生写了什么。'
 
-function context(item, core, userId, { answer, handwritten, events, captures }, attachments) {
+function context(item, core, userId, { answer, handwritten, captures }, attachments) {
   const urls = assetURLs([item.question, item.meta])
   const { state } = item
   const chat = attachments === undefined ? item.chat.filter((c) => !c.after) : item.chat
@@ -536,10 +540,8 @@ function context(item, core, userId, { answer, handwritten, events, captures }, 
       imageOrder: [
         ...urls,
         ...recent.urls,
-        ...captures.map(({ layer, page = 1, at, final }) => ({ layer, page, at, final })),
+        ...captures.map(({ layer, page = 1 }) => ({ layer, page, final: true })),
       ],
-      eventCount: events.length,
-      timeline: events.slice(-600).map(({ layer, at, type, page, tool }) => ({ layer, at, type, page, tool })),
     },
   }
 }
@@ -561,10 +563,6 @@ export async function hint({
     throw Object.assign(new Error('请检查草稿页码与分享设置'), { status: 400 })
   const current = submission(item, includeDraft ? captures : [])
   const { images, data } = context(item, core, userId, current, attachments)
-  if (!current.captures.length) {
-    delete data.eventCount
-    delete data.timeline
-  }
   const targets = teachingContext(item, current, data, { includeDraft, draftPage })
   if (item.result) {
     const { correct, reasoningValid, mastery, feedback, optionNotes } = item.result
@@ -640,11 +638,10 @@ export async function grade({ item, config, core, ai, userId, topics, captures: 
   const repair = item.path?.phase === 'repair'
   const needsReason = requiresReasoning(item.question, repair ? '' : config.request)
   const chat = item.chat.filter((c) => !c.after)
-  const interactions = (item.timeline || []).filter((entry) => entry.type === 'values')
   const hasWork =
     pages.size > 0 ||
     captures.some((c) => c.layer !== 'blank') ||
-    interactions.length > 0 ||
+    item.timeline?.some((entry) => entry.type === 'values') ||
     Object.keys(item.state.values || {}).length > 0
   const needsReview = hasWork || chat.length > 0 || slow || needsReason
   const quick = !regrade && !item.result && exact === true && !needsReview && !uncertain
@@ -678,7 +675,6 @@ export async function grade({ item, config, core, ai, userId, topics, captures: 
   })
   if (parents) data.parentTopics = parents.topics
   data.requiresReasoning = needsReason
-  if (interactions.length) data.interactions = interactions.slice(-24)
   if (config.target)
     data.speed = { targetSeconds: config.target, elapsedSeconds: Math.round(item.state.elapsed / 1000) }
   const task =
@@ -688,7 +684,7 @@ export async function grade({ item, config, core, ai, userId, topics, captures: 
         '在 feedback 里按空号写出各空实际识别的内容，数学公式使用 $…$。按题意判断数学等价，留意题目对单位、化简、精度或表达形式的要求。' +
         '有任一空答错则 correct=false，mastery=review。未发现错误但有空缺图或难辨时 correct=null，mastery=unknown，并说明是哪一空。'
       : '') +
-    '若 requiresReasoning=true 或题目明确要求说明理由，需核对推导或解释。始终审阅已提供的手写草稿及圈画（图片为各层抽样快照，注意撤销和订正）、交互和提交前助教交流。' +
+    '若 requiresReasoning=true 或题目明确要求说明理由，需核对推导或解释。审阅最终草稿、题面圈画、交互组件的最终状态和提交前助教交流。只依据可见内容判断推导。' +
     '答案正确但推导有未纠正的错误，必须标记 reasoningValid=false, mastery=review。依赖助教完成关键步骤也标记 review。手写看不清或缺少题目要求的过程时标记 unknown。仅当提供 speed 时评估速度。' +
     'uncertain=true 表示学生在交卷时不确定，即使答案正确也标记 review，并讲解判断依据或解题关键。返回 {correct:boolean|null,reasoningValid:boolean|null,mastery:"mastered"|"review"|"unknown",feedback:"具体依据、错因与改进建议"}。'
   const teaching =
