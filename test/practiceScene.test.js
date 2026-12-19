@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { setup, withBank } from '../fixtures/server.js'
-import { clearPracticeScene, practiceScene, readPracticeScene, restorePracticeScene } from '../src/practiceScene.js'
+import {
+  clearPracticeScene, initialPracticeLayout, practiceScene, readPracticeScene, restorePracticeScene, savePracticeLayout,
+} from '../src/practiceScene.js'
 
 test('a cold launch resumes the same opened item even if the server cursor moved, without generating a new one', async t => {
   const { client } = await setup(t)
@@ -24,7 +26,7 @@ test('a cold launch resumes the same opened item even if the server cursor moved
   assert.equal(await restorePracticeScene(saved, [graded], assert.fail), undefined)
 })
 
-test('an unsent question belongs to one learner and exercise, and a delivered answer retires the pending prompt', t => {
+function deviceStorage(t) {
   const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
   const store = new Map()
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
@@ -34,6 +36,10 @@ test('an unsent question belongs to one learner and exercise, and a delivered an
     if (descriptor) Object.defineProperty(globalThis, 'localStorage', descriptor)
     else delete globalThis.localStorage
   })
+}
+
+test('an unsent question belongs to one learner and exercise, and a delivered answer retires the pending prompt', t => {
+  deviceStorage(t)
   const item = { id: 'question', position: 0, chat: [] }
   const session = { id: 'session', userId: 'me', spaceId: 'home', items: [item] }
   const draft = practiceScene(session, item)
@@ -54,4 +60,58 @@ test('an unsent question belongs to one learner and exercise, and a delivered an
   assert.equal(delivered.selection, undefined)
   clearPracticeScene()
   assert.equal(readPracticeScene('me', 'home'), undefined)
+})
+
+test('the chosen layout follows a learner to new questions without carrying over the reading position or tutor text', t => {
+  deviceStorage(t)
+  const item = { id: 'a', position: 0, chat: [] }
+  const next = { id: 'b', position: 1, chat: [] }
+  const session = { id: 's', userId: 'me', spaceId: 'home', items: [item, next] }
+  const layout = {
+    ...initialPracticeLayout(session), questionExpanded: true,
+    questionFloating: { draft: true, chat: true, positions: { chat: { x: .7, y: .2 } } },
+    questionFront: 'draft',
+    floating: { question: false, chat: true, positions: { chat: { x: .2, y: .8 } } },
+  }
+  const reading = { split: { top: 412, width: 560, range: 970 }, question: { top: 88, width: 960, range: 320 } }
+  const scene = practiceScene(session, item)
+  scene.save({ ...layout, reading, message: '请看这一步' })
+  savePracticeLayout(session, scene)
+  assert.deepEqual(practiceScene(session, item).reading, reading)
+  const subsequent = practiceScene(session, next)
+  assert.deepEqual(initialPracticeLayout(session, subsequent), layout)
+  assert.equal(subsequent.message, '')
+  assert.equal(subsequent.reading.split, undefined)
+  assert.equal(subsequent.reading.question, undefined)
+  clearPracticeScene()
+  assert.equal(readPracticeScene('me', 'home'), undefined)
+  assert.deepEqual(initialPracticeLayout({ ...session, id: 'new' }), layout)
+  assert.equal(initialPracticeLayout({ ...session, userId: 'another' }).questionExpanded, false)
+  assert.equal(initialPracticeLayout({ ...session, spaceId: 'class' }).questionExpanded, false)
+  savePracticeLayout(session, { ...layout, questionExpanded: false, expanded: true })
+  assert.equal(initialPracticeLayout(session).expanded, true)
+  savePracticeLayout(session, { ...layout, questionExpanded: false })
+  assert.equal(initialPracticeLayout(session).expanded, false)
+  assert.equal(initialPracticeLayout(session).questionExpanded, false)
+})
+
+test('an old bookmark opens its own panel without replacing the next exercise with a full-screen tutor', t => {
+  deviceStorage(t)
+  const item = { id: 'old', position: 0, chat: [] }
+  const session = { id: 's', userId: 'me', spaceId: 'home', items: [item] }
+  const bookmark = {
+    userId: 'me', spaceId: 'home', session: 's', item: 'old', position: 0, expanded: true, tab: 'chat', scrollTop: 310,
+    floating: { question: true, chat: true, positions: { question: { x: 0, y: .1 } } }, front: 'question',
+  }
+  localStorage.setItem('ipad/practice', JSON.stringify(bookmark))
+  savePracticeLayout(session, { ...initialPracticeLayout(session), questionExpanded: true })
+  const scene = practiceScene(session, item)
+  assert.equal(scene.expanded, true)
+  assert.equal(scene.tab, 'chat')
+  assert.equal(scene.questionExpanded, false)
+  assert.equal(scene.questionFloating.draft, false)
+  assert.deepEqual(scene.floating, bookmark.floating)
+  assert.equal(scene.scrollTop, 310)
+  savePracticeLayout(session, scene)
+  assert.equal(initialPracticeLayout(session).questionExpanded, true)
 })

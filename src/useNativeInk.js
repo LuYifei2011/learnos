@@ -9,9 +9,10 @@ import { anchorNativeChanges, questionPlacement } from './questionInk'
 const sessions = new Map()
 const removals = new Set()
 if (window.webkit?.messageHandlers?.learnOSInk) {
-  window.learnOSInkChanged = (token, distance, tap) => {
+  window.learnOSInkChanged = (token, distance, tap, raiseWindow) => {
     const session = sessions.get(token)
-    if (tap) session?.tap(tap)
+    if (raiseWindow) session?.raise()
+    else if (tap) session?.tap(tap)
     else if (distance) session?.scroll(distance)
     else session?.save()
   }
@@ -38,6 +39,7 @@ async function remove(post, question) {
 // scrollport, leaving the fixed header, footer and other panes interactive.
 function track(board, tools, current, post, fail) {
   const viewport = window.visualViewport
+  const workspace = board.closest('.workspace')
   const panel = board.closest('.question-scroll')
   const dialog = board.closest('dialog')
   let previous, frame
@@ -52,7 +54,11 @@ function track(board, tools, current, post, fail) {
     const { dark, native } = current.current
     const hidden = native.hidden || board.closest('[inert], [hidden]') ||
       (dialog && !dialog.open) || [...document.querySelectorAll('dialog[open]')].some(el => el !== dialog)
-    const clip = hidden ? [0, 0, 0, 0] : panel ? rect(panel) : [0, 0, width, height]
+    // The same draft board moves between the split, full screen and a
+    // floating panel without unmounting or losing PencilKit's undo stack.
+    const owner = board.closest('.draft-window')
+    const container = owner || panel
+    const clip = hidden ? [0, 0, 0, 0] : container ? rect(container) : [0, 0, width, height]
     if (!hidden && dialog) {
       const top = dialog.querySelector('.modal-head').getBoundingClientRect().bottom - offsetTop
       const bottom = dialog.getBoundingClientRect().bottom - offsetTop
@@ -62,8 +68,15 @@ function track(board, tools, current, post, fail) {
     // The question toolbar lives in a portal above the scrolling content.
     const toolClip = !hidden && panel && !panel.contains(tools) ? [0, 0, width, height] : clip
     const update = { board: rect(board), tools: rect(tools), clip, toolClip, dark, viewport: width }
-    if (!hidden && board.closest('.side.expanded .ink-draft')) {
-      update.windows = Array.from(document.querySelectorAll('.draft-window:not([hidden])'), rect)
+    if (!hidden && !dialog && workspace) {
+      // All floating panels cover the main board and handwritten blanks.
+      // The floating draft itself is occluded only by a panel above it.
+      const panes = [...workspace.querySelectorAll('.draft-window:not([hidden])')]
+      const above = owner ? panes.filter(p => p !== owner && p.classList.contains('front')) : panes
+      if (above.length) {
+        update.windows = above.map(rect)
+        if (owner) update.raiseOnTouch = true
+      }
     }
     const content = board.parentElement?.querySelector(':scope > .ink-content')
     if (content?.closest('.ink-instant')) update.exclusions = questionExclusions(content)
@@ -191,6 +204,7 @@ export function useNativeInk({ native, enabled, board, content, layer, page, log
       const flush = (automatic = false) => post('flush', { automatic }).then(accept)
       sessions.set(token, {
         flush, save: () => flush(true).catch(notify),
+        raise: () => node.closest('.draft-window.window-draft:not([hidden])')?.dispatchEvent(new Event('draft-window-focus')),
         tap: ([x, y]) => question && content.current && tapQuestion(content.current, x, y),
         scroll: dy => node.closest('.question-scroll')?.scrollBy(0, dy),
       })

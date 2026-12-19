@@ -32,6 +32,9 @@ import {
   NotebookPen,
   Maximize2,
   Minimize2,
+  Columns2,
+  PanelLeft,
+  PanelRight,
   Download,
   Scan,
   FileText,
@@ -53,6 +56,7 @@ import { api, requestId } from './api'
 import { Attachments } from './Attachments'
 import { isCurrentSelection, RegionPreview, restoreSelection } from './DraftRegion'
 import { DraftWindow } from './DraftWindow'
+import { initialPracticeLayout } from './practiceScene'
 import { usePracticeScene, useTutorDraft } from './usePracticeScene'
 import { flushNativeInk } from './useNativeInk'
 import { useDraft } from './useDraft'
@@ -628,6 +632,23 @@ function Timeline({ item }) {
   )
 }
 
+function LayoutSwitch({ mode, change }) {
+  return (
+    <div className="layout-switch" role="group" aria-label="练习布局">
+      {[
+        ['question', PanelLeft, '题目全屏'],
+        ['split', Columns2, '左右分栏'],
+        ['draft', PanelRight, '草稿纸全屏'],
+      ].map(([value, Icon, label]) => (
+        <button key={value} type="button" title={label} aria-label={label} aria-pressed={mode === value}
+          onClick={() => change(value)}>
+          <Icon /><span>{label}</span>
+        </button>
+      ))}
+    </div>
+  )
+}
+
 function Divider() {
   const [ratio, setRatio] = useState(() => Number(localStorage.getItem('divider')) || 58)
   const ref = useRef()
@@ -757,9 +778,12 @@ export function Practice({
   const waiting = modal === 'wait'
   const generation = useWorksheetGeneration({ session, show, waiting })
   const [submitError, setSubmitError] = useState(worksheetError)
-  const [expanded, setExpanded] = useState(!!scene?.expanded)
-  const [tab, setTab] = useState(scene?.tab ?? 'draft')
-  const [mobileSide, setMobileSide] = useState(compactPractice.matches && (expanded || !!scene?.mobileSide))
+  const [initial] = useState(() => initialPracticeLayout(session, scene))
+  const [mode, setMode] = useState(initial.questionExpanded ? 'question' : initial.expanded ? initial.tab : 'split')
+  const questionExpanded = mode === 'question'
+  const expanded = mode === 'draft' || mode === 'chat'
+  const [tab, setTab] = useState(initial.tab)
+  const [mobileSide, setMobileSide] = useState(compactPractice.matches && (expanded || (!questionExpanded && initial.mobileSide)))
   useEffect(() => {
     const reset = () => setMobileSide(compactPractice.matches && expanded)
     compactPractice.addEventListener('change', reset)
@@ -775,15 +799,32 @@ export function Practice({
   const [showNotes, setShowNotes] = useState(true)
   const [questionReplay, setQuestionReplay] = useState(false)
   const [inkSlot, setInkSlot] = useState(null)
-  const [floating, setFloating] = useState(scene?.floating ?? { question: true, chat: false, positions: {} })
-  const [front, setFront] = useState(scene?.front ?? 'chat')
+  const [floating, setFloating] = useState(initial.floating)
+  const [front, setFront] = useState(initial.front)
+  const [questionFloating, setQuestionFloating] = useState(initial.questionFloating)
+  const [questionFront, setQuestionFront] = useState(initial.questionFront)
   const bridge = window.webkit?.messageHandlers?.learnOSInk
-  const desktop = expanded && tab === 'draft' && (!bridge || !!window.learnOSInstantInk)
-  const chatVisible = desktop ? floating.chat : tab === 'chat'
-  const windows = { floating: desktop, state: floating, setState: setFloating, front, setFront }
+  const canFloat = !bridge || !!window.learnOSInstantInk
+  const desktop = mode === 'draft' && canFloat
+  const windows = questionExpanded
+    ? { floating: canFloat, state: questionFloating, setState: setQuestionFloating, front: questionFront, setFront: setQuestionFront }
+    : { floating: desktop, state: floating, setState: setFloating, front, setFront }
+  const chatVisible = windows.floating ? windows.state.chat : !questionExpanded && tab === 'chat'
+  const draftVisible = questionExpanded ? canFloat && questionFloating.draft : tab === 'draft'
   function toggleWindow(name) {
-    setFront(name)
-    setFloating(previous => ({ ...previous, [name]: !previous[name] }))
+    windows.setFront(name)
+    windows.setState(previous => ({ ...previous, [name]: !previous[name] }))
+  }
+  async function changeLayout(next) {
+    if (next === mode) return
+    // Commit the last mark against the old question geometry before it moves.
+    if (bridge) {
+      try { await flushNativeInk() } catch (error) { return notify(error.message) }
+    }
+    setMode(next)
+    const side = next === 'draft' || next === 'chat'
+    if (side) setTab(next)
+    setMobileSide(compactPractice.matches && (side || (next === 'split' && expanded)))
   }
   const [operation, setOperation] = useState('')
   const [asking, setAsking] = useState(false)
@@ -807,7 +848,9 @@ export function Practice({
   const boards = useRef([])
   const handwritten = state.handwritten ?? []
   const sheet = useRef()
-  usePracticeScene(scene, sheet, draft.ready, { tab, mobileSide, expanded, attach, floating, front })
+  usePracticeScene(scene, sheet, draft.ready, {
+    session, tab, mobileSide, expanded, attach, floating, front, questionExpanded, questionFloating, questionFront,
+  })
   const restored = useRef(false)
   useLayoutEffect(() => {
     if (!draft.ready || restored.current || !scene?.selection || draft.recovery) return
@@ -864,11 +907,12 @@ export function Practice({
     />
   )
   function openTab(name) {
-    if (desktop && name === 'chat') {
-      setFront('chat')
-      setFloating(previous => ({ ...previous, chat: true }))
+    if (windows.floating && (questionExpanded || name === 'chat')) {
+      windows.setFront(name)
+      windows.setState(previous => ({ ...previous, [name]: true }))
       return
     }
+    if (mode !== 'split') return changeLayout(name)
     setTab(name)
     if (compactPractice.matches) setMobileSide(true)
   }
@@ -955,14 +999,14 @@ export function Practice({
   useEffect(() => {
     const close = (e) => {
       if (e.key !== 'Escape' || document.querySelector('dialog[open]')) return
-      if (expanded) setExpanded(false)
+      if (mode !== 'split') changeLayout('split')
       else if (drawing) toggleDrawing()
       else if (mobileSide) setMobileSide(false)
       else setFocus(false)
     }
     window.addEventListener('keydown', close)
     return () => window.removeEventListener('keydown', close)
-  }, [expanded, drawing, mobileSide])
+  }, [mode, drawing, mobileSide])
   async function capture(includePaper = true) {
     const photos = []
     for (const board of boards.current.filter(Boolean)) {
@@ -1196,6 +1240,35 @@ export function Practice({
     skip: '正在准备解析',
   }[operation])
   const progressLabel = { grade: '正在批改', local: '正在核对', advance: '准备下题', correct: '准备下题', opening: '准备下题', skip: '准备解析' }[operation]
+  const sideTabs = (
+    <div className="side-tabs">
+      {desktop ? (
+        <button className={floating.question ? 'current' : ''} aria-pressed={floating.question}
+          onClick={() => toggleWindow('question')}><FileText />题目</button>
+      ) : (
+        <button className={draftVisible ? 'current' : ''} aria-pressed={questionExpanded ? draftVisible : undefined}
+          onClick={() => questionExpanded && canFloat ? toggleWindow('draft') : openTab('draft')}>
+          <NotebookPen />
+          草稿纸{events.some((e) => e.layer === 'draft') && <span className="dot" />}
+        </button>
+      )}
+      <button className={chatVisible ? 'current' : ''} aria-pressed={windows.floating ? chatVisible : undefined}
+        onClick={() => windows.floating ? toggleWindow('chat') : openTab('chat')}>
+        <Sparkles />
+        AI 助教{item.chat.length > 0 && <span className="dot" />}
+      </button>
+      {questionExpanded || mode === 'draft' ? (
+        <LayoutSwitch mode={mode} change={changeLayout} />
+      ) : (
+        <button className="iconBtn ml"
+          aria-label={expanded ? '收起面板' : '展开面板'}
+          title={expanded ? '返回分栏' : tab === 'draft' ? '草稿纸全屏' : '助教全屏'}
+          onClick={() => changeLayout(expanded ? 'split' : tab)}>
+          {expanded ? <Minimize2 /> : <Maximize2 />}
+        </button>
+      )}
+    </div>
+  )
   return (
     <>
       <span className="practice-announcement" role="status" aria-atomic="true">
@@ -1248,7 +1321,8 @@ export function Practice({
           </button>
         </div>
       </div>
-      <div className={'workspace' + (mobileSide ? ' mobile-side' : '')} inert={busy || !draft.ready}>
+      <div className={'workspace' + (questionExpanded ? ' question-expanded' : mobileSide ? ' mobile-side' : '')}
+        inert={busy || !draft.ready}>
         <section className="exercise" inert={mobileSide || expanded}>
           <header className="progress-head">
             <button
@@ -1338,7 +1412,14 @@ export function Practice({
                   <span>{drawing ? '完成' : '圈画'}</span>
                 </button>
               )}
+              {mode === 'split' && (
+                <button className="iconBtn expand-question" aria-label="题目全屏" title="题目全屏"
+                  onClick={() => changeLayout('question')}>
+                  <Maximize2 />
+                </button>
+              )}
             </div>
+            {questionExpanded && sideTabs}
           </header>
           <div className="question-scroll" ref={sheet}>
             <Ink
@@ -1456,30 +1537,8 @@ export function Practice({
         </section>
         <Divider />
         <aside className={'side' + (expanded ? ' expanded' : '')}>
-          <div className="side-tabs">
-            {desktop ? (
-              <button className={floating.question ? 'current' : ''} aria-pressed={floating.question}
-                onClick={() => toggleWindow('question')}><FileText />题目</button>
-            ) : (
-              <button className={tab === 'draft' ? 'current' : ''} onClick={() => openTab('draft')}>
-                <NotebookPen />
-                草稿纸{events.some((e) => e.layer === 'draft') && <span className="dot" />}
-              </button>
-            )}
-            <button className={chatVisible ? 'current' : ''} aria-pressed={desktop ? chatVisible : undefined}
-              onClick={() => desktop ? toggleWindow('chat') : openTab('chat')}>
-              <Sparkles />
-              AI 助教{item.chat.length > 0 && <span className="dot" />}
-            </button>
-            <button
-              className="iconBtn ml"
-              aria-label={expanded ? '收起面板' : '展开面板'}
-              onClick={() => setExpanded(!expanded)}
-            >
-              {expanded ? <Minimize2 /> : <Maximize2 />}
-            </button>
-          </div>
-          <div className="side-panels">
+          {!questionExpanded && sideTabs}
+          <div className={'side-panels' + (questionExpanded ? ' draft-desktop' : '')}>
             <div className={desktop ? 'draft-desktop' : 'side-content'} hidden={!desktop && !chatVisible}>
               {desktop && floating.question && (
                 <DraftWindow {...windows} name="question" label="题目">
@@ -1499,7 +1558,7 @@ export function Practice({
                 />
               </DraftWindow>
             </div>
-            <div className="side-content" hidden={tab !== 'draft'}>
+            <DraftWindow {...windows} name="draft" label="草稿纸" floating={questionExpanded && canFloat} hidden={!draftVisible}>
               <Ink
                 layer="draft"
                 annotations={result?.annotations}
@@ -1510,13 +1569,13 @@ export function Practice({
                 onAsk={askFromDraft}
                 onAskRegion={askFromDraft}
                 ref={draftRef}
-                active={tab === 'draft'}
+                active={draftVisible}
                 {...inkProps}
               />
-            </div>
+            </DraftWindow>
           </div>
         </aside>
-        <div className="mobile-switch" inert={expanded}>
+        <div className="mobile-switch" inert={mode !== 'split'}>
           <button className={!mobileSide ? 'current' : ''} onClick={() => setMobileSide(false)}>
             <FileText />
             题目
@@ -1530,7 +1589,7 @@ export function Practice({
             AI 助教
           </button>
           {mobileSide && tab === 'draft' && (
-            <button className="expand-draft" aria-label="全屏草稿纸" onClick={() => setExpanded(true)}>
+            <button className="expand-draft" aria-label="全屏草稿纸" onClick={() => changeLayout('draft')}>
               <Maximize2 />
             </button>
           )}

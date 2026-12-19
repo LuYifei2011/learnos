@@ -53,17 +53,60 @@ export async function restorePracticeScene(saved, sessions, api) {
   return { ...view, recoveringDraft }
 }
 
-function floatingState(value) {
-  if (!value) return
+function floatingState(value, panel) {
   const positions = {}
-  for (const name of ['question', 'chat']) {
-    const point = value.positions?.[name]
+  for (const name of [panel, 'chat']) {
+    const point = value?.positions?.[name]
     if (Number.isFinite(point?.x) && Number.isFinite(point?.y)) {
       const clamp = (n) => Math.max(0, Math.min(1, n))
       positions[name] = { x: clamp(point.x), y: clamp(point.y) }
     }
   }
-  return { question: !!value.question, chat: !!value.chat, positions }
+  const visible = typeof value?.[panel] === 'boolean' ? value[panel] : panel === 'question'
+  return { [panel]: visible, chat: value?.chat === true, positions }
+}
+
+// This preference survives leaving a question. Keep it separate from the
+// active exercise so it never reopens a lesson or carries over a prompt.
+function layoutKey({ userId, spaceId }) {
+  return userId && spaceId && 'practice/layout/' + JSON.stringify([userId, spaceId])
+}
+
+export function savePracticeLayout(session, layout) {
+  const id = layoutKey(session)
+  const { expanded, questionExpanded, tab, floating, front, questionFloating, questionFront } = layout
+  // Expanding the tutor is temporary. A cold launch can still restore it
+  // from the active scene, but the next exercise uses the last study layout.
+  if (!id || (expanded && tab === 'chat')) return
+  try {
+    localStorage.setItem(id, JSON.stringify({ expanded, questionExpanded, floating, front, questionFloating, questionFront }))
+  } catch { /* Switching layouts also works without device storage. */ }
+}
+
+export function initialPracticeLayout(session, scene) {
+  const id = layoutKey(session)
+  let saved = scene
+  if (id && !saved) {
+    try { saved = JSON.parse(localStorage.getItem(id)) } catch { /* Use split view. */ }
+  }
+  const questionExpanded = saved?.questionExpanded === true
+  return {
+    tab: saved?.tab === 'chat' ? 'chat' : 'draft',
+    expanded: !questionExpanded && saved?.expanded === true,
+    mobileSide: !questionExpanded && saved?.mobileSide === true,
+    questionExpanded,
+    floating: floatingState(saved?.floating, 'question'),
+    front: saved?.front === 'question' ? 'question' : 'chat',
+    questionFloating: floatingState(saved?.questionFloating, 'draft'),
+    questionFront: saved?.questionFront === 'draft' ? 'draft' : 'chat',
+  }
+}
+
+function readingPosition(value) {
+  if (!Number.isFinite(value?.top) || value.top < 0) return
+  if (!Number.isFinite(value.width) || value.width <= 0 || !Number.isFinite(value.range) || value.range <= 0)
+    return { top: value.top }
+  return { top: value.top, width: value.width, range: value.range }
 }
 
 export function practiceScene(session, item) {
@@ -78,13 +121,12 @@ export function practiceScene(session, item) {
   ).slice(0, 6) : []
   return {
     userId, spaceId, session: session.id, item: item.id, position: item.position,
-    tab: saved.tab === 'chat' ? 'chat' : 'draft',
-    focus: !!saved.focus, expanded: !!saved.expanded, mobileSide: !!saved.mobileSide,
-    floating: floatingState(saved.floating), attach: !!saved.attach,
-    front: saved.front === 'question' ? 'question' : 'chat',
+    ...initialPracticeLayout(session, saved.item ? saved : undefined),
+    focus: !!saved.focus, attach: !!saved.attach,
     chat: typeof saved.chat?.latest === 'string' && Number.isFinite(saved.chat.top)
       ? { latest: saved.chat.latest, top: Math.max(0, saved.chat.top) } : undefined,
     scrollTop: Number.isFinite(saved.scrollTop) ? Math.max(0, saved.scrollTop) : 0,
+    reading: { split: readingPosition(saved.reading?.split), question: readingPosition(saved.reading?.question) },
     message: !sent && typeof saved.message === 'string' ? saved.message.slice(0, 8000) : '',
     attachments, request: sent ? undefined : saved.request, selection: sent ? undefined : saved.selection,
     draftKey: saved.draftKey,

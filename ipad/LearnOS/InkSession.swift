@@ -3,6 +3,17 @@ import PencilKit
 import UIKit
 import WebKit
 
+// WebKit never receives pointerdown on the native paper or its tools.
+// Fail immediately so PencilKit and controls keep the original touch.
+private final class WindowContact: UIGestureRecognizer {
+    var raiseWindow: (() -> Void)?
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        raiseWindow?()
+        state = .failed
+    }
+}
+
 // Clip a native surface to its visible DOM scrollport without moving the
 // drawing's origin or intercepting touches that belong to the web view.
 private final class InkClip: UIView {
@@ -63,6 +74,7 @@ final class InkSession {
     private var export = InkExport.Page()
     private var outstanding: [String: Any]?
     private var timer: Task<Void, Never>?
+    private var raiseOnTouch = false
     var isDrawing: Bool { surface.isDrawing }
 
     init(token: String, body: [String: Any], server: ServerAddress, browser: WKWebView, pickers: InkPickers) throws {
@@ -114,6 +126,15 @@ final class InkSession {
         for clip in [board, tools] {
             clip.clipsToBounds = true
             clip.isHidden = true
+            if layer == "draft", archive != nil {
+                let contact = WindowContact()
+                contact.raiseWindow = { [weak self] in
+                    guard let self, self.raiseOnTouch else { return }
+                    self.raiseOnTouch = false
+                    self.signal(raiseWindow: true)
+                }
+                clip.addGestureRecognizer(contact)
+            }
             host.addSubview(clip)
         }
         surface.onScroll = { [weak self] distance in self?.signal(distance) }
@@ -157,6 +178,7 @@ final class InkSession {
         surface.setDark(dark)
         board.place(surface, frame: try rect(body["board"]), within: visible)
         let windows = try (body["windows"] as? [[CGFloat]] ?? []).prefix(2).map { try rect($0) }
+        raiseOnTouch = body["raiseOnTouch"] as? Bool == true
         board.uncover(windows)
         surface.setOnscreen(!board.isHidden)
         tools.place(surface.toolbar, frame: try rect(body["tools"]), within: try rect(body["toolClip"]).intersection(browser.frame))
@@ -171,10 +193,10 @@ final class InkSession {
         tools.removeFromSuperview()
     }
 
-    private func signal(_ scroll: CGFloat = 0, tap: CGPoint? = nil) {
+    private func signal(_ scroll: CGFloat = 0, tap: CGPoint? = nil, raiseWindow: Bool = false) {
         let point: Any = tap.map { [$0.x, $0.y] as Any } ?? NSNull()
-        browser?.callAsyncJavaScript("window.learnOSInkChanged?.(token, scroll, tap)",
-                                     arguments: ["token": token, "scroll": scroll, "tap": point],
+        browser?.callAsyncJavaScript("window.learnOSInkChanged?.(token, scroll, tap, raiseWindow)",
+                                     arguments: ["token": token, "scroll": scroll, "tap": point, "raiseWindow": raiseWindow],
                                      in: nil, in: .page, completionHandler: nil)
     }
 

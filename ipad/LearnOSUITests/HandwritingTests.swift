@@ -288,6 +288,15 @@ final class HandwritingTests: XCTestCase {
         XCTAssertTrue(app.buttons["ink.question.finger"].waitForNonExistence(timeout: 8))
     }
 
+    // WebKit exposes the answer buttons with aria-pressed as switches.
+    private func checkOption(_ code: String, in web: XCUIElement, tap: Bool) {
+        let choice = web.switches.matching(NSPredicate(format: "label BEGINSWITH %@", code + " ")).firstMatch
+        XCTAssertTrue(choice.waitForExistence(timeout: 5))
+        if tap { choice.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
+        let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == '1' OR value == 1"), object: choice)
+        wait(for: [selected], timeout: 5)
+    }
+
     func testStudyScene() throws {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .landscapeLeft
@@ -303,13 +312,16 @@ final class HandwritingTests: XCTestCase {
         let touch = app.buttons["ink.draft.finger"]
         XCTAssertTrue(touch.waitForExistence(timeout: 12))
         markQuestion(in: app)
+        let surface = app.descendants(matching: .any)["ink.question.surface"].firstMatch
+        XCTAssertTrue(surface.waitForExistence(timeout: 8))
+        let splitWidth = surface.frame.width
 
         // The floating panels must be reachable through the native canvas,
         // including after a cold launch without navigating to the lesson.
         web.buttons["展开面板"].tap()
         let questionWindow = web.buttons["收起题目浮窗"]
         XCTAssertTrue(questionWindow.waitForExistence(timeout: 6))
-        web.buttons["AI 助教"].firstMatch.tap()
+        web.descendants(matching: .any)["AI 助教"].firstMatch.tap()
         let chatWindow = web.buttons["收起AI 助教浮窗"]
         XCTAssertTrue(chatWindow.waitForExistence(timeout: 6))
         snapshot("Floating study")
@@ -321,11 +333,48 @@ final class HandwritingTests: XCTestCase {
         XCTAssertTrue(chatWindow.waitForNonExistence(timeout: 5))
         questionWindow.tap()
         XCTAssertTrue(questionWindow.waitForNonExistence(timeout: 5))
-        web.buttons["收起面板"].tap()
+
+        // Switch directly between the two full-screen layouts. The full
+        // question must be interactive, unlike the draft's reference panel.
+        let controls = web.descendants(matching: .any)
+        controls["题目全屏"].firstMatch.tap()
+        XCTAssertTrue(surface.waitForExistence(timeout: 10))
+        XCTAssertGreaterThan(surface.frame.width, splitWidth)
+        checkOption("A", in: web, tap: true)
+        controls["草稿纸"].firstMatch.tap()
+        let draftWindow = web.buttons["收起草稿纸浮窗"]
+        XCTAssertTrue(draftWindow.waitForExistence(timeout: 6))
+        XCTAssertTrue(touch.waitForExistence(timeout: 8))
+        if !touch.isSelected { touch.tap() }
+        let paper = app.descendants(matching: .any)["ink.draft.surface"].firstMatch
+        let start = paper.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.5))
+        start.press(forDuration: 0.15, thenDragTo: start.withOffset(CGVector(dx: 65, dy: 35)))
+        XCTAssertTrue(app.buttons["ink.draft.undo"].wait(for: \.isEnabled, toEqual: true, timeout: 8))
+        snapshot("Question with writable draft")
+
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(draftWindow.waitForExistence(timeout: 30))
+        XCTAssertTrue(touch.waitForExistence(timeout: 8))
+        controls["草稿纸全屏"].firstMatch.tap()
+        XCTAssertTrue(draftWindow.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(web.buttons["回放草稿纸"].wait(for: \.isEnabled, toEqual: true, timeout: 8))
+        controls["左右分栏"].firstMatch.tap()
+        XCTAssertTrue(web.buttons["展开面板"].waitForExistence(timeout: 8))
+        XCTAssertTrue(surface.waitForExistence(timeout: 8))
+        XCTAssertEqual(surface.frame.width, splitWidth, accuracy: 1)
+        checkOption("A", in: web, tap: false)
 
         XCUIDevice.shared.orientation = .portrait
-        let surface = app.descendants(matching: .any)["ink.question.surface"].firstMatch
         XCTAssertTrue(surface.waitForExistence(timeout: 10))
+        // In portrait the compact layout switch must still be reachable.
+        web.buttons["题目全屏"].firstMatch.tap()
+        let returnToSplit = controls["左右分栏"].firstMatch
+        XCTAssertTrue(returnToSplit.waitForExistence(timeout: 8))
+        XCTAssertTrue(returnToSplit.isHittable)
+        returnToSplit.tap()
+        XCTAssertTrue(web.buttons["展开面板"].waitForExistence(timeout: 8))
+        XCTAssertTrue(surface.waitForExistence(timeout: 8))
         web.descendants(matching: .any)["圈画"].firstMatch.tap()
         let more = app.buttons["ink.question.more"]
         XCTAssertTrue(more.waitForExistence(timeout: 8))
@@ -338,12 +387,7 @@ final class HandwritingTests: XCTestCase {
         snapshot("Editable after rotation")
         web.descendants(matching: .any)["完成圈画"].firstMatch.tap()
         XCTAssertTrue(surface.waitForExistence(timeout: 8))
-        // WebKit exposes a button with aria-pressed as a switch.
-        let choice = web.switches.matching(NSPredicate(format: "label BEGINSWITH 'B '")).firstMatch
-        XCTAssertTrue(choice.waitForExistence(timeout: 5))
-        choice.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == '1' OR value == 1"), object: choice)
-        wait(for: [selected], timeout: 5)
+        checkOption("B", in: web, tap: true)
         web.buttons["今天"].firstMatch.tap()
         XCTAssertTrue(touch.waitForNonExistence(timeout: 10))
     }

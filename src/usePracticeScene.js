@@ -1,52 +1,68 @@
-import { useLayoutEffect, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { useAttachments } from './Attachments'
+import { savePracticeLayout } from './practiceScene'
 
-export function usePracticeScene(scene, sheet, ready, { tab, mobileSide, expanded, attach, floating, front }) {
+export function usePracticeScene(scene, sheet, ready, {
+  session, tab, mobileSide, expanded, attach, floating, front, questionExpanded, questionFloating, questionFront,
+}) {
+  const { userId, spaceId } = session
   useLayoutEffect(() => {
-    scene?.save({ tab, mobileSide, expanded, attach, floating, front })
-  }, [scene, tab, mobileSide, expanded, attach, floating, front])
+    const layout = { tab, expanded, floating, front, questionExpanded, questionFloating, questionFront }
+    savePracticeLayout({ userId, spaceId }, layout)
+    scene?.save({ ...layout, mobileSide, attach })
+  }, [scene, userId, spaceId, tab, mobileSide, expanded, attach, floating, front, questionExpanded, questionFloating, questionFront])
 
   useLayoutEffect(() => {
     if (!scene || !ready) return
-    const panel = sheet.current
     // If another tab owned the default outbox, useDraft selected a private
     // key. A cold launch loses sessionStorage but preserves IndexedDB.
     scene.save({ draftKey: sessionStorage.getItem('draft/' + scene.item) })
-    const y = scene.scrollTop
-    // Wait for the question's images and formulas to lay out. Stop trying as
-    // soon as the learner takes over, including when the content got shorter.
-    let restoring = y > 0
-    const stop = () => {
-      restoring = false
-      observer.disconnect()
-    }
+  }, [scene, ready])
+
+  // Keep a separate reading position for the two widths. A long question
+  // can fit on one screen when expanded, clamping scrollTop to zero.
+  const reading = useRef(null)
+  useLayoutEffect(() => {
+    if (!ready || expanded || (mobileSide && !questionExpanded)) return
+    const panel = sheet.current
+    const name = questionExpanded ? 'question' : 'split'
+    const positions = reading.current ??= { ...scene?.reading }
+    // On the first visit to a layout, carry over the other view's progress.
+    // Older iPad bookmarks only recorded an absolute scrollTop.
+    positions[name] ??= positions[questionExpanded ? 'split' : 'question'] ?? { top: scene?.scrollTop ?? 0 }
+    let width, range, applied
+    const extent = () => Math.max(0, panel.scrollHeight - panel.clientHeight)
     const restore = () => {
-      if (!restoring) return
-      panel.scrollTop = y
-      if (panel.scrollTop >= y - 1) stop()
-    }
-    const observer = new ResizeObserver(restore)
-    if (restoring) {
-      observer.observe(panel)
-      const question = panel.querySelector('.question-body')
-      if (question) observer.observe(question)
-      restore()
+      if (!panel.clientWidth || !panel.clientHeight) return
+      width = panel.clientWidth
+      range = extent()
+      const position = positions[name]
+      const top = position.range && width !== position.width ? position.top / position.range * range : position.top
+      panel.scrollTop = Math.min(range, top)
+      applied = panel.scrollTop
     }
     const remember = () => {
-      if (!restoring && panel.scrollTop !== scene.scrollTop) scene.save({ scrollTop: panel.scrollTop })
+      // Layout can cause a scroll event before the resize observer runs.
+      // Neither that clamp nor our own restoration is a new reading position.
+      if (!range || panel.clientWidth !== width || extent() !== range) return
+      const top = Math.max(0, Math.min(range, panel.scrollTop))
+      if (top === applied) return
+      applied = top
+      positions[name] = { top, width, range }
+      scene?.save({ scrollTop: top, reading: positions })
     }
+    const observer = new ResizeObserver(restore)
+    observer.observe(panel)
+    const question = panel.querySelector('.question-body')
+    if (question) observer.observe(question)
+    restore()
+    scene?.save({ reading: positions })
     panel.addEventListener('scroll', remember)
-    panel.addEventListener('pointerdown', stop)
-    panel.addEventListener('wheel', stop)
-    panel.addEventListener('keydown', stop)
     return () => {
-      stop()
+      observer.disconnect()
       panel.removeEventListener('scroll', remember)
-      panel.removeEventListener('pointerdown', stop)
-      panel.removeEventListener('wheel', stop)
-      panel.removeEventListener('keydown', stop)
     }
-  }, [scene, ready, sheet])
+  }, [scene, ready, sheet, expanded, mobileSide, questionExpanded])
 }
 
 export function useTutorDraft(scene, sending) {

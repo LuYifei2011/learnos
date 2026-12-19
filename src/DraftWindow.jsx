@@ -10,7 +10,11 @@ const moved = () => document.dispatchEvent(new Event('draft-window-move'))
 export function DraftWindow({ name, label, hidden, floating, front, setFront, state, setState, children }) {
   const panel = useRef(null)
   const drag = useRef(null)
-  const position = state.positions[name] ?? (name === 'question' ? { x: 0, y: 0 } : { x: 1, y: 1 })
+  // Keep the first lines of the question readable when opening the draft.
+  const position = state.positions[name] ?? {
+    x: name === 'question' || (name === 'chat' && 'draft' in state) ? 0 : 1,
+    y: name === 'question' ? 0 : 1,
+  }
   function place({ x, y }) {
     panel.current.style.setProperty('--window-x', x * 100 + '%')
     panel.current.style.setProperty('--window-y', y * 100 + '%')
@@ -21,14 +25,18 @@ export function DraftWindow({ name, label, hidden, floating, front, setFront, st
   }
   useLayoutEffect(() => {
     if (!floating || hidden) return
+    const node = panel.current
+    const raise = () => setFront(name)
+    node.addEventListener('draft-window-focus', raise)
     place(position)
     const resize = new ResizeObserver(moved)
-    resize.observe(panel.current)
+    resize.observe(node)
     return () => {
+      node.removeEventListener('draft-window-focus', raise)
       resize.disconnect()
       moved()
     }
-  }, [floating, hidden, position.x, position.y])
+  }, [floating, hidden, name, setFront, position.x, position.y])
   function grab(e) {
     if (e.button !== 0 || !e.isPrimary) return
     const box = panel.current.getBoundingClientRect()
