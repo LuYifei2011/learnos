@@ -238,17 +238,17 @@ function App() {
   }
   const [starting, setStarting] = useState('')
   useAIOverlay(starting)
-  async function start(config, materialId) {
+  async function start(config, materialId, taskKey) {
     if (!materialId && config.source !== 'bank') {
       setStarting(config.source === 'select' ? '正在选题' : config.worksheet ? '正在准备首题' : '正在生成题目')
     }
     try {
-      openExercise(await api('/study/' + spaceId, { config, materialId }))
+      openExercise(await api('/study/' + spaceId, { config, materialId, taskKey }))
     } finally {
       setStarting('')
     }
   }
-  const retry = itemIds => api('/study/' + spaceId + '/retry', { itemIds }).then(openExercise)
+  const retry = (itemIds, taskKey) => api('/study/' + spaceId + '/retry', { itemIds, taskKey }).then(openExercise)
   const example = () => api('/study/' + spaceId + '/example', {}).then(openExercise)
   function resume(session, position) {
     return run(async () => {
@@ -460,10 +460,11 @@ function App() {
             places={mapPlaces.current}
             historyPlaces={historyPlaces.current}
             placeKey={user.id + '/' + spaceId}
-            {...{ page, sessions, resume, setup, navigate, space, material, exam, openSetup, busy }}
+            {...{ page, sessions, resume, setup, navigate, space, material, exam, openSetup, busy, configureAI }}
+            ready={provider.ready}
             suggest={() => openSetup(undefined, true)}
-            retry={itemIds => run(() => retry(itemIds))}
-            practice={(config, materialId) => run(() => start(config, materialId))}
+            retry={(itemIds, taskKey) => run(() => retry(itemIds, taskKey))}
+            practice={(config, materialId, taskKey) => run(() => start(config, materialId, taskKey))}
             example={() => run(example)}
           />
         )}

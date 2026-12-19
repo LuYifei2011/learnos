@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowRight, ChevronDown, ChevronLeft, ChevronRight, FileScan, Maximize2, Minimize2, X } from 'lucide-react'
-import { api } from './api'
 import { Rich } from './Rich'
 import {
   topicIndex, statusLabels, statusLabel, stageLabel, subjectLabel,
@@ -266,10 +265,11 @@ function Sources({ node, materials, sessions, resume, exam, material }) {
   )
 }
 
-function MapView({ space, openSetup, exam, places, placeKey, ...actions }) {
-  const endpoint = '/roadmap/' + space.id
-  const saved = places?.get(placeKey)
-  const [data, setData] = useState(null)
+function MapView({ day, openSetup, exam, places, placeKey, ...actions }) {
+  const data = day.map
+  const place = places?.get(placeKey)
+  const saved = place && data.nodes.some(n => (!place.subject || subjectLabel(n) === place.subject) &&
+    (!place.book || n.books.includes(place.book))) ? place : null
   const [error, setError] = useState('')
   const [pending, setPending] = useState(false)
   const [subject, setSubject] = useState(saved?.subject || '')
@@ -302,15 +302,7 @@ function MapView({ space, openSetup, exam, places, placeKey, ...actions }) {
     setError('')
     setPending(true)
     try {
-      const next = await api(body ? endpoint + '/study' : endpoint, body)
-      if (!data && saved && !next.nodes.some(n =>
-        (!subject || subjectLabel(n) === subject) && (!book || n.books.includes(book)))) {
-        setSubject('')
-        setBook('')
-        setCursor(null)
-        clear()
-      }
-      setData(next)
+      await day.update(body ? '/study' : '/day', body)
       if (body) {
         setStatus('')
         setFolds(new Map())
@@ -321,9 +313,6 @@ function MapView({ space, openSetup, exam, places, placeKey, ...actions }) {
       setPending(false)
     }
   }
-  useEffect(() => {
-    load()
-  }, [endpoint])
   const index = useMemo(() => data && indexMap(data), [data])
   const nodes = data?.nodes || []
   const subjects = new Set(nodes.map(subjectLabel))
@@ -416,12 +405,11 @@ function MapView({ space, openSetup, exam, places, placeKey, ...actions }) {
     })
   }
   async function changeParent(topicId, parentId) {
-    const next = await api(endpoint + '/parent', { topicId, parentId })
+    const { map: next } = await day.update('/parent', { topicId, parentId })
     if (book && !bookScope(next.nodes, book, indexMap(next)).some(n => n.id === topicId)) setBook('')
     if (overview) setOverviewId(topicId)
     else setSelected(topicId)
     setFolds(new Map())
-    setData(next)
   }
   const family = new Set(active ? [active] : [])
   for (const node of family) for (const child of index.get(node.id).children) family.add(child)
@@ -524,7 +512,6 @@ function MapView({ space, openSetup, exam, places, placeKey, ...actions }) {
           </button>
         </p>
       )}
-      {!data && pending && <p className="muted">正在读取学习地图…</p>}
       {data && !nodes.length && <p className="muted">给资料标注知识点、提交练习或记录考卷，即可查看学习地图。</p>}
       {nodes.length > 0 && (
         <>

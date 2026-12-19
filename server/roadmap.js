@@ -5,6 +5,7 @@ import { aliasResolver, catalogLimit, skillOf, topicKey as key, topicsOf, usesTo
 import { confirmedExams } from './exams.js'
 import { questionKey } from './tutor.js'
 import { applyParents, topicId as hash } from './hierarchy.js'
+import { calendar, initStudyPlan } from './studyPlan.js'
 
 const text = (value) => typeof value === 'string' ? value.trim() : ''
 
@@ -14,6 +15,7 @@ function materialData(row, position) {
   const path = chapterPath(map)
   return {
     ...skillOf({ subject: row.subject, meta, tags: JSON.parse(row.tags) }),
+    hasQuestion: row.hasQuestion,
     parent: text(map.parent),
     stage: text(map.stage) || text(meta.学段) || text(meta.教材?.学段),
     material: {
@@ -115,7 +117,7 @@ function exclusions(db, userId, spaceId) {
 function materialSkills(db, spaceId) {
   return db.prepare(`
     SELECT id, data ->> 'title' title, data ->> 'subject' subject, data ->> 'type' type,
-      data -> 'meta' meta, data -> 'tags' tags
+      data -> 'meta' meta, data -> 'tags' tags, json_type(data, '$.question') IS 'object' hasQuestion
     FROM materials WHERE spaceId=? ORDER BY coalesce(json_extract(data, '$.meta.order'), rowid), rowid
   `).all(spaceId).map(materialData)
 }
@@ -200,7 +202,7 @@ export function roadmap(db, core, userId, spaceId, parentChange) {
       const aliases = names.get(id) || []
       node = {
         id: hash(id), subject, topic, aliases, stage: '', stageSource: '', books: [], chapters: [],
-        materials: [], evidence: [],
+        materials: [], evidence: [], bankCount: 0,
         excluded: excluded(subject, id, aliases),
       }
       nodes.set(id, node)
@@ -242,6 +244,7 @@ export function roadmap(db, core, userId, spaceId, parentChange) {
     const node = point(m.subject, m.topic, m.stage, 'material')
     if (m.parent) parents.push({ node, source: 'material', name: m.parent })
     node.materials.push(m.material)
+    if (m.hasQuestion && node.subject === m.subject && node.topic === resolve(m.subject, m.topic)) node.bankCount++
     const { book, chapter } = m.material
     if (book && !node.books.includes(book)) node.books.push(book)
     if (chapter && !node.chapters.includes(chapter)) node.chapters.push(chapter)
@@ -285,7 +288,7 @@ export function roadmap(db, core, userId, spaceId, parentChange) {
     if (result.gap) addClue(main, result.gap, evidence)
     if (!main.excluded && path?.phase === 'return' && outcome === 'correct') {
       const verified = point(subject, path.focus)
-      if (verified !== main) verified.evidence.push({ ...evidence, title: '主线回测 · ' + title })
+      if (verified !== main) verified.evidence.push({ ...evidence, indirect: true, title: '主线回测 · ' + title })
     }
   }
   for (const exam of confirmedExams(db, userId, spaceId)) {
@@ -321,7 +324,7 @@ export function setStudyStatus(db, userId, spaceId, node, excluded) {
   }
 }
 
-export function initRoadmap(app, db, core) {
+export function initRoadmap(app, db, core, ai) {
   db.exec(`CREATE TABLE IF NOT EXISTS roadmap_exclusions (
     userId TEXT NOT NULL, spaceId TEXT NOT NULL, topicId TEXT NOT NULL,
     PRIMARY KEY (userId, spaceId, topicId),
@@ -333,8 +336,16 @@ export function initRoadmap(app, db, core) {
     FOREIGN KEY (userId, spaceId) REFERENCES members(userId, spaceId) ON DELETE CASCADE
   )`)
   const path = '/api/roadmap/:spaceId'
+  const studyDay = initStudyPlan(db, ai)
+  function day(req, res) {
+    const map = roadmap(db, core, req.user.id, req.params.spaceId)
+    res.json(studyDay(req, map))
+  }
+  app.post(path + '/day', core.auth, day)
+  app.put(path + '/day', core.auth, day)
   app.get(path, core.auth, (req, res) => res.json(roadmap(db, core, req.user.id, req.params.spaceId)))
   app.post(path + '/parent', core.auth, (req, res) => {
+    const format = req.body?.timeZone && calendar(req.body.timeZone)
     const userId = req.user.id
     const { spaceId } = req.params
     const { topicId, parentId } = req.body || {}
@@ -348,9 +359,10 @@ export function initRoadmap(app, db, core) {
     else
       db.prepare('INSERT OR REPLACE INTO roadmap_parents(userId,spaceId,topicId,parentId) VALUES(?,?,?,?)')
         .run(userId, spaceId, topicId, parentId)
-    res.json(map)
+    res.json(format ? studyDay(req, map, format) : map)
   })
   app.post(path + '/study', core.auth, (req, res) => {
+    const format = req.body?.timeZone && calendar(req.body.timeZone)
     const userId = req.user.id
     const { spaceId } = req.params
     const { subject, topic, excluded } = req.body || {}
@@ -360,6 +372,7 @@ export function initRoadmap(app, db, core) {
     const node = map.nodes.find((item) => item.subject === subject && item.topic === topic)
     if (!node) throw Object.assign(new Error('当前地图中没有这个知识点。'), { status: 404 })
     setStudyStatus(db, userId, spaceId, node, excluded)
-    res.json(roadmap(db, core, userId, spaceId))
+    const next = roadmap(db, core, userId, spaceId)
+    res.json(format ? studyDay(req, next, format) : next)
   })
 }

@@ -8,6 +8,7 @@ import { isMistake } from '../shared/study'
 import { bankExample } from '../shared/bankExample'
 import { PathStats } from './LearningPath'
 import { Roadmap } from './Roadmap'
+import { StudyPlan, useStudyDay } from './StudyPlan'
 import { topicsOf } from '../shared/topics'
 import { mainGoal, repairGoal } from '../shared/adaptive'
 import './report.css'
@@ -226,9 +227,10 @@ function Statistics({ records }) {
 
 export function Report({
   page, space, sessions, practice, example, resume, retry, busy, setup, suggest, navigate, openSetup, exam, material,
-  places, historyPlaces, placeKey,
+  places, historyPlaces, placeKey, ready, configureAI,
 }) {
   const overview = page === 'dashboard'
+  const day = useStudyDay(overview && space.id)
   const active = overview && sessions.find(s => !sessionProgress(s).complete)
   const recent = sessions.filter(s => s !== active)
   const records = useMemo(() => sessions.flatMap(session =>
@@ -262,10 +264,12 @@ export function Report({
         </div>
       </div>
       {!overview && <History places={historyPlaces} {...{ placeKey, records, resume, retry, busy }} />}
+      {overview && <StudyPlan {...{ day, sessions, ready, configureAI, busy, practice, resume, retry }} />}
       {active && <ContinuePractice session={active} resume={resume} />}
-      {overview && !sessions.length && <FirstPractice {...{ space, practice, example, navigate }} />}
+      {overview && !sessions.length && (day.error || day.plan && !day.plan.goals.some(g => g.days >= 0)) &&
+        <FirstPractice {...{ space, practice, example, navigate }} />}
       {overview && records.length > 0 && <Statistics records={records} />}
-      {overview && <Roadmap {...{ space, sessions, openSetup, resume, exam, material, places, placeKey }} />}
+      {day.map && <Roadmap {...{ day, space, sessions, openSetup, resume, exam, material, places, placeKey }} />}
       {overview && <PathStats sessions={sessions} />}
       {overview && recent.length > 0 && (
         <div>

@@ -6,6 +6,7 @@ import { paperFor } from './paperFor.js'
 import { checkEvidence, worksheetSources } from './worksheetSources.js'
 import { maxExamItems } from '../shared/examSources.js'
 import { generationCatalog } from './roadmap.js'
+import { linkStudyTask } from './studyPlan.js'
 import { canUseTopicCatalog, catalogLimit } from '../shared/topics.js'
 import { adaptiveProgress, independentSuccess, mainGoal, defaultLimit } from '../shared/adaptive.js'
 import { hasAnswer, hasInk, missingChoice } from '../shared/worksheet.js'
@@ -775,7 +776,9 @@ export function initPractice(app, db, core, ai) {
         insertAttempt({ practiceId, userId, spaceId, config, snapshot, position })
       })
     })
-    res.json(view(userId, practiceId))
+    const result = view(userId, practiceId)
+    linkStudyTask(db, userId, spaceId, req.body.taskKey, result.session)
+    res.json(result)
   })
   app.post('/api/study/:spaceId/example', auth, (req, res) => {
     const { title, subject, tags, question } = bankExample[0]
@@ -788,9 +791,11 @@ export function initPractice(app, db, core, ai) {
     const userId = req.user.id
     const config = practiceSettings(req.body.config)
     expect(!config.catalogTopics || !req.body.materialId, '目录练习需要按所选考点出题')
-    res.json(await exclusive(userId + spaceId, () => config.worksheet
+    const result = await exclusive(userId + spaceId, () => config.worksheet
       ? startWorksheet(userId, spaceId, config)
-      : add(userId, spaceId, config, null, req.body.materialId)))
+      : add(userId, spaceId, config, null, req.body.materialId))
+    linkStudyTask(db, userId, spaceId, req.body.taskKey, result.session)
+    res.json(result)
   })
   app.get('/api/practice/:id', auth, (req, res) => {
     const { id } = req.params
