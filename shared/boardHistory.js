@@ -25,3 +25,17 @@ export function boardEntries(turns, page, count, source) {
   }
   return entries
 }
+
+// Keep older boards useful without treating every red strike as a root cause.
+export function boardStages(entries) {
+  const stages = [{ id: 'original', label: '原稿', entries: [] }]
+  const roots = entries.filter((e) => e.role === 'root' || (!e.role && e.tone === 'red' && e.type === 'circle'))
+  const steps = entries.filter((e) =>
+    e.role ? ['root', 'consequence', 'reasoning'].includes(e.role) : e.tone === 'red' || e.type === 'connect'
+  )
+  if (roots.length && roots.length < entries.length) stages.push({ id: 'root', label: '错因', entries: roots })
+  if (steps.length > roots.length && steps.length < entries.length)
+    stages.push({ id: 'steps', label: '推导', entries: steps })
+  stages.push({ id: 'full', label: '完整板书', entries })
+  return stages
+}

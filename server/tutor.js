@@ -696,7 +696,7 @@ export async function grade({ item, config, core, ai, userId, topics, captures: 
       ? boardTask
       : '需要示范时可在空白草稿上加 board:[{type:"write",text:"关键推导，支持公式"}]。也可用 graph 的 block:{expression,x,y,alt} 或 diagram 的 block:{svg,alt} 画图。alt 只描述图上给定的信息，不透露待求结论。') +
     (choice && exact !== true ? optionTask : '') +
-    '输出紧凑 JSON。已掌握时只用一句 feedback 写判断依据，省略板书和选项批注。需纠错时简述错因，在 board 演示关键步骤，勿重复解析。previousBoard 和 previousTeaching 是助教演示，不能算作学生独立完成。'
+    '输出紧凑 JSON。已掌握时只用一句 feedback 写判断依据，省略板书和选项批注。需纠错时 feedback 只说明根本错因和下次如何自查，board 在原稿上演示必要的订正和推导，两者不重复。选择题界面已标明正确选项，避免在各区重复答案、完整排序或选项字母。previousBoard 和 previousTeaching 是助教演示，不能算作学生独立完成。'
   const diagnosisTask = diagnose ? gapTask + (parents ? parentTask : '') + (data.returnFocus ? returnGapTask : '') : ''
   const result = await structured(ai, userId, task + teaching + diagnosisTask, data, images)
   if (
@@ -725,7 +725,7 @@ export async function grade({ item, config, core, ai, userId, topics, captures: 
   if (missing) feedback += '\n\n手写快照不完整，可重新批改以核对过程。'
   const board = boardActions(result.board, targets, format)
   const annotations = board.length ? [] : projectAnnotations(result.annotations, targets.maps)
-  const notes = optionNotes(result.optionNotes, item)
+  const notes = optionNotes(result.optionNotes, item, answer)
   const work = board.length ? [] : workBlocks(result.work, format)
   const error = result.reasoningValid === false || (!choice && correct === false)
   const gap = diagnose && error && !missing && !current.missing.length && diagnosis(result.gap, data.returnFocus)

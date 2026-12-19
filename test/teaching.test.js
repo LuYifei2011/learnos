@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { setup, withBank } from '../fixtures/server.js'
+import { boardStages } from '../shared/boardHistory.js'
 import { boardActions } from '../server/teaching.js'
 
 test('auxiliary lines stay within the referenced drawing', () => {
@@ -152,4 +153,45 @@ test('a board follows the shared ink version from a hint through grading and pri
   const saved = (await user('/practice/' + session.id)).item
   assert.deepEqual(saved.result.board, result.board)
   assert.deepEqual(saved.chat.at(-2).board, followup.board)
+})
+
+test('the cause can be reviewed before the related corrections, derivation and final result', () => {
+  const maps = new Map([
+    [
+      1,
+      new Map([
+        ['R1', [10, 20, 40, 50]],
+        ['R2', [80, 20, 120, 50]],
+      ]),
+    ],
+  ])
+  const board = boardActions(
+    [
+      { type: 'circle', anchor: 'R1', role: 'root', text: '对照上式' },
+      { type: 'strike', anchor: 'R2', role: 'consequence', text: '氧化剂' },
+      {
+        type: 'connect',
+        role: 'reasoning',
+        anchor: 'R1',
+        to: 'R2',
+        text: '得电子',
+        standalone: '溴分子得电子生成溴离子',
+      },
+      { type: 'write', role: 'conclusion', text: '溴的氧化性更强' },
+    ],
+    { page: 1, counts: new Map([[1, 3]]), maps },
+    (text) => text
+  )
+  const [original, cause, derivation, full] = boardStages(board)
+  assert.equal(original.entries.length, 0)
+  assert.deepEqual(
+    cause.entries.map((e) => e.text),
+    ['对照上式']
+  )
+  assert.deepEqual(
+    derivation.entries.map((e) => e.text),
+    ['对照上式', '氧化剂', '得电子']
+  )
+  assert.equal(derivation.entries.at(-1).standalone, '溴分子得电子生成溴离子')
+  assert.equal(full.entries.at(-1).text, '溴的氧化性更强')
 })

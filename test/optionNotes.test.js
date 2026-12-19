@@ -19,6 +19,10 @@ test('option notes protect every reference answer and avoid ambiguous or invente
     { code: 'F', correction: '不存在' },
   ]
   assert.deepEqual(
+    optionNotes(model, { question }, ['A', 'D']).map((note) => note.code),
+    ['D']
+  )
+  assert.deepEqual(
     optionNotes(model, { question }).map(({ code, quote }) => [code, quote]),
     [
       ['B', '$3^2=6$'],

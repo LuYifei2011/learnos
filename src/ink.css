@@ -608,3 +608,41 @@
 [inert] .ink-blank canvas.ink-embedded {
   opacity: 1;
 }
+
+.ink-stages {
+  display: flex;
+  align-items: center;
+  padding-inline: 5px;
+  margin-inline: 3px;
+  border-inline: 1px solid var(--line);
+}
+.ink-stages button {
+  width: auto;
+  padding-inline: 8px;
+  white-space: nowrap;
+}
+.ink-stages select {
+  display: none;
+}
+@container ink-panel (max-width: 550px) {
+  .ink-stages button {
+    display: none;
+  }
+  .ink-stages select {
+    display: block;
+    width: auto;
+    min-height: 32px;
+    color: var(--blue);
+    background-color: var(--tint);
+    border: none;
+    border-radius: 6px;
+    padding-inline: 7px 25px;
+    background-position: right 5px center;
+    font: inherit;
+  }
+}
+@container ink-panel (max-width: 380px) {
+  .ink-tools:has(.ink-stages) :is(.ink-replay, .ink-ask) span {
+    display: none;
+  }
+}

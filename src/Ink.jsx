@@ -34,7 +34,7 @@ import { collectSamples, fitCircle } from './pen'
 import { anchorStroke, questionPlacement } from './questionInk'
 import { Annotations, Working } from './DraftReview'
 import { TeacherBoard } from './TeacherBoard'
-import { boardTurns, boardEntries } from '../shared/boardHistory'
+import { boardTurns, boardEntries, boardStages } from '../shared/boardHistory'
 import { resolveLegacyMarks } from './inkHistory'
 import { useDark } from './theme'
 import './ink.css'
@@ -319,6 +319,7 @@ export function Ink({
   const [reviewPage, setReviewPage] = useState(null)
   const [annotated, setAnnotated] = useState(true)
   const [selection, setSelection] = useState(null)
+  const [stage, setStage] = useState(null)
   const [extents, setExtents] = useState(null)
   const [note, setNote] = useState(null)
   const [cursor, setCursor] = useState(null)
@@ -363,6 +364,12 @@ export function Ink({
       historical: saved !== ink.length || latest !== source,
     }
   }, [log, page, selection, showReview, turns, timeline, chat, result])
+  const stages = useMemo(() => lesson && boardStages(lesson.entries), [lesson])
+  const defaultStage = lesson?.entries.at(-1)?.source === 'grade' ? 'root' : 'full'
+  const currentStage = stages?.length > 2
+    ? stages.find((s) => s.id === (stage ?? defaultStage)) ?? stages.at(-1)
+    : stages?.at(-1)
+  const gaps = lesson && extents?.gaps
   const savedMarks = useMemo(() => {
     const currentPage = !lesson && annotations ? annotations.filter((a) => a.page === page) : []
     return currentPage.length ? resolveLegacyMarks(currentPage, log, page) : []
@@ -476,8 +483,9 @@ export function Ink({
       }),
     }
     if (lesson) {
-      // The HTML/SVG layer can extend past either end of the paper without
-      // growing its raster buffer. Move the board and student ink together.
+      // Only inserted whitespace grows the ink surface. The independent
+      // explanation below it remains in HTML, outside the raster buffer.
+      if (gaps) layout.height += gaps.reduce((n, gap) => n + gap.height, 0)
       const top = Math.min(trim.top * fit, extents?.top ?? 0)
       layout.maxWidth = 'none'
       layout.overflow = 'visible'
@@ -493,7 +501,23 @@ export function Ink({
     const live = stroke === current.current?.stroke && current.current?.live
     if (!extend || !live) {
       ctx.clearRect(0, 0, canvas.width, canvas.height)
-      ctx.drawImage(cached.current, 0, 0)
+      if (gaps?.length) {
+        // Split the composited image, never the journal. Erasers and native
+        // masks have already been applied at the original coordinates.
+        const ratio = pixelScale.current / fit
+        let start = 0, shift = 0
+        function drawUntil(end) {
+          const height = end - start
+          const y = start + Math.round(shift * ratio)
+          if (height > 0) ctx.drawImage(cached.current, 0, start, canvas.width, height, 0, y, canvas.width, height)
+          start = end
+        }
+        for (const gap of gaps) {
+          drawUntil(Math.round(gap.at * ratio))
+          shift += gap.height
+        }
+        drawUntil(canvas.height)
+      } else ctx.drawImage(cached.current, 0, 0)
       if (live) {
         live.drawn = 0
         const view = renderedOrigin.current
@@ -596,7 +620,7 @@ export function Ink({
     }
     rendered.current = visibleStrokes
     paint()
-  }, [visibleStrokes, dimensions, fit, drawable, playing, dark, trim, origin.left, origin.top, navigable])
+  }, [visibleStrokes, dimensions, fit, drawable, playing, dark, trim, origin.left, origin.top, navigable, gaps])
 
   // Replay the recorded pressure and relative timing inside each stroke.
   // Compress long pauses between operations.
@@ -692,6 +716,7 @@ export function Ink({
 
   useEffect(() => {
     setSelection(null)
+    setStage(null)
     setReviewPage(null)
     setAnnotated(true)
   }, [readOnly, result?.boardAt, readOnly && turns.at(-1)?.source])
@@ -700,6 +725,7 @@ export function Ink({
     finish()
     seek(null)
     setReviewPage(target)
+    setStage('full')
     setSelection({ source })
     setAnnotated(true)
     setNote(null)
@@ -839,6 +865,7 @@ export function Ink({
     if (current.current) return
     if (readOnly || selection) {
       setNote(null)
+      setStage(null)
       setReviewPage(target)
     } else switchView(() => onEvent({ layer, page: target, at: Date.now(), type }))
   }
@@ -948,6 +975,18 @@ export function Ink({
               )}
             </button>
           )}
+          {stages?.length > 2 && (
+            <div className="ink-stages" role="group" aria-label="分步查看板书">
+              {stages.map((s) => (
+                <button key={s.id} type="button" aria-pressed={s.id === currentStage.id} onClick={() => setStage(s.id)}>
+                  {s.label}
+                </button>
+              ))}
+              <select aria-label="板书步骤" value={currentStage.id} onChange={(e) => setStage(e.target.value)}>
+                {stages.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
+              </select>
+            </div>
+          )}
           {draft && onAsk && (
             <button
               type="button"
@@ -1028,7 +1067,7 @@ export function Ink({
           )}
           {lesson && width > 0 && (
             <TeacherBoard
-              entries={lesson.entries}
+              entries={currentStage.entries}
               strokes={history.strokes}
               left={left}
               top={paperTop}

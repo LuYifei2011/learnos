@@ -4,11 +4,14 @@ import { draftMaps } from './draftAnnotations.js'
 export const boardTask =
   '请像老师一样直接在学生草稿上讲解。需要示范或纠正时附加 board 数组，按教学顺序列动作。' +
   '只标在本次 imageOrder 中 layer=draft 且 final=true 的图上。page 为草稿页码，默认 draftPage。draftPages 列出带编号的页。' +
-  '动作格式 {page,type,anchor?,to?,side?,tone?,text?,block?}。anchor 如 "R3" 指当前页青框中的笔迹。' +
+  '动作格式 {page,type,anchor?,to?,side?,role?,tone?,text?,block?,standalone?}。anchor 如 "R3" 指当前页青框中的笔迹。' +
   '若框内有多字或多符号，要精确截取目标部分，如 {"region":"R3","span":[0.36,0.64],"yRange":[0,0.8]}。span 是该框从左至右的比例范围，yRange 是从上至下，省略表示整段。' +
   'type=label 在 anchor 旁写 text。circle 圈出、underline 划线、strike 划去原内容，可带短标签。先标重点，再用 connect 从 anchor 连箭头至 to（目标格式同 anchor），text 写变化、理由或数量。' +
   '要在学生画的图形内部补辅助线、方向或角标，使用 path。例 {type:"path",anchor:"R3",points:[[0.5,0],[0.5,1]],dashed:true,arrow:false}。points 为 2–24 个相对 anchor 的点，左上角 [0,0]，右下角 [1,1]，按顺序连线。' +
   'side=above/below/left/right，tone=red 订正、blue 讲解、green 肯定。标签通常 4–14 字，公式用 $...$。' +
+  '每个动作标注 role。root 只圈出最早且能确定的关键错误，圈旁用短语直接订正或提示自查，同一错因只圈一次。若学生在别处用对了同一规则，优先提示对照那一步，别凭空推断原因。' +
+  'consequence 是由此引起的后续错误，只选必要处用 strike 加简短订正，避免逐项涂改。correct 只用 label 标一个小勾肯定可对照的正确步骤。reasoning 用于必要的推导。conclusion 仅用于必要的新结论。' +
+  'connect 必须另给 standalone，写一条含两端对象和变化的独立推导或完整公式，连线放不下时才展示。同一反应的两条桥分别写明对应的半反应及电子得失，避免重复整条反应。不要把不同反应的符号连在一起。' +
   '例如标出同一行中对应的词语、几何量、移项或化合价，再用带标签的连线演示关系。双线桥先在反应前后各对应元素上方标价，再从反应物元素指向产物的同种元素，一条在上、一条在下，注明得失和电子数。' +
   '没有可定位的笔迹时也可在纸上写讲解。用 write 的 text 写一个清晰的推理或运算步骤（Markdown 和公式），通常 1–4 步。' +
   'graph 用 block:{expression:"x^2",x:[-3,3],y:[-1,9],points:[{x:0,y:0,label:"顶点"}],alt}，也可用 expressions 数组画多条曲线。alt 只描述图上给定的信息，不透露待求结论。' +
@@ -78,8 +81,16 @@ function visual(type, b) {
     return { type: 'svg', svg: b.svg, alt: typeof b.alt === 'string' ? b.alt.slice(0, 160) : '示意图' }
 }
 
+const tones = new Map([
+  ['root', 'red'], ['consequence', 'red'], ['correct', 'green'], ['reasoning', 'blue'], ['conclusion', 'green'],
+])
 const actions = ['label', 'circle', 'underline', 'strike', 'connect', 'path', 'write', 'diagram', 'graph']
 const sides = ['above', 'below', 'left', 'right']
+function boardText(value, limit, format) {
+  if (typeof value === 'string' && value.trim() && value.length <= limit && !/!\[|\]\(|<img\b/i.test(value))
+    return format(value.trim())
+}
+
 export function boardActions(raw, { maps, counts, page: current }, format) {
   const board = []
   if (!Array.isArray(raw)) return board
@@ -100,6 +111,10 @@ export function boardActions(raw, { maps, counts, page: current }, format) {
       side: sides.includes(v.side) ? v.side : 'above',
       tone: ['red', 'blue', 'green'].includes(v.tone) ? v.tone : type === 'strike' ? 'red' : 'blue',
     }
+    if (tones.has(v.role)) {
+      action.role = v.role
+      action.tone = tones.get(v.role)
+    }
     if (source) action.anchor = source
     if (to) action.to = to
     if (type === 'path') {
@@ -115,13 +130,14 @@ export function boardActions(raw, { maps, counts, page: current }, format) {
       action.dashed = v.dashed === true
       action.arrow = v.arrow === true
     }
-    if (
-      typeof v.text === 'string' &&
-      v.text.trim() &&
-      v.text.length <= (type === 'write' ? 1200 : 160) &&
-      !/!\[|\]\(|<img\b/i.test(v.text)
-    )
-      action.text = format(v.text.trim())
+    const text = type === 'label' && action.role === 'correct'
+      ? '✓'
+      : boardText(v.text, type === 'write' ? 1200 : 160, format)
+    if (text) action.text = text
+    if (type === 'connect') {
+      const standalone = boardText(v.standalone, 360, format)
+      if (standalone) action.standalone = standalone
+    }
     if ((type === 'label' || type === 'write') && !action.text) continue
     if (type === 'graph' || type === 'diagram') {
       action.block = visual(type, v.block ?? v)
@@ -179,6 +195,8 @@ export function teachingContext(item, current, data, { grade = false, includeDra
           type: e.type,
           side: e.side,
           tone: e.tone,
+          role: e.role,
+          standalone: e.standalone,
           text: content(e),
           anchor: reference(e.anchor, boxes),
           to: reference(e.to, boxes),

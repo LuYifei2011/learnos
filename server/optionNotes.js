@@ -2,7 +2,7 @@ import { formatReactions } from './chemistry.js'
 
 export const optionTask =
   '另加 optionNotes 数组用于直接批注选择题的选项。每条为 {code:"A",kind:"replace"|"explain",quote:"原词",correction:"订正内容"}。' +
-  'code 是 options 顺序对应的大写字母，绝不标记参考答案中的选项。优先批注学生错选项，也可批注有学习价值的其他干扰项，每项只讲一个关键错因。' +
+  'code 是 options 顺序对应的大写字母，绝不标记参考答案中的选项。只批注学生错选的选项，每项只指出一处具体差异，避免复述正确选项、解析或板书。排序题只指出哪两项顺序颠倒。' +
   '陈述本身有误用 replace。quote 原样复制该选项中能唯一定位的最短错词或短语，公式复制完整的 $...$，不加引号。' +
   'correction 写一句可直接读懂的正确表述，例如 quote 为“只”，correction 写“既作氧化剂，也作还原剂”。' +
   '若题目要求选择错误或不正确的陈述，或选项本身正确但不符合题意，用 explain，quote 留空，说明此项为何不选，切勿改成错误陈述。' +
@@ -17,12 +17,14 @@ function exclusionReason(q) {
   if (/不(?:成立|符合|合理|恰当|属于|可能|适当)/.test(text)) return '注意题干中的否定条件。'
 }
 
-export function optionNotes(raw, { question: q, subject }) {
+export function optionNotes(raw, { question: q, subject }, selected) {
   if (!Array.isArray(raw) || !['single', 'multiple'].includes(q.mode) || !q.answer?.length) return []
   const exclusion = exclusionReason(q)
+  const picked = selected === undefined ? null : new Set([selected].flat())
   const notes = new Map()
   for (const n of raw.slice(0, 64)) {
     if (typeof n?.code !== 'string' || !/^[A-Z]$/.test(n.code) || q.answer.includes(n.code)) continue
+    if (picked && !picked.has(n.code)) continue
     const label = q.options?.[n.code.charCodeAt(0) - 65]
     if (!label || notes.has(n.code) || typeof n.correction !== 'string') continue
     let correction = n.correction.trim()
