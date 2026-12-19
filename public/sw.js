@@ -1,4 +1,5 @@
-const version = 'learnos-shell-1'
+const prefix = 'learnos-shell-'
+const version = prefix + (new URL(self.location.href).searchParams.get('build') || '1')
 self.addEventListener('install', (e) => {
   e.waitUntil(
     caches.open(version).then(async (cache) => {
@@ -10,7 +11,11 @@ self.addEventListener('install', (e) => {
   )
 })
 self.addEventListener('activate', (e) => {
-  e.waitUntil(self.clients.claim())
+  // Wait for pages controlled by the previous worker to close before retiring its assets.
+  e.waitUntil(caches.keys().then(async (names) => {
+    await Promise.all(names.filter(name => name.startsWith(prefix) && name !== version).map(name => caches.delete(name)))
+    await self.clients.claim()
+  }))
 })
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url)

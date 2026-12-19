@@ -73,10 +73,24 @@ test('weekly comparisons use local days and independent new questions across the
   assert.deepEqual(changes.map(c => [c.topic, c.from, c.to, c.evidence.sessionId]),
     [['正切', 'verify', 'review', miss.sessionId]])
   const prior = await read({ week: '2026-12-07' })
-  assert.equal(prior.changes.find(c => c.topic === '正切').to, 'verify')
+  const earlier = prior.changes.find(c => c.topic === '正切')
+  assert.equal(earlier.to, 'verify')
+  assert.equal(earlier.practiceStatus, 'review')
+  assert.equal(prior.changes.find(c => c.topic === '正弦').practiceStatus, 'verify')
   assert.equal((await read({ subject: '' })).weeks.at(-1).independent.hits, 2)
   assert.equal((await read({ timeZone: 'UTC' })).week, '2026-12-07')
   await assert.rejects(read({ week: '2026-12-15' }), { status: 400 })
+
+  // Later mastery removes the follow-up suggestion, not the original evidence.
+  t.mock.timers.setTime(Date.parse('2026-12-21T09:00+08:00'))
+  for (const title of ['正切图像', '特殊角的正切', '正切符号']) await submit(title, '正切', 'A', 10000)
+  const past = await read({ week })
+  assert.equal(past.changes[0].to, 'review')
+  assert.equal(past.changes[0].evidence.sessionId, miss.sessionId)
+  assert.equal(past.changes[0].practiceStatus, undefined)
+  await learner('/roadmap/' + id + '/study', { subject: '数学', topic: '正弦', excluded: true })
+  const updated = await read({ week: '2026-12-07' })
+  assert.deepEqual(updated.changes.filter(c => c.practiceStatus), [])
 })
 
 test('weekly recall counts the first rating per card and local day separately from practice', async t => {

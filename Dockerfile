@@ -17,7 +17,6 @@ COPY --from=build /app/dist ./dist
 COPY package.json ./
 COPY server ./server
 COPY shared ./shared
-COPY src/reasoning.js ./src/reasoning.js
 RUN install -d -m 0700 -o node -g node /app/data
 USER node
 EXPOSE 3000

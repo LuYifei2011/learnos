@@ -3,6 +3,7 @@ import {
   ArrowRight, ChartNoAxesCombined, ChevronLeft, ChevronRight, CircleHelp, Clock3, SlidersHorizontal, Sparkles,
 } from 'lucide-react'
 import { AIActivity } from './AIActivity'
+import { PracticeSelection } from './PracticeSelection'
 import { api } from './api'
 import { statusLabels } from './TopicTree'
 import { Modal, studyDate, time } from './ui'
@@ -211,14 +212,27 @@ function MoreRows({ rows, render }) {
   )
 }
 
-function Changes({ changes, previous, openEvidence }) {
+function Changes({ changes, previous, openEvidence, openSetup }) {
+  const [selecting, setSelecting] = useState(false)
   const count = previous.transitions.reduce((sum, t) => sum + t.count, 0)
+  const items = changes.filter(c => c.practiceStatus).map(({ subject, topic, to, practiceStatus, evidence }) => ({
+    subject, topic,
+    detail: (to !== practiceStatus ? '所选周' + statusLabels[to] + ' · ' : '') + '当前' + statusLabels[practiceStatus],
+    onEvidence: () => { setSelecting(false); openEvidence(evidence) },
+  }))
+  function practice(config) {
+    setSelecting(false)
+    openSetup({ ...config, request: '换用不同情境的新题检验所选知识点，题面不提示解法。' })
+  }
   return (
     <section>
       <div className="row spread wrap">
         <h2>掌握状态变化</h2>
-        <small>{changes.length} 个考点 · 前一周 {count} 个 · 含已确认考卷</small>
+        {!!items.length && <button className="link" aria-haspopup="dialog" onClick={() => setSelecting(true)}>
+          补练薄弱考点 · {items.length}<ChevronRight />
+        </button>}
       </div>
+      <small>{changes.length} 个考点 · 前一周 {count} 个 · 含已确认考卷</small>
       {!changes.length && <p className="muted">这一周没有考点的掌握状态发生变化。</p>}
       <MoreRows rows={changes} render={({ subject, topic, from, to, evidence }, i) =>
         <button key={i} className="trend-source" onClick={() => openEvidence(evidence)}>
@@ -231,6 +245,13 @@ function Changes({ changes, previous, openEvidence }) {
           <ChevronRight size={16} />
         </button>
       } />
+      {selecting && <Modal title="周报补练" onClose={() => setSelecting(false)}>
+        <div className="stack">
+          <small>所选周转为待巩固或待验证、目前仍需补练的考点。多选时优先练习当前待巩固的考点。</small>
+          <PracticeSelection items={items} mix="weak" action="设置补练" onConfirm={practice}
+            countFor={n => Math.min(100, n * 2 + 1)} />
+        </div>
+      </Modal>}
     </section>
   )
 }
@@ -344,7 +365,7 @@ function Summary({ ready, configureAI, path, data, busy }) {
   )
 }
 
-export function StudyTrends({ spaceId, ready, configureAI, openEvidence, adjustPlan, busy, places, placeKey }) {
+export function StudyTrends({ spaceId, ready, configureAI, openEvidence, openSetup, adjustPlan, busy, places, placeKey }) {
   const [place] = useState(() => places.get(placeKey) || {})
   const [metric, setMetric] = useState(place.metric || 'independent')
   const [data, setData] = useState()
@@ -410,7 +431,7 @@ export function StudyTrends({ spaceId, ready, configureAI, openEvidence, adjustP
               <Results {...{ current, previous, inspect }} />
               <Pace kinds={data.kinds} inspect={inspect} />
             </div>}
-            <Changes changes={data.changes} {...{ previous, openEvidence }} />
+            <Changes changes={data.changes} {...{ previous, openEvidence, openSetup }} />
           </div>}
         </div>
       </>}

@@ -227,7 +227,7 @@ function Statistics({ records }) {
 
 export function Report({
   page, space, sessions, practice, example, resume, retry, busy, setup, suggest, navigate, openSetup, exam, material,
-  places, historyPlaces, placeKey, ready, configureAI, recall, openLessons,
+  places, historyPlaces, placeKey, ready, configureAI, recall, openLessons, diagnose, returnGoal,
 }) {
   const overview = page === 'dashboard'
   const day = useStudyDay(overview && space.id)
@@ -272,7 +272,8 @@ export function Report({
         </div>
       </div>
       {!overview && <History places={historyPlaces} {...{ placeKey, records, resume, retry, busy }} />}
-      {overview && <StudyPlan {...{ day, sessions, ready, configureAI, busy, practice, resume, retry, recall, openLessons }} />}
+      {overview && <StudyPlan {...{ day, sessions, ready, configureAI, busy, practice, resume, retry, recall, openLessons,
+        diagnose, returnGoal }} />}
       {active && <ContinuePractice session={active} resume={resume} />}
       {overview && !sessions.length && (day.error || day.plan && !day.plan.goals.some(g => g.days >= 0)) &&
         <FirstPractice {...{ space, practice, example, navigate }} />}

@@ -1,7 +1,7 @@
 import { useEffect, useId, useState } from 'react'
 import { ChartColumn, Check, ChevronDown, CircleCheck, ExternalLink, Image } from 'lucide-react'
 import { api } from './api'
-import { modelEfforts } from './reasoning'
+import { modelEfforts } from '../shared/reasoning'
 import { Modal } from './ui'
 import './aiSettings.css'
 

@@ -16,8 +16,30 @@ async function submit(user, item, answer) {
   return user(url + '/grade', { revision, local: true })
 }
 
+async function diagnosticGoal(user, spaceId, topics) {
+  const path = '/roadmap/' + spaceId + '/day'
+  const { map, plan } = await user(path, clock)
+  const ids = new Map(map.nodes.map(n => [n.topic, n.id]))
+  const key = name => ids.get(name)
+  const goal = { id: 'private_final', name: '私密月考', date: plan.today, topicIds: topics.map(key) }
+  const settings = { ...plan.settings, minutes: 20, weekendMinutes: 20, goals: [goal] }
+  await user(path, { ...clock, version: plan.version, settings }, 'PUT')
+  const start = (...names) => user('/study/' + spaceId, {
+    diagnostic: { ...clock, goalId: goal.id, topicIds: names.map(key) },
+  })
+  return { goal, start }
+}
+
 test('a viewer can keep private exam goals, reject stale edits and handle changes in shared material', async t => {
-  const { client } = await setup(t)
+  let duringGeneration, calls = 0
+  const { client } = await setup(t, () => ({
+    ready: () => true,
+    async ask() {
+      calls++
+      await duringGeneration?.()
+      return JSON.stringify(exercise('物理', '弹力'))
+    },
+  }))
   const teacher = client(), learner = client()
   await teacher('/register', { username: 'teacher', password: 'test-pass' })
   const me = await learner('/register', { username: 'learner', password: 'test-pass' })
@@ -32,7 +54,7 @@ test('a viewer can keep private exam goals, reject stale edits and handle change
   const topicIds = [map.nodes.find(n => n.topic === '弹力').id]
   const goal = { id: 'exam1', name: '物理期末', date: plan.today, topicIds }
   const save = (version, exam) => learner(path, {
-    ...clock, version, settings: { minutes: 25, priority: '数学', goals: [exam] },
+    ...clock, version, settings: { ...plan.settings, minutes: 25, weekendMinutes: 25, priority: '数学', goals: [exam] },
   }, 'PUT')
   await assert.rejects(save(plan.version, { ...goal, date: '2099-02-29' }), { status: 400 })
   await assert.rejects(save(plan.version, { ...goal, topicIds: ['foreign'] }), { status: 400 })
@@ -41,11 +63,118 @@ test('a viewer can keep private exam goals, reject stale edits and handle change
   await assert.rejects(save(plan.version, { ...goal, name: '旧设置' }), { status: 409 })
   assert.deepEqual((await teacher(path, clock)).plan.goals, [])
   assert.deepEqual((await learner('/roadmap/' + me.spaces[0].id + '/day', clock)).plan.goals, [])
-  await teacher(space + '/materials/' + material.id + '?revision=' + material.revision, undefined, 'DELETE')
+  const study = '/study/' + id
+  const input = { diagnostic: { ...clock, goalId: goal.id, topicIds } }
+  await assert.rejects(teacher(study, input), { status: 409 })
+  const outside = map.nodes.find(n => n.topic === '函数').id
+  await assert.rejects(learner(study, { diagnostic: { ...input.diagnostic, topicIds: [outside] } }), { status: 409 })
+  await assert.rejects(learner(study, { ...input, config: { source: 'bank' } }), { status: 400 })
+  assert.equal(calls, 0, 'invalid selections are rejected before generation')
+  const renamed = { ...goal, name: '物理期中' }
+  duringGeneration = () => save(saved.plan.version, renamed)
+  await assert.rejects(learner(study, input), { status: 409 })
+  duringGeneration = () => teacher(space + '/materials/' + material.id + '?revision=' + material.revision, undefined, 'DELETE')
+  await assert.rejects(learner(study, input), { status: 409 })
+  assert.deepEqual(await learner(study), [], 'changed goals and removed topics must not leave stale practices')
+  duringGeneration = null
+  await assert.rejects(learner(study, input), { status: 409 })
+  assert.equal(calls, 2, 'a missing topic is rejected before contacting the model again')
   const result = (await learner(path, clock)).plan
   assert.equal(result.goals[0].missing, 1)
   assert.deepEqual(result.tasks, [])
-  assert.deepEqual(result.settings.goals, [goal])
+  assert.deepEqual(result.settings.goals, [renamed])
+})
+
+test('an exam diagnostic asks one new question per chosen gap and returns to the private goal', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-19T23:59:00+08:00') })
+  const calls = []
+  let repeated
+  const { client } = await setup(t, () => ({
+    ready: () => true,
+    ask(_, input) {
+      calls.push(input)
+      const { subject, topic } = JSON.parse(input.prompt).config
+      const reply = exercise(subject, topic)
+      if (repeated) reply.question = { ...repeated, options: ['错', '对'], answer: 'B' }
+      return JSON.stringify(reply)
+    },
+  }))
+  const user = client()
+  const { id } = (await user('/me')).spaces[0]
+  const study = '/study/' + id, path = '/roadmap/' + id
+  const day = () => user(path + '/day', clock)
+  const subject = '物理'
+  const materials = '/spaces/' + id + '/materials'
+  const old = await user(materials, exercise(subject, '功'))
+  for (const topic of ['速度', '位移', '摩擦力']) await user(materials, { subject, title: topic, tags: [topic] })
+  await user(materials, exercise('数学', '函数'))
+  const prior = await user(study, { materialId: old.id, config: { count: 1 } })
+  await submit(user, prior.item, 'A')
+  const { goal, start } = await diagnosticGoal(user, id, ['速度', '位移', '摩擦力', '函数'])
+  await user(path + '/study', { ...clock, subject, topic: '摩擦力', excluded: true })
+  await assert.rejects(start('速度', '函数'), { status: 400 })
+  await assert.rejects(start('速度', '速度'), { status: 400 })
+  await assert.rejects(start('摩擦力'), { status: 409 })
+  assert.equal(calls.length, 0)
+
+  // Reordering a previous question's options and changing its label does not make it new.
+  repeated = prior.item.question
+  await assert.rejects(start('位移'), { status: 502 })
+  assert.equal((await user(study)).length, 1)
+  repeated = null
+  const { item, session } = await start('位移', '速度')
+  assert.equal(session.diagnosticGoalId, goal.id)
+  const listed = await user(study)
+  assert.deepEqual(listed.filter(s => s.diagnosticGoalId === goal.id).map(s => s.id), [session.id])
+  assert.equal(session.config.count, 2)
+  assert.equal(item.tags[0], '位移')
+  assert.equal((await day()).plan.goals[0].covered, 0)
+  await submit(user, item, 'B')
+  assert.equal((await day()).plan.goals[0].covered, 1)
+  await assert.rejects(start('位移'), { status: 409 })
+  const open = () => user('/practice/' + session.id + '/open', { position: 1 })
+  repeated = item.question
+  await assert.rejects(open(), { status: 502 })
+  const resumed = await user('/practice/' + session.id)
+  assert.equal(resumed.session.diagnosticGoalId, goal.id)
+  assert.equal(resumed.item.result.correct, false)
+  repeated = null
+  const next = await open()
+  assert.equal(next.item.tags[0], '速度')
+  const done = await submit(user, next.item, 'A')
+  assert.equal(done.session.diagnosticGoalId, goal.id)
+  const result = (await day()).plan.goals[0]
+  assert.deepEqual([result.covered, result.total, result.excluded], [2, 3, 1])
+  const retry = await user('/items/' + item.id + '/retry', {})
+  assert.ok(!retry.session.diagnosticGoalId)
+  const single = await start('函数')
+  assert.equal(single.session.config.count, 1)
+  assert.equal(single.item.tags[0], '函数')
+  const prompts = JSON.stringify(calls)
+  for (const value of [goal.id, goal.name, goal.date, ...goal.topicIds]) assert.ok(!prompts.includes(value))
+  t.mock.timers.tick(60_000)
+  await assert.rejects(start('函数'), { status: 409 })
+  assert.equal(calls.length, 5, 'each accepted request asks once, including the two duplicate responses')
+})
+
+test('diagnostic limits count selected topics and their names including the subject', async t => {
+  const subject = '数学'
+  const names = Array.from({ length: 99 }, (_, i) => String(i).padStart(60, '甲'))
+  const { client } = await setup(t, () => ({
+    ready: () => true,
+    ask: () => JSON.stringify(exercise(subject, names[0])),
+  }))
+  const user = client()
+  const { id } = (await user('/me')).spaces[0]
+  // 99 × 60 + 2 leaves exactly 58 characters for the last topic.
+  const topics = [...names, '乙'.repeat(58), '丙'.repeat(59), '角', '边']
+  await user('/spaces/' + id + '/import', { items: topics.map(title => ({ title, subject, tags: [title] })) })
+  const { start } = await diagnosticGoal(user, id, topics)
+  await assert.rejects(start(...names, '角', '边'), { status: 400 })
+  await assert.rejects(start(...names, '丙'.repeat(59)), { status: 400 })
+  const { session } = await start(...names, '乙'.repeat(58))
+  assert.equal(session.config.count, 100)
+  assert.equal(session.items.length, 1, 'only the first question is generated at launch')
 })
 
 test('daily progress survives re-ranking, matches the local day and links unfinished retries', async t => {
@@ -59,7 +188,7 @@ test('daily progress survives re-ranking, matches the local day and links unfini
   for (const topic of ['弹力', '摩擦力']) await user('/spaces/' + id + '/materials', exercise(subject, topic))
   const { map, plan } = await user(path + '/day', clock)
   const exam = { id: 'final', name: '期末', date: '2026-12-20', topicIds: map.nodes.map(n => n.id) }
-  const settings = { minutes: 12, priority: '', goals: [exam] }
+  const settings = { ...plan.settings, minutes: 12, weekendMinutes: 12, goals: [exam] }
   await user(path + '/day', { ...clock, version: plan.version, settings }, 'PUT')
   const task = (await read()).tasks.find(t => t.topic === '弹力')
   const study = '/study/' + id
@@ -168,7 +297,7 @@ test('next-week hours preserve today, account for holiday and school exceptions,
   assert.deepEqual(expired.settings.goals, goals)
 })
 
-test('the weekend budget starts at local midnight and accepts legacy single-duration edits', async t => {
+test('the weekend budget starts at local midnight and requires both durations on save', async t => {
   // At midnight in Tokyo it is still Friday in both Shanghai and UTC.
   t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-18T14:59:00Z') })
   const { client } = await setup(t)
@@ -178,7 +307,7 @@ test('the weekend budget starts at local midnight and accepts legacy single-dura
   const timeZone = 'Asia/Tokyo'
   const read = async () => (await user(path, { timeZone })).plan
   const save = (version, durations) => user(path, {
-    timeZone, version, settings: { priority: '', goals: [], ...durations },
+    timeZone, version, settings: { priority: '', goals: [], dayOverrides: {}, ...durations },
   }, 'PUT')
   for (const topic of ['速度', '位移', '加速度', '时间']) {
     await user('/spaces/' + id + '/materials', exercise('物理', topic))
@@ -191,35 +320,40 @@ test('the weekend budget starts at local midnight and accepts legacy single-dura
   t.mock.timers.tick(60_000)
   const saturday = await read()
   assert.equal(saturday.tasks.length, 3)
-  await save(saturday.version, { minutes: 8 })
-  const legacy = await read()
-  assert.equal(legacy.tasks.length, 2)
-  await save(legacy.version, { minutes: 5, weekendMinutes: 12, swappedDates: [saturday.today] })
+  await assert.rejects(save(saturday.version, { minutes: 8 }), { status: 400 })
+  await save(saturday.version, { minutes: 5, weekendMinutes: 12, dayOverrides: { [saturday.today]: 'work' } })
   assert.equal((await read()).tasks.length, 1)
   t.mock.timers.tick(86_400_000)
   assert.equal((await read()).tasks.length, 3)
 })
 
-test('mainland holidays and make-up Sundays allow explicit overrides without reversing legacy swaps', async t => {
+test('stored plans upgrade once saved and explicit day types override the mainland calendar', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-31T16:00:00Z') })
-  const { client } = await setup(t)
+  const { client, db } = await setup(t)
   const user = client()
   const { id } = (await user('/me')).spaces[0]
   const path = '/roadmap/' + id + '/day'
   const read = async () => (await user(path, clock)).plan
-  async function save(changes) {
+  async function save(dayOverrides) {
     const { version } = await read()
-    const settings = { minutes: 20, weekendMinutes: 60, priority: '', goals: [], ...changes }
+    const settings = { minutes: 20, weekendMinutes: 60, priority: '', goals: [], dayOverrides }
     await user(path, { ...clock, version, settings }, 'PUT')
     return (await read()).minutes
   }
 
   // New Year's Day is a Friday off. Jan 31 is a Sunday worked for Spring Festival.
   assert.equal(await save({}), 60)
-  assert.equal(await save({ swappedDates: ['2027-01-01'] }), 60)
-  assert.equal(await save({ dayOverrides: { '2027-01-01': 'work', '2027-01-31': 'rest' } }), 20)
+  const old = { minutes: 20, priority: '', goals: [], swappedDates: ['2027-01-01', '2027-01-31'] }
+  db.prepare('UPDATE study_plans SET settings=? WHERE spaceId=?').run(JSON.stringify(old), id)
+  const { settings } = await read()
+  assert.equal(settings.weekendMinutes, 20)
+  assert.deepEqual(settings.dayOverrides, { '2027-01-01': 'rest', '2027-01-31': 'work' })
+  assert.ok(!('swappedDates' in settings))
+  await assert.rejects(save(undefined), { status: 400 })
+  assert.equal(await save({ '2027-01-01': 'work', '2027-01-31': 'rest' }), 20)
+  const stored = JSON.parse(db.prepare('SELECT settings FROM study_plans WHERE spaceId=?').get(id).settings)
+  assert.ok(!('swappedDates' in stored))
   t.mock.timers.tick(30 * 86_400_000)
   assert.equal((await read()).minutes, 60)
-  assert.equal(await save({ dayOverrides: {} }), 20)
-  assert.equal(await save({ swappedDates: ['2027-01-31'] }), 20)
+  assert.equal(await save({}), 20)
 })

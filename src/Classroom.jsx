@@ -3,7 +3,6 @@ import {
   ArrowLeft, ArrowRight, BookOpen, Check, ChevronRight, CircleCheck, Layers, MessageCircleQuestion,
   PenLine, RefreshCw, Repeat2, Send,
 } from 'lucide-react'
-import { routeSteps } from '../shared/directory'
 import { api } from './api'
 import { EditorModal, Modal } from './ui'
 import { useAIOverlay } from './AIOverlay'
@@ -11,9 +10,10 @@ import { Attachments, useAttachments } from './Attachments'
 import { SketchAttachment } from './SketchAttachment'
 import { useMaterialRefs } from './MaterialRefs'
 import { CardGenerator } from './MakeCard'
+import { PracticeSelection } from './PracticeSelection'
 import { Rich } from './Rich'
 import { Redox } from './Redox'
-import { lessonSeed, lessonSteps, references, timeZone } from './lesson'
+import { lessonLinks, lessonSteps, references, timeZone } from './lesson'
 import './teacherBoard.css'
 
 const verdicts = { correct: '回答正确', partial: '部分正确', wrong: '需要订正', unclear: '待核对' }
@@ -116,31 +116,28 @@ function Readings({ lesson, spaceId, save, close, busy }) {
 }
 
 function Finish({ lesson, turn, spaceId, select, ready, configureAI, openSetup, notify }) {
-  const [next, setNext] = useState()
+  const [links, setLinks] = useState({})
+  const [attempt, setAttempt] = useState(0)
+  const [joint, setJoint] = useState(false)
   const [cards, setCards] = useState(false)
-  const { subject, topic, materials, stage } = lesson
-  const sourceIds = materials.map(m => m.id).join(',')
+  const { subject, topic, stage } = lesson
   useEffect(() => {
-    setNext(null)
-    if (!sourceIds) return
     let active = true
-    // Follow the same textbook occurrence, even when several books teach this point.
-    api('/roadmap/' + spaceId).then(({ nodes }) => {
-      if (!active) return
-      const routes = routeSteps(nodes)
-      for (const id of sourceIds.split(',')) {
-        for (const { steps } of routes) {
-          const i = steps.findIndex(s => s.node.subject === subject && s.node.topic === topic &&
-            s.materials.some(m => m.id === id))
-          if (i < 0) continue
-          const step = steps.slice(i + 1).find(s => s.node.id !== steps[i].node.id)
-          setNext(step && lessonSeed(step.node, step))
-          return
-        }
-      }
-    }).catch(() => {})
+    setLinks({})
+    Promise.all([
+      api('/roadmap/' + spaceId),
+      lesson.materials.length ? api('/lessons/' + spaceId + '/list', { timeZone: timeZone() })
+        .catch(e => ({ lessons: [], error: e.message })) : { lessons: [] },
+    ]).then(([map, { lessons, error }]) => {
+      if (active) setLinks({ ...lessonLinks(lesson, map, lessons), error })
+    }).catch(e => { if (active) setLinks({ error: e.message }) })
     return () => { active = false }
-  }, [spaceId, subject, topic, sourceIds])
+  }, [spaceId, lesson, attempt])
+  const { next, items } = links
+  function practice(config) {
+    setJoint(false)
+    openSetup({ ...config, request: '用不同情境的新题检验各知识点的理解和运用，题面不提示解法。' })
+  }
   return (
     <section className="lesson-finish stack">
       <strong className="row"><CircleCheck size={19} />
@@ -149,9 +146,20 @@ function Finish({ lesson, turn, spaceId, select, ready, configureAI, openSetup, 
       <small>课堂问答单独保存。想在学习地图中检验掌握情况，可以再做一组针对练习。</small>
       <div className="row wrap">
         <button className="btn" onClick={() => openSetup({ subject, topic, count: 3, source: 'generate' })}>针对练习</button>
+        {items?.length > 1 && <button className="btn" aria-haspopup="dialog" onClick={() => setJoint(true)}>知识点联练</button>}
         {ready && <button className="btn" onClick={() => setCards(true)}><Layers />AI 制卡</button>}
         {next && <button className="link" onClick={() => select(next)}>下一课 · {next.topic}<ArrowRight /></button>}
       </div>
+      {links.error && <div className="row wrap" role="alert">
+        <small className="error">{links.error}</small>
+        <button className="link" onClick={() => setAttempt(n => n + 1)}>重新读取关联知识点</button>
+      </div>}
+      {joint && items && <Modal title="知识点联练" onClose={() => setJoint(false)}>
+        <div className="stack">
+          <small className="muted">保留本课，再选至少一个前置或同章已学知识点。练习设置只带入学科和考点，不含课堂问答和笔迹。</small>
+          <PracticeSelection items={items} action="设置联练" minSelected={2} onConfirm={practice} />
+        </div>
+      </Modal>}
       {cards && <CardGenerator {...{ spaceId, ready, configureAI }} initial={{ subject, topic, request: turn.text, count: 3 }}
         hint="已带入本节反馈文字，可修改后再生成。" onClose={() => setCards(false)}
         onSaved={message => { setCards(false); notify(message) }} />}

@@ -1120,7 +1120,7 @@ export function Practice({
   function primaryLabel() {
     if (worksheet) return last || pendingGrade ? worksheetEnd : '下一题'
     if (!result) return failed ? '重试提交' : '提交答案'
-    if (nextIndex < 0) return '查看概览'
+    if (nextIndex < 0) return session.diagnosticGoalId ? '查看考试进度' : '查看概览'
     if (nextIndex !== position + 1) return '继续未答题'
     if (nextPhase === 'repair') return repairing ? '继续补练' : '开始补练'
     return nextPhase === 'return' ? '回主线验证' : '下一题'

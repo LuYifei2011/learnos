@@ -23,5 +23,5 @@ export function scheduleForDate(settings, date) {
 
 export function dailyMinutes(settings, date, holidays) {
   const { minutes, weekendMinutes } = scheduleForDate(settings, date)
-  return isRestDay(date, settings.dayOverrides, holidays) ? weekendMinutes ?? minutes : minutes
+  return isRestDay(date, settings.dayOverrides, holidays) ? weekendMinutes : minutes
 }

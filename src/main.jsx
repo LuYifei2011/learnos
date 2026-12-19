@@ -69,6 +69,7 @@ function App() {
   const [spaceId, setSpaceId] = useState()
   const [page, setPage] = useState('dashboard')
   const [startRecall, setStartRecall] = useState(false)
+  const [returnGoal, setReturnGoal] = useState()
   const [lesson, setLesson] = useState()
   const [focus, setFocus] = useState(false)
   const [modal, setModal] = useState('')
@@ -178,6 +179,8 @@ function App() {
     setAccount(info)
     setSpaceId(id)
     setStartRecall(!!target?.recall)
+    setReturnGoal(next === 'dashboard' && page === 'practice' && id === spaceId && user?.id === info.user.id
+      ? practice?.session.diagnosticGoalId : undefined)
     setLesson(next === 'lessons' ? target?.lesson || (target?.lessonId && { id: target.lessonId }) : undefined)
     setPage(next)
   }
@@ -275,6 +278,17 @@ function App() {
     }
   }
   const retry = (itemIds, taskKey) => api('/study/' + spaceId + '/retry', { itemIds, taskKey }).then(openExercise)
+  const diagnose = (goalId, topicIds, onError) => run(async () => {
+    const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
+    setStarting('正在生成摸底题')
+    try {
+      openExercise(await api('/study/' + spaceId, { diagnostic: { goalId, topicIds, timeZone } }))
+    } catch (e) {
+      onError(e)
+    } finally {
+      setStarting('')
+    }
+  })
   const example = () => api('/study/' + spaceId + '/example', {}).then(openExercise)
   function resume(session, position) {
     return run(async () => {
@@ -484,7 +498,7 @@ function App() {
         )}
         {page === 'trends' && (
           <Suspense fallback={<p className="muted">正在打开周报…</p>}>
-            <StudyTrends key={user.id + spaceId} {...{ spaceId, configureAI, busy }} ready={provider.ready}
+            <StudyTrends key={user.id + spaceId} {...{ spaceId, configureAI, busy, openSetup }} ready={provider.ready}
               places={trendPlaces.current} placeKey={user.id + '/' + spaceId}
               openEvidence={target => openStudyItem({ spaceId, target })}
               adjustPlan={() => setModal('weekPlan')} />
@@ -517,6 +531,7 @@ function App() {
             historyPlaces={historyPlaces.current}
             placeKey={user.id + '/' + spaceId}
             {...{ page, sessions, resume, setup, navigate, space, material, exam, openSetup, openLessons, busy, configureAI }}
+            {...{ diagnose, returnGoal }}
             recall={() => run(() => load('cards', spaceId, account, { recall: true }))}
             ready={provider.ready}
             suggest={() => openSetup(undefined, true)}
@@ -1087,5 +1102,7 @@ function Setup({ spaceId, materials, initial, provider, start, retry, example, o
 }
 
 createRoot(document.getElementById('root')).render(<AIOverlayProvider><App /></AIOverlayProvider>)
-if (import.meta.env.PROD && 'serviceWorker' in navigator)
-  navigator.serviceWorker.register('/sw.js').catch(console.warn)
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  const entry = new URL(import.meta.url).pathname.split('/').at(-1)
+  navigator.serviceWorker.register('/sw.js?build=' + encodeURIComponent(entry)).catch(console.warn)
+}

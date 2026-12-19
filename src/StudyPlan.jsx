@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowRight, CalendarDays, CheckCircle2, ChevronDown, ChevronRight, Plus, SlidersHorizontal, Target } from 'lucide-react'
 import { api } from './api'
 import { isRestDay, shiftDate, weekStart } from '../shared/studyDays'
-import { sessionProgress } from './ui'
+import { Modal, sessionProgress } from './ui'
+import { PracticeSelection } from './PracticeSelection'
 import { StudyPlanEditor, WeekPlanEditor } from './StudyPlanEditor'
 import './studyPlan.css'
 
@@ -56,14 +57,19 @@ export function useStudyDay(spaceId) {
   return { ...data, error, reload, update }
 }
 
-function ExamGoal({ goal, edit, nodes }) {
+function ExamGoal({ goal, edit, nodes, returning, select, sessions, resume, busy }) {
   const { name, date, phase, total, covered, weak, steady, days, excluded, missing } = goal
-  const [expanded, setExpanded] = useState(false)
+  const [expanded, setExpanded] = useState(returning)
+  const heading = useRef()
+  const open = sessions.find(s => s.diagnosticGoalId === goal.id && !sessionProgress(s).complete)
   const scope = expanded && new Set(goal.topicIds)
-  const gaps = expanded && nodes.filter(n => !n.excluded && !n.planCovered && scope.has(n.id))
+  const gaps = expanded && nodes.filter(n => !n.excluded && n.planCovered === false && scope.has(n.id))
+  useEffect(() => {
+    if (returning) heading.current.scrollIntoView({ block: 'center' })
+  }, [returning])
   return (
     <div className="day-exam">
-      <button type="button" onClick={edit}>
+      <button type="button" onClick={edit} ref={heading}>
         <strong>{name}</strong>
         <span>{days ? '还有 ' + days + ' 天' : '今天考试'}<ChevronRight size={16} /></span>
       </button>
@@ -75,16 +81,58 @@ function ExamGoal({ goal, edit, nodes }) {
           <b>{Math.round(covered / total * 100)}%</b>
         </div>
         <small>待巩固 {weak} · 近期稳定 {steady}</small>
-        {total > covered && <details onToggle={e => setExpanded(e.currentTarget.open)}>
+        {open && <button className="link" disabled={busy} onClick={() => resume(open)}>
+          继续{open.config.subject}摸底 · {sessionProgress(open).count} / {open.config.count} 题<ChevronRight />
+        </button>}
+        {total === covered && <small className="mastered">已覆盖全部可练考点</small>}
+        {total > covered && <details open={expanded} onToggle={e => setExpanded(e.currentTarget.open)}>
           <summary>未覆盖 {total - covered} 个 · 摸底约 {goal.diagnosticMinutes} 分钟</summary>
-          <small>按每个考点先做一道题估算，含已排入今日计划的考点。</small>
-          {expanded && <ul>{gaps.map(n => <li key={n.id}>{n.subject} · {n.topic}</li>)}</ul>}
+          <small>每个考点先做一道题，含已排入今日计划的考点。</small>
+          {expanded && <>
+            <button type="button" className="link" disabled={busy} aria-haspopup="dialog"
+              onClick={() => select({ goal, gaps })}>按学科摸底<ArrowRight /></button>
+            <ul>{gaps.slice(0, 8).map(n => <li key={n.id}>{n.subject} · {n.topic}</li>)}</ul>
+            {gaps.length > 8 && <button type="button" className="link" disabled={busy}
+              onClick={() => select({ goal, gaps })}>查看全部 {gaps.length} 个考点<ChevronRight /></button>}
+          </>}
         </details>}
       </div>}
       {!!(excluded || missing) && <small>
         {[excluded && excluded + ' 个未学', missing && missing + ' 个已失效'].filter(Boolean).join('、')}，暂不安排
       </small>}
     </div>
+  )
+}
+
+function Diagnostic({ goal, gaps, close, diagnose, busy, ready, configureAI, reload }) {
+  const [error, setError] = useState()
+  const items = gaps.map(({ id, subject, topic, books, chapters }) => ({
+    id, subject, topic, detail: chapters[0] || books[0],
+  }))
+  function start(_, selected) {
+    setError(null)
+    if (!ready) {
+      close()
+      configureAI()
+      return
+    }
+    diagnose(goal.id, selected.map(r => r.id), setError)
+  }
+  return (
+    <Modal title="考试摸底" onClose={busy ? undefined : close}>
+      <div className="stack day-diagnostic" inert={busy}>
+        <div>
+          <strong>{goal.name}</strong>
+          <p>仅列出未覆盖的可练考点。每点一道 AI 新题，逐题生成。答错也计入覆盖，掌握情况另行统计。</p>
+        </div>
+        <PracticeSelection items={items} action={ready ? '开始摸底' : '连接 AI'} onConfirm={start}
+          countFor={n => n} estimate={n => n + ' 题 · 约 ' + Math.round(goal.diagnosticMinutes * n / gaps.length) + ' 分钟'} />
+        {error && <div role="alert" className="row wrap">
+          <span className="error">{error.message}</span>
+          {error.status === 409 && <button className="link" onClick={() => { close(); reload() }}>刷新考试范围</button>}
+        </div>}
+      </div>
+    </Modal>
   )
 }
 
@@ -143,9 +191,10 @@ function TaskList({ tasks, exams, busy, ...actions }) {
   )
 }
 
-export function StudyPlan({ day, recall, openLessons, ...actions }) {
+export function StudyPlan({ day, recall, openLessons, diagnose, returnGoal, ...actions }) {
   const { plan, map, error, reload, update } = day
   const [editor, setEditor] = useState(null)
+  const [diagnostic, setDiagnostic] = useState(null)
   const nodes = useMemo(() => map?.nodes.filter(n => n.planExcluded != null)
     .map(n => n.excluded === n.planExcluded ? n : { ...n, excluded: n.planExcluded }), [map])
   const warning = error && <div className="row wrap" role="alert">
@@ -193,7 +242,8 @@ export function StudyPlan({ day, recall, openLessons, ...actions }) {
       <div className="day-content">
         {!!exams.length && <aside>
           <h3 className="row"><Target size={17} />考试目标</h3>
-          {exams.map(goal => <ExamGoal key={goal.id} goal={goal} nodes={nodes} edit={() => edit(goal.id)} />)}
+          {exams.map(goal => <ExamGoal key={goal.id} goal={goal} nodes={nodes} edit={() => edit(goal.id)}
+            returning={goal.id === returnGoal} select={setDiagnostic} {...actions} />)}
         </aside>}
         {tasks.length ? <TaskList key={today} {...{ tasks, exams, ...actions }} /> :
           <p className="day-empty">{exams.length ? '考试范围内暂无可练考点，请检查考试范围和未学标记。'
@@ -220,6 +270,7 @@ export function StudyPlan({ day, recall, openLessons, ...actions }) {
         </div>
         {!!(cards.due || cards.fresh) && <button className="link" onClick={recall}>开始回忆<ChevronRight /></button>}
       </div>}
+      {diagnostic && <Diagnostic {...diagnostic} {...actions} {...{ diagnose, reload }} close={() => setDiagnostic(null)} />}
       {editor?.week ? <WeekPlanEditor day={day} current={editor.week === 'current'} onClose={() => setEditor(null)} /> :
         editor && <StudyPlanEditor {...editor} {...{ nodes, today, calendar, save }} onClose={() => setEditor(null)} />}
     </section>

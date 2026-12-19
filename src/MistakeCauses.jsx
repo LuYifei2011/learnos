@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowUpRight, Check, ChevronRight, CircleHelp, ListFilter, PencilLine, Repeat2, Sparkles, X } from 'lucide-react'
+import { ArrowUpRight, Check, ChevronRight, CircleHelp, ListFilter, PencilLine, Repeat2, X } from 'lucide-react'
 import { causeLabels } from '../shared/mistakeCauses'
 import { retryLimit } from '../shared/study'
 import { shiftDate, weekStart } from '../shared/studyDays'
 import { CauseEditor, CauseSummary } from './CauseFields'
+import { PracticeSelection } from './PracticeSelection'
 import { api } from './api'
 import { Modal, studyDate } from './ui'
 import './mistakeCauses.css'
@@ -98,17 +99,17 @@ function Training({ group, close, retry, openSetup }) {
   const topics = new Map()
   for (const row of rows) {
     if (row.itemId && !originals.has(row.question)) originals.set(row.question, row)
+    if (!row.topic) continue
     const key = JSON.stringify([row.subject, row.topic])
-    if (!topics.has(key)) topics.set(key, row)
+    if (!topics.has(key)) topics.set(key, { subject: row.subject, topic: row.topic, questions: new Set() })
+    topics.get(key).questions.add(row.question)
   }
   const items = [...originals.values()]
   const [ids, setIds] = useState(() => items.filter(r => !r.retry).slice(0, retryLimit).map(r => r.itemId))
-  const [index, setIndex] = useState(0)
-  function variants() {
-    const { subject, topic } = [...topics.values()][index]
+  function variants(config) {
     close()
-    openSetup({ subject, topic, count: 3, source: 'generate',
-      request: (code === 'other' ? '针对这个考点' : '针对「' + causeLabels[code] + '」这一错因') +
+    openSetup({ ...config,
+      request: (code === 'other' ? '针对所选考点' : '针对「' + causeLabels[code] + '」这一错因') +
         '设计专项练习。先检验容易出错的步骤，再换情境做变式，题面不提示错因或解法。' })
   }
   return (
@@ -135,14 +136,14 @@ function Training({ group, close, retry, openSetup }) {
         </>}
         <div>
           <strong>AI 变式练习</strong>
-          <p>选择要检验的考点，可在下一步调整练习要求。不会把私人备注填入要求。</p>
+          <p>可多选同一学科的考点，换情境检验同一类错误。练习要求不含私人备注。</p>
         </div>
-        <select aria-label="变式练习考点" value={index} onChange={e => setIndex(Number(e.target.value))}>
-          {[...topics.values()].map((r, i) => <option key={i} value={i}>
-            {[r.subject, r.topic].filter(Boolean).join(' · ') || '未分类'}
-          </option>)}
-        </select>
-        <button className="btn" onClick={variants}><Sparkles />设置 AI 变式练习</button>
+        {topics.size > 0 ? <PracticeSelection action="设置 AI 变式练习" onConfirm={variants}
+          items={[...topics.values()].map(({ subject, topic, questions }) => ({
+            subject, topic, detail: questions.size + ' 道错题',
+          }))} /> : <button className="btn" onClick={() => variants({
+            subject: rows[0].subject, source: 'generate', count: 3,
+          })}>自行指定练习考点<ChevronRight /></button>}
       </div>
     </Modal>
   )

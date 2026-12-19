@@ -1,6 +1,9 @@
 import { randomUUID } from 'node:crypto'
-import { canSchedule, covered, dailySchedule, unstudied } from './dailySchedule.js'
+import { isDeepStrictEqual } from 'node:util'
+import { canSchedule, dailySchedule } from './dailySchedule.js'
+import { covered, unstudied } from '../shared/study.js'
 import { dailyMinutes, isWeekend, shiftDate, weekStart } from '../shared/studyDays.js'
+import { catalogLimit } from '../shared/topics.js'
 import { holidayCalendar } from './holidayCalendar.js'
 import { cardOverview } from './cardSchedule.js'
 import { lessonOverview } from './lessonSchedule.js'
@@ -23,19 +26,17 @@ function validDate(date) {
     Number.isFinite(Date.parse(date)) && new Date(date).toISOString().slice(0, 10) === date
 }
 
-// Old exceptions inverted the weekday/weekend rule. Resolve them to an
-// explicit type before applying official holidays to avoid a second flip.
-function overrides(input, today, previous = {}) {
-  let days = input.dayOverrides
-  if (days === undefined && input.swappedDates !== undefined) {
-    check(Array.isArray(input.swappedDates) && input.swappedDates.every(validDate), '请检查调休日期')
-    const retained = Object.entries(previous).filter(([date, type]) => (type === 'rest') === isWeekend(date))
-    days = Object.fromEntries([...retained, ...input.swappedDates.map(date => [date, isWeekend(date) ? 'work' : 'rest'])])
-  }
-  if (days === undefined) days = previous
+function overrides(days, today) {
   check(days && typeof days === 'object' && !Array.isArray(days) &&
     Object.entries(days).every(([date, type]) => validDate(date) && ['rest', 'work'].includes(type)), '请检查调休日期')
   return Object.fromEntries(Object.entries(days).filter(([date]) => date >= today))
+}
+
+// Only stored plans can predate split durations and explicit day types.
+// Old swaps inverted weekdays, independent of the official holiday calendar.
+function readSettings({ minutes, weekendMinutes = minutes, priority, goals, dayOverrides, swappedDates = [] }, today) {
+  const days = dayOverrides ?? Object.fromEntries(swappedDates.map(date => [date, isWeekend(date) ? 'work' : 'rest']))
+  return { minutes, weekendMinutes, priority, goals, dayOverrides: overrides(days, today) }
 }
 
 function schedule(input, previous, nodes) {
@@ -48,14 +49,9 @@ function schedule(input, previous, nodes) {
 }
 
 function validate(input, previous, nodes, today) {
-  // Older clients send a single value. Keep a previously configured split
-  // when an older page saves an unrelated change such as an exam title.
-  const {
-    minutes, priority, goals,
-    weekendMinutes = minutes === previous.minutes ? previous.weekendMinutes : minutes,
-  } = input || {}
-  const hours = schedule({ minutes, weekendMinutes, priority }, previous, nodes)
-  const dayOverrides = overrides(input, today, previous.dayOverrides)
+  const hours = schedule(input, previous, nodes)
+  const dayOverrides = overrides(input.dayOverrides, today)
+  const { goals } = input
   check(Array.isArray(goals) && goals.length <= 12, '最多可设置 12 项考试')
   const used = new Set()
   const available = new Set(nodes.filter(n => n.planExcluded != null).map(n => n.id))
@@ -74,6 +70,49 @@ function validate(input, previous, nodes, today) {
     return { id, name: name.trim(), date, topicIds: [...new Set(topicIds)] }
   })
   return { ...hours, dayOverrides, goals: exams }
+}
+
+// Resolve private goal and topic IDs locally. Only the subject and ordered
+// names belong in the reusable settings that are sent to the question model.
+export function diagnosticPlan(db, userId, spaceId, input, readMap) {
+  const { goalId, topicIds, timeZone } = input || {}
+  check(typeof goalId === 'string' && /^[\w-]{1,80}$/.test(goalId), '请选择考试目标')
+  check(Array.isArray(topicIds) && topicIds.length && topicIds.length <= 100 &&
+    topicIds.every(id => typeof id === 'string' && id) && new Set(topicIds).size === topicIds.length,
+    '每次摸底请选择 1–100 个不重复的知识点')
+  const format = calendar(timeZone)
+  const read = db.prepare('SELECT settings FROM study_plans WHERE userId=? AND spaceId=?')
+  function selection() {
+    const { nodes } = readMap()
+    const row = read.get(userId, spaceId)
+    const goal = row && JSON.parse(row.settings).goals.find(g => g.id === goalId)
+    check(goal && goal.date >= format.format(Date.now()), '考试目标不存在或已过期，请刷新学习概览', 409)
+    const scope = new Set(goal.topicIds)
+    const byId = new Map(nodes.map(n => [n.id, n]))
+    const selected = topicIds.map(id => byId.get(id))
+    check(selected.every(n => canSchedule(n) && scope.has(n.id) && !covered(n)),
+      '请选择考试范围内仍可安排且尚未覆盖的知识点，请刷新学习概览后重试', 409)
+    const subject = selected[0].subject
+    check(selected.every(n => n.subject === subject), '每次摸底请选择同一学科的知识点')
+    const topics = selected.map(n => n.topic)
+    check(subject.length + topics.join('').length <= catalogLimit.characters, '含学科最多 6000 字，请分批摸底')
+    return { goal, subject, topics }
+  }
+  const initial = selection()
+  const { subject, topics } = initial
+  return {
+    goalId,
+    config: {
+      subject, source: 'generate', count: topics.length,
+      ...(topics.length === 1 ? { topic: topics[0] } : { topics, mix: 'balanced' }),
+      request: '每个主考点出一道独立的新题，单独检验当前考点，不依赖其他题的题干或答案。避免重复历史题目和照搬例题。',
+    },
+    // During generation a different tab can change the goal, mark a topic
+    // unstudied, or cover it. Unrelated scheduling changes are harmless.
+    verify() {
+      check(isDeepStrictEqual(initial, selection()), '考试目标已更新，请刷新学习概览后重试', 409)
+    },
+  }
 }
 
 // Keep the practice link out of the AI request and reusable practice settings.
@@ -124,12 +163,9 @@ export function initStudyPlan(db, ai, holidays) {
     const row = read.get(userId, spaceId)
     const editing = req.method === 'PUT'
     const stored = row ? JSON.parse(row.settings) : { minutes: 45, priority: '', goals: [] }
-    let settings = { ...stored, dayOverrides: overrides(stored, today) }
-    settings.weekendMinutes ??= settings.minutes
+    let settings = readSettings(stored, today)
     const monday = weekStart(today)
     const weeks = Object.fromEntries(Object.entries(stored.weekOverrides || {}).filter(([start]) => start >= monday))
-    delete settings.swappedDates
-    delete settings.scheduledMinutes
     let version = row?.version || 0
     const nodes = map.nodes
     for (const node of nodes) {
@@ -195,8 +231,6 @@ export function initStudyPlan(db, ai, holidays) {
         last: attempts.length ? { sessionId: attempts[0].sessionId, position: attempts[0].position, at: attempts[0].at } : null,
       }
     })
-    settings.swappedDates = Object.keys(settings.dayOverrides).filter(date =>
-      (settings.dayOverrides[date] === 'rest') !== isWeekend(date))
     const cards = cardOverview(db, userId, spaceId, format, now)
     const lessons = lessonOverview(db, userId, spaceId, format, today)
     return { map, plan: { today, minutes, calendar, settings, version, tasks: progress, goals, cards, lessons } }

@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { initUsage } from './aiUsage.js'
 import { initOAuth } from './oauth.js'
-import { modelEfforts, reasoningEfforts } from '../src/reasoning.js'
+import { modelEfforts, reasoningEfforts } from '../shared/reasoning.js'
 
 const defaultModel = 'gpt-6.2-sol'
 const imageModel = 'gpt-image-2.5-flare'

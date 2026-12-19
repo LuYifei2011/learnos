@@ -6,8 +6,8 @@ import { paperFor } from './paperFor.js'
 import { checkEvidence, worksheetSources } from './worksheetSources.js'
 import { maxExamItems } from '../shared/examSources.js'
 import { mixSettings, prepareMix } from './topicMix.js'
-import { generationCatalog } from './roadmap.js'
-import { linkStudyTask } from './studyPlan.js'
+import { generationCatalog, roadmap } from './roadmap.js'
+import { diagnosticPlan, linkStudyTask } from './studyPlan.js'
 import { canUseTopicCatalog, catalogLimit } from '../shared/topics.js'
 import { adaptiveProgress, independentSuccess, mainGoal, defaultLimit } from '../shared/adaptive.js'
 import { hasAnswer, hasInk, missingChoice } from '../shared/worksheet.js'
@@ -273,7 +273,8 @@ function validateSave(row, state, events, timeline, drawings) {
 export function initPractice(app, db, core, ai) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS practice (
-      id TEXT PRIMARY KEY, userId TEXT, spaceId TEXT, config TEXT, currentId TEXT, updatedAt INTEGER
+      id TEXT PRIMARY KEY, userId TEXT, spaceId TEXT, config TEXT, currentId TEXT, updatedAt INTEGER,
+      diagnosticGoalId TEXT
     );
     CREATE INDEX IF NOT EXISTS learner ON practice(userId,spaceId);
     CREATE TABLE IF NOT EXISTS attempts (
@@ -301,6 +302,8 @@ export function initPractice(app, db, core, ai) {
     );
   `)
   const sql = (query) => db.prepare(query)
+  if (!sql('PRAGMA table_info(practice)').all().some(c => c.name === 'diagnosticGoalId'))
+    db.exec('ALTER TABLE practice ADD COLUMN diagnosticGoalId TEXT')
   const columns = sql('PRAGMA table_info(attempts)').all()
   if (!columns.some(c => c.name === 'excluded')) db.exec('ALTER TABLE attempts ADD COLUMN excluded INTEGER NOT NULL DEFAULT 0')
   if (!columns.some(c => c.name === 'correction')) db.exec('ALTER TABLE attempts ADD COLUMN correction TEXT')
@@ -401,7 +404,7 @@ export function initPractice(app, db, core, ai) {
     const error = sql('SELECT error FROM worksheet_generation WHERE practiceId=?').get(id)?.error
     return { status: 'failed', error: error || '出题已中断，可以继续生成剩余题目。' }
   }
-  function summary(row, history = false) {
+  function summary({ diagnosticGoalId, ...row }, history = false) {
     const config = decode(row.config)
     const items = sql(`SELECT a.*,w.visible,w.itemId IS NOT NULL AND w.frames IS NULL missingFrames
         FROM attempts a LEFT JOIN worksheet_ink w ON a.id=w.itemId
@@ -409,6 +412,7 @@ export function initPractice(app, db, core, ai) {
       .map((item) => summarize(item, config, history))
     return {
       ...row,
+      ...(diagnosticGoalId && { diagnosticGoalId }),
       config,
       items,
       ...(config.worksheet && {
@@ -591,7 +595,7 @@ export function initPractice(app, db, core, ai) {
     return !!snapshot && prepared.get(itemId) === entry
   }
 
-  async function add(userId, spaceId, config, session, materialId) {
+  async function add(userId, spaceId, config, session, { materialId, diagnostic } = {}) {
     const last = session?.items.at(-1)
     if (config.adaptive) {
       expect(!materialId, '自动题量需要 AI 出题')
@@ -631,7 +635,7 @@ export function initPractice(app, db, core, ai) {
         '作答或批改已变化，请重新打开下一题', 409
       )
     }
-    return createAttempt(userId, spaceId, config, snapshot, session)
+    return createAttempt(userId, spaceId, config, snapshot, session, { diagnostic })
   }
 
   function startWorksheet(userId, spaceId, config, session) {
@@ -708,11 +712,12 @@ export function initPractice(app, db, core, ai) {
     if (first) return first.promise.then(() => view(userId, practiceId))
   }
 
-  function insertAttempt({ practiceId, userId, spaceId, config, snapshot, position, recovery }) {
+  function insertAttempt({ practiceId, userId, spaceId, config, snapshot, position, recovery, diagnosticGoalId }) {
     core.checkAssets(spaceId, snapshot)
     const id = randomUUID()
     if (position === 0)
-      sql('INSERT INTO practice VALUES(?,?,?,?,?,?)').run(practiceId, userId, spaceId, encode(config), id, Date.now())
+      sql(`INSERT INTO practice(id,userId,spaceId,config,currentId,updatedAt,diagnosticGoalId)
+        VALUES(?,?,?,?,?,?,?)`).run(practiceId, userId, spaceId, encode(config), id, Date.now(), diagnosticGoalId ?? null)
     const { mode, blankCount, answer } = snapshot.question
     const initial = mode === 'multiple' ? [] : mode === 'blanks' ? Array(blankCount || answer?.length || 1).fill('') : ''
     const state = { answer: initial, elapsed: 0, flag: false, uncertain: false, paused: false, values: {} }
@@ -731,12 +736,37 @@ export function initPractice(app, db, core, ai) {
     return id
   }
 
-  function createAttempt(userId, spaceId, config, snapshot, session, recovery) {
+  // Check at commit time, including questions opened but not graded, and
+  // excluded attempts. The model only sees a bounded subset of this history.
+  function verifyNewQuestion(userId, spaceId, snapshot) {
+    const key = questionKey(snapshot.question)
+    const subject = snapshot.subject.normalize('NFKC')
+    const prior = sql(`SELECT a.snapshot FROM attempts a JOIN practice p ON a.practiceId=p.id
+      WHERE p.userId=? AND p.spaceId=?`).iterate(userId, spaceId)
+    for (const row of prior) {
+      const seen = decode(row.snapshot)
+      if (seen.subject?.trim().normalize('NFKC') !== subject) continue
+      expect((seen.questionKey || questionKey(seen.question)) !== key,
+        '这道摸底题与已有题目重复，请重新出题。已有进度已保留。', 502)
+    }
+    snapshot.questionKey = key
+  }
+
+  function createAttempt(userId, spaceId, config, snapshot, session, { recovery, diagnostic } = {}) {
     core.space(userId, spaceId)
     const practiceId = session?.id || randomUUID()
     const position = session?.items.length || 0
     const id = transaction(() => {
-      const id = insertAttempt({ practiceId, userId, spaceId, config, snapshot, position, recovery })
+      diagnostic?.verify()
+      const diagnosticGoalId = session?.diagnosticGoalId || diagnostic?.goalId
+      if (diagnosticGoalId) {
+        // Scope was validated by the tutor. Persist the exact map spelling
+        // even if the model added whitespace or used equivalent Unicode.
+        snapshot.subject = config.subject
+        snapshot.tags[0] = config.topics?.[config.topicOrder[position]] ?? config.topic
+        verifyNewQuestion(userId, spaceId, snapshot)
+      }
+      const id = insertAttempt({ practiceId, userId, spaceId, config, snapshot, position, recovery, diagnosticGoalId })
       if (session) focus(practiceId, id)
       return id
     })
@@ -765,7 +795,7 @@ export function initPractice(app, db, core, ai) {
       const { state, events, timeline, drawings } = req.body.recovery
       recovery = { state, events, timeline, drawings, chat: detail(row).chat.filter((c) => !c.after) }
     }
-    res.json(createAttempt(userId, row.spaceId, config, snapshot, null, recovery))
+    res.json(createAttempt(userId, row.spaceId, config, snapshot, null, { recovery }))
   })
   app.get('/api/study/:spaceId', auth, (req, res) => res.json(list(req.user.id, req.params.spaceId, true)))
   app.post('/api/study/:spaceId/retry', auth, (req, res) => {
@@ -809,13 +839,19 @@ export function initPractice(app, db, core, ai) {
   app.post('/api/study/:spaceId', auth, async (req, res) => {
     const { spaceId } = req.params
     const userId = req.user.id
-    const config = practiceSettings(req.body.config)
+    let diagnostic
+    if (Object.hasOwn(req.body, 'diagnostic')) {
+      expect(req.body.config === undefined && req.body.materialId === undefined && req.body.taskKey === undefined,
+        '摸底练习由考试范围生成，不能另行设置练习、指定题目或关联任务')
+      diagnostic = diagnosticPlan(db, userId, spaceId, req.body.diagnostic, () => roadmap(db, core, userId, spaceId))
+    }
+    const config = practiceSettings(diagnostic?.config ?? req.body.config)
     expect(!config.topics || !req.body.materialId, '多选练习不能固定首题')
     prepareMix(db, core, userId, spaceId, config)
     expect(!config.catalogTopics || !req.body.materialId, '目录练习需要按所选考点出题')
     const result = await exclusive(userId + spaceId, () => config.worksheet
       ? startWorksheet(userId, spaceId, config)
-      : add(userId, spaceId, config, null, req.body.materialId))
+      : add(userId, spaceId, config, null, { materialId: req.body.materialId, diagnostic }))
     linkStudyTask(db, userId, spaceId, req.body.taskKey, result.session)
     res.json(result)
   })

@@ -133,7 +133,7 @@
 .lesson-followup { gap: 10px; scroll-margin: calc(var(--nav-height) + 16px) 0 25px; }
 .lesson-followup .lesson-response { align-self: flex-end; max-width: 92%; font-size: var(--type-15); }
 .lesson-return, .lesson-finish { border-top: 1px solid var(--line); padding-top: 14px; gap: 8px; }
-.lesson-finish strong { color: var(--green); gap: 8px; }
+.lesson-finish > strong { color: var(--green); gap: 8px; }
 @media (max-width: 46em) {
   .lesson-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .lesson-fields label:last-child { grid-column: 1 / -1; }

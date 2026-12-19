@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { weekStart, shiftDate } from '../shared/studyDays.js'
 import { topicKey } from '../shared/topics.js'
 import { roadmap } from './roadmap.js'
+import { canSchedule } from './dailySchedule.js'
 import { calendar } from './studyPlan.js'
 import { recallHistory } from './recallHistory.js'
 import { structured } from './tutor.js'
@@ -119,7 +120,15 @@ function report(db, core, userId, spaceId, input, includeRecall) {
     else changes.set(id, { subject, topic, from, to, evidence: link(evidence) })
   }
 
-  roadmap(db, core, userId, spaceId, undefined, { practice, change })
+  const { nodes } = roadmap(db, core, userId, spaceId, undefined, { practice, change })
+  // Preserve the selected week's closing status and evidence. Later progress
+  // can remove a topic from follow-up practice without rewriting that week.
+  const selected = transitions.get(week)
+  const weak = status => status === 'review' || status === 'verify'
+  for (const node of nodes) {
+    const row = selected.get(node.id)
+    if (row && weak(row.to) && weak(node.status) && canSchedule(node)) row.practiceStatus = node.status
+  }
   const reviews = includeRecall ? recallHistory(db, userId, spaceId, format) : []
   for (const { subject, date, rating } of reviews) {
     if (!matches(subject, date) || date < weeks[0].week) continue
@@ -142,7 +151,7 @@ function report(db, core, userId, spaceId, input, includeRecall) {
     today, currentWeek, earliestWeek: weekStart(earliest), week, subject, subjects: [...subjects].sort(),
     weeks, days, records: records.reverse(),
     kinds: [...kinds.values()].filter(k => k.count).sort((a, b) => b.count - a.count),
-    changes: [...transitions.get(week).values()].sort((a, b) => b.evidence.at - a.evidence.at),
+    changes: [...selected.values()].sort((a, b) => b.evidence.at - a.evidence.at),
   }
 }
 

@@ -3,6 +3,15 @@ import { causeLabels } from './mistakeCauses.js'
 
 export const retryLimit = 20
 
+// Only direct evidence counts for exam coverage and chapter practice.
+export function unstudied(node) {
+  return node.excluded || (node.status === 'unseen' && node.evidence.some(e => e.outcome === 'unstudied'))
+}
+
+export function covered(node) {
+  return node.evidence.some(e => !e.clue && !e.indirect && ['correct', 'wrong', 'verify'].includes(e.outcome))
+}
+
 // A correct choice can hide a reasoning error. Uncertainty alone isn't a mistake.
 export function isMistake({ result, excluded }) {
   return !excluded && !!result && !result.skipped && (result.correct === false || result.reasoningValid === false)

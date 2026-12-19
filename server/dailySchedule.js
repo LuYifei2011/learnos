@@ -1,6 +1,7 @@
 import { practiceCandidates } from './practiceCandidates.js'
 import { dailyMinutes, isWeekend, scheduleForDate, shiftDate } from '../shared/studyDays.js'
 import { holidayCalendar } from './holidayCalendar.js'
+import { covered, unstudied } from '../shared/study.js'
 
 const minutesPerQuestion = 4
 const questionCounts = { mistake: 3, verify: 2, unseen: 3, review: 1, challenge: 2 }
@@ -10,17 +11,9 @@ const order = {
   考前复测: ['review', 'mistake', 'verify', 'unseen'],
 }
 
-export function unstudied(node) {
-  return node.excluded || (node.status === 'unseen' && node.evidence.some(e => e.outcome === 'unstudied'))
-}
-
 export function canSchedule(node) {
   return !!node && !unstudied(node) && !!node.subject.trim() && node.subject.length <= 80 &&
     !!node.topic.trim() && node.topic.length <= 200 && (node.status !== 'unseen' || node.materials.length > 0)
-}
-
-export function covered(node) {
-  return node.evidence.some(e => !e.clue && !e.indirect && ['correct', 'wrong', 'verify'].includes(e.outcome))
 }
 
 function examBudget(settings, today, end, days, holidays) {
@@ -34,7 +27,7 @@ function examBudget(settings, today, end, days, holidays) {
   }
   const usable = minutes => Math.floor(minutes / minutesPerQuestion) * minutesPerQuestion
   const workday = usable(settings.minutes)
-  const weekend = usable(settings.weekendMinutes ?? settings.minutes)
+  const weekend = usable(settings.weekendMinutes)
   let budget = (days - rest) * workday + rest * weekend
   // Correct the regular budget once per date, even when a school override,
   // a holiday and a temporary week all coincide.

@@ -144,7 +144,7 @@ async function deploy(checkOnly) {
     throw new Error('构建期间线上堆栈配置已有变更，请重新运行。')
   }
   const compose = current.compose.replace(imageLine, (_, prefix) => `${prefix}${image}`)
-  console.log(`正在更新 ${stackName}。旧镜像为 ${previousImage}。`)
+  console.log(`正在更新 ${stackName} 至 ${image}。`)
   try {
     const response = await api(`${stackPath}?endpointId=${endpoint}`, {
       method: 'PUT', timeout: 180_000, headers: { 'Content-Type': 'application/json' },
@@ -153,7 +153,7 @@ async function deploy(checkOnly) {
     await response.body?.cancel()
     await verify(image)
   } catch (error) {
-    throw new Error(`${error.message} 旧镜像为 ${previousImage}。请先核对线上堆栈状态。`)
+    throw new Error(`${error.message} 请核对线上堆栈状态和容器日志，修复后重新部署。`)
   }
   console.log(`已部署 ${image}，健康检查通过。${site}`)
 }

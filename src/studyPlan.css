@@ -40,7 +40,7 @@
   padding-top: 12px;
   border-top: 1px solid var(--line);
 }
-.day-exam button {
+.day-exam > button {
   width: 100%;
   display: flex;
   align-items: center;
@@ -49,7 +49,7 @@
   min-height: 34px;
   gap: 6px;
 }
-.day-exam button span {
+.day-exam > button span {
   display: flex;
   align-items: center;
   gap: 2px;
@@ -64,6 +64,9 @@
 .day-exam b { color: var(--blue); }
 .day-exam details { font-size: var(--type-13); line-height: 1.6; }
 .day-exam summary { color: var(--blue); padding-block: 5px; cursor: pointer; }
+.day-exam .link { min-height: 36px; font-size: var(--type-13); width: auto; }
+.day-diagnostic { gap: 12px; }
+.day-diagnostic p { font-size: var(--type-14); line-height: 1.6; margin-top: 5px; color: var(--secondary); }
 .day-exam ul { padding-left: 18px; margin: 8px 0; }
 .day-exam li + li { margin-top: 5px; }
 .day-empty,
