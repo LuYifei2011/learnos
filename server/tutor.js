@@ -627,7 +627,7 @@ export async function hint({
   message,
   attachments = [],
   includeDraft = !!captures?.length,
-  draftPage = 1,
+  draftPage = draftBook(item.events).order[0],
   draftSelection,
 }) {
   if (typeof includeDraft !== 'boolean' || !validInkPage(item.question, 'draft', draftPage))

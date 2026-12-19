@@ -202,7 +202,7 @@ function content({ text, block, reaction }) {
     .slice(0, 500)
 }
 
-export function teachingContext(item, current, data, { grade = false, includeDraft = true, draftPage = 1 } = {}) {
+export function teachingContext(item, current, data, { grade = false, includeDraft = true, draftPage = current.order?.[0] ?? 1 } = {}) {
   const { captures, pages, counts } = current
   const maps = draftMaps(captures, pages)
   const chat = data.chat

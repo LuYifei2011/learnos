@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { draftBook, historyAt, validOrder } from '../shared/ink.js'
 import { hasInk } from '../shared/worksheet.js'
 import { pageChange } from '../src/draftBook.js'
+import { teachingContext } from '../server/teaching.js'
 import { submission } from '../server/tutor.js'
 
 const stroke = { layer: 'draft', page: 1, type: 'stroke', tool: 'pen', at: 4 }
@@ -18,6 +19,10 @@ test('reordering and deleting legacy sheets preserves the original slot and excl
   const crop = { layer: 'draft', page: 1, url: 'data:image/png;base64,YQ==' }
   const result = submission({ state: {}, question: {}, events: log }, [crop])
   assert.deepEqual(result.captures, [])
+  const data = { chat: [] }
+  const targets = teachingContext({}, result, data, { grade: true })
+  assert.equal(targets.page, 2)
+  assert.deepEqual(data.draftPageOrder, [2,3])
   assert.deepEqual([...result.counts.keys()], [2,3])
   const restored = pageChange(log, draftBook(structuredClone(log)), 3, 'restore')
   log.push(...restored.changes)
