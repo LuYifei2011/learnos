@@ -409,7 +409,19 @@ function MapFields({ meta, setMeta, entries, subject, setSubject, spaceId }) {
         </div>
         {field('stage', '学段', '可自定义', stages)}
         {field('book', '教材或教辅', '如 高中数学必修一')}
-        {field('chapter', '章节', '如 第三章 函数')}
+        <label className="field">教材目录（每行一级）
+          <textarea rows={3} value={Array.isArray(map.chapterPath) ? map.chapterPath.join('\n') : text(map.chapter)}
+            placeholder={'第三章 函数\n第一节 函数的概念'}
+            onBlur={e => {
+              const chapterPath = e.target.value.split('\n').map(part => part.trim()).filter(Boolean)
+              if (Array.isArray(map.chapterPath) && chapterPath.join('\n') !== e.target.value) set('chapterPath', chapterPath)
+            }}
+            onChange={e => {
+              const chapterPath = e.target.value.split('\n')
+              const chapter = chapterPath.map(part => part.trim()).filter(Boolean).join(' · ')
+              setMeta(format({ ...data, roadmap: { ...map, chapter, chapterPath } }))
+            }} />
+        </label>
       </div>
       <div>
         {field('parent', '上位知识点', '本知识点属于哪个同学科考点', parents.filter(name => name !== text(map.topic).trim()))}

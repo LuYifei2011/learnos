@@ -227,7 +227,7 @@ export async function pickQuestion({ ai, core, userId, spaceId, config, material
     elapsedSeconds: config.target && h.result && !h.predicted ? Math.round(h.elapsed / 1000) : undefined,
   }))
   const attached = core.fileContext(userId, config.attachments)
-  const context = { config, records, required, files: attached.files, ...(config.adaptive ? { path, mainTopic } : {}) }
+  const context = { config: { ...config, catalogTopics: undefined }, records, required, files: attached.files, ...(config.adaptive ? { path, mainTopic } : {}) }
   const sourceTask =
     '本次练习以 config 的学科 subject、知识点 topic、题型 kind、难度 level 和具体要求 request 为准。' +
     'required 和 files 是学生主动指定的参考资料和附件，请结合正文、图片和练习要求使用。' +

@@ -82,6 +82,22 @@ export function practiceTopics(materials, primaryOnly = false) {
   return (item) => [...topicsOf(item), ...aliases(item)]
 }
 
+export const catalogLimit = { count: 256, characters: 6000 }
+
+export function catalogBatches({ subject, catalogTopics }) {
+  const batches = []
+  let size = 0
+  for (const name of catalogTopics || []) {
+    if (!batches.length || batches.at(-1).length >= catalogLimit.count || size + name.length > catalogLimit.characters) {
+      batches.push([])
+      size = subject.length
+    }
+    batches.at(-1).push(name)
+    size += name.length
+  }
+  return batches
+}
+
 // A chosen topic, document or paper already defines the scope of a practice.
 export function canUseTopicCatalog(config) {
   return config.source === 'generate' && !text(config.topic) && !config.materialIds?.length &&

@@ -54,6 +54,8 @@ export function organizationDraft(changes, candidates) {
     for (const field of [...textFields, ...listFields]) {
       if (!Object.hasOwn(candidate.patch, field)) continue
       if (field !== 'tags' && Object.hasOwn(meta, 'roadmap') && !record(meta.roadmap)) continue
+      // A free-form suggestion cannot rewrite a verified directory path.
+      if (field === 'chapter' && meta.roadmap?.chapterPath?.length) continue
       const before = field === 'tags' ? source.tags : meta.roadmap?.[field]
       const after = replacement(field, before, candidate.patch[field])
       if (after === undefined || isDeepStrictEqual(before ?? [], after)) continue

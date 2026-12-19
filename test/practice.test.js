@@ -343,6 +343,15 @@ test('worksheet catalogs validate subject and topic together without blocking de
   await start({ subject: '化学', catalog: false })
   await start({ subject: '化学', request: '考查物质的量' })
   await start({ subject: '化学', topic: '物质的量', catalog: true })
+  await learner('/spaces/' + space + '/materials', { title: '计量', subject: '化学', tags: ['物质的量'] })
+  // A valid chemistry topic from another chapter must not pass the narrower range.
+  const range = { subject: '化学', catalog: true, catalogTopics: ['胶体'] }
+  await assert.rejects(start(range), { status: 502 })
+  assert.deepEqual(requests.at(-1).topicCatalog, { 化学: ['胶体'] })
+  await learner('/roadmap/' + space + '/study', { subject: '化学', topic: '胶体', excluded: true })
+  await assert.rejects(start(range), { status: 400 })
+  await start({ ...range, worksheet: true, catalogTopics: ['胶体', '物质的量'] })
+  assert.deepEqual(requests.at(-1).topicCatalog, { 化学: ['物质的量'] })
 })
 
 test('a new topic outside the bank excludes unrelated drills and stays in scope on subsequent questions', async t => {

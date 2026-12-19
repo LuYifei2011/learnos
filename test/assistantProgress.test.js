@@ -85,3 +85,24 @@ test('relative chapter ranges follow the chosen book, preserve both endpoints an
   assert.deepEqual((await student('/roadmap/'+space)).nodes.filter(n=>n.excluded).map(n=>n.topic).sort(),
     ['实验安全','酸雨','钠的性质'])
 })
+
+test('a unit selector includes its lessons and nested features, while repeated lesson numbers need context', async t => {
+  let chapter = '第1课时'
+  const { client } = await setup(t, () => ({ ask: () => JSON.stringify({ reply: '核对范围',
+    progressChange: { subject: '化学', chapter, excluded: true } }) }))
+  const student = client(), space = (await student('/me')).spaces[0].id
+  const items = [
+    ['第一单元', '第1课时', '过滤'],
+    ['第二单元', '第1课时', '浓度'],
+    ['第二单元', '第1课时', '命题热点', '配制'],
+    ['第二单元', '第2课时', '稀释'],
+  ].map(parts => {
+    const topic = parts.pop()
+    return { title: topic, subject: '化学', meta: { roadmap: { book: '上册', topic, chapterPath: ['专题 2', ...parts] } } }
+  })
+  await student('/spaces/' + space + '/import', { items })
+  const ask = async requestId => (await student('/assistant/' + space, { requestId, message: '化学' + chapter + '标为未学' })).pairs[0].progress
+  assert.equal(await ask('ambiguous'), undefined)
+  chapter = '专题2 第二单元'
+  assert.deepEqual((await ask('unit')).items.map(x => x.topic).sort(), ['浓度', '稀释', '配制'])
+})

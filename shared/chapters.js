@@ -33,7 +33,7 @@ function numeral(text) {
 // Preserve the type of each ordinal: “专题3 第二单元” identifies a path,
 // while “第二单元” alone can appear under several different topics.
 export function chapterOrdinals(title) {
-  const ordinals = /第\s*([\d零〇一二三四五六七八九十百千两]+)\s*(章|节|课|讲|单元|专题|模块|篇)|(?:专题|单元|模块)\s*([\d零〇一二三四五六七八九十百千两]+)/gu
+  const ordinals = /第\s*([\d零〇一二三四五六七八九十百千两]+)\s*(章|节|课时|课|讲|单元|专题|模块|篇)|(?:专题|单元|模块)\s*([\d零〇一二三四五六七八九十百千两]+)/gu
   return [...title.normalize('NFKC').matchAll(ordinals)].map(m => ({
     raw: m[0], index: m.index, kind: m[2] || m[0].match(/^(专题|单元|模块)/u)[1], number: numeral(m[1] || m[3]),
   }))
@@ -57,25 +57,35 @@ function compareChapters(a, b) {
   return a.sequence.length - b.sequence.length
 }
 
+// A legacy chapter is one opaque label. Never recover hierarchy from punctuation.
+export function chapterPath(map) {
+  const path = map.chapterPath
+  if (Array.isArray(path) && path.length && path.length <= 32 &&
+      path.every(part => typeof part === 'string' && part.trim())) return path.map(part => part.trim())
+  return typeof map.chapter === 'string' && map.chapter.trim() ? [map.chapter.trim()] : []
+}
+
 // Reassemble the material order after the map grouped materials by skill.
 // A chapter links to those same nodes; no new evidence or dependencies.
 export function chapterRoutes(nodes) {
   const rows = []
   for (const node of nodes) {
     for (const material of node.materials ?? []) {
-      if (material.chapter) rows.push({ node, material })
+      const path = chapterPath(material)
+      if (path.length) rows.push({ node, material, path })
     }
   }
   rows.sort((a, b) => (a.material.position ?? 0) - (b.material.position ?? 0))
   const books = new Map()
-  for (const { node, material } of rows) {
+  for (const { node, material, path } of rows) {
     const subject = node.subject
-    const { book = '', chapter: title, chapterOrder } = material
+    const { book = '', chapterOrder } = material
     const key = JSON.stringify([subject, book])
     if (!books.has(key)) books.set(key, { subject, book, chapters: new Map() })
     const { chapters } = books.get(key)
-    if (!chapters.has(title)) chapters.set(title, { title, nodes: new Set() })
-    const chapter = chapters.get(title)
+    const id = JSON.stringify(path)
+    if (!chapters.has(id)) chapters.set(id, { path, title: path.join(' · '), nodes: new Set() })
+    const chapter = chapters.get(id)
     chapter.nodes.add(node)
     if (Number.isFinite(chapterOrder)) chapter.order = Math.min(chapter.order ?? Infinity, chapterOrder)
   }
@@ -85,6 +95,6 @@ export function chapterRoutes(nodes) {
     chapters: [...chapters.values()]
       .map((c) => ({ ...c, sequence: c.order == null ? chapterNumber(c.title) : [c.order] }))
       .sort(compareChapters)
-      .map(({ title, nodes }) => ({ title, nodes: [...nodes] })),
+      .map(({ path, title, nodes }) => ({ path, title, nodes: [...nodes] })),
   }))
 }

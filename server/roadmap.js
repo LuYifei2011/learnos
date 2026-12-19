@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util'
+import { chapterPath } from '../shared/chapters.js'
 import { independentSuccess, mainGoal } from '../shared/adaptive.js'
-import { aliasResolver, skillOf, topicKey as key, topicsOf, usesTopicCatalog } from '../shared/topics.js'
+import { aliasResolver, catalogLimit, skillOf, topicKey as key, topicsOf, usesTopicCatalog } from '../shared/topics.js'
 import { confirmedExams } from './exams.js'
 import { questionKey } from './tutor.js'
 import { applyParents, topicId as hash } from './hierarchy.js'
@@ -10,6 +11,7 @@ const text = (value) => typeof value === 'string' ? value.trim() : ''
 function materialData(row, position) {
   const meta = JSON.parse(row.meta) || {}
   const map = meta.roadmap || {}
+  const path = chapterPath(map)
   return {
     ...skillOf({ subject: row.subject, meta, tags: JSON.parse(row.tags) }),
     parent: text(map.parent),
@@ -19,7 +21,8 @@ function materialData(row, position) {
       title: row.title,
       type: row.type,
       book: text(map.book) || text(meta.教材?.册) || text(meta.教材),
-      chapter: text(map.chapter) || text(meta.章节) || text(meta.教材?.章节),
+      chapter: path.join(' · ') || text(meta.章节) || text(meta.教材?.章节),
+      ...(path.length && map.chapterPath && { chapterPath: path }),
       chapterOrder: Number.isFinite(map.chapterOrder) ? map.chapterOrder : undefined,
       position,
       goal: text(map.goal) || text(meta.课标要求) || text(meta.课标),
@@ -137,17 +140,19 @@ export function generationCatalog(db, userId, spaceId, config, materials) {
   const subject = config.subject.normalize('NFKC')
   const skills = materials.filter(m => m.subject && (!subject || m.subject.normalize('NFKC') === subject)).map(skillOf)
   const initial = availableTopics(db, userId, spaceId, skills)
+  const selection = config.catalogTopics && new Set(config.catalogTopics.map(t => key(config.subject, t)))
   const allowed = new Map()
   const groups = new Map()
-  let remaining = 6000
+  let remaining = catalogLimit.characters
   for (const [id, { subject, topic }] of initial.topics) {
+    if (selection && !selection.has(id)) continue
     const size = topic.length + (groups.has(subject) ? 0 : subject.length)
     if (size > remaining) continue
     remaining -= size
     allowed.set(id, { subject, topic })
     if (!groups.has(subject)) groups.set(subject, [])
     groups.get(subject).push(topic)
-    if (allowed.size >= 256) break
+    if (allowed.size >= catalogLimit.count) break
   }
   if (!allowed.size)
     throw Object.assign(new Error('当前范围没有可练习的知识库考点。请检查学科和未学标记，或改用自由出题。'), { status: 400 })

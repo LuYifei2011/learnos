@@ -1,99 +1,13 @@
+import { useState } from 'react'
 import { ChevronLeft, ChevronRight, CornerUpLeft } from 'lucide-react'
-import { shortBookTitle } from '../shared/chapters'
-import { statusLabel } from './TopicTree'
-
-// One skill can occur in multiple chapters. Keep a location for each
-// occurrence, but link them all to the same learning record.
-export function routeSteps(routes) {
-  return routes.map(({ subject, book, chapters }) => {
-    const steps = []
-    const sections = chapters.map(({ title, nodes }) => {
-      const key = JSON.stringify([subject, book, title])
-      const items = nodes.map((node, i) => ({ node, book, title, key, i, total: nodes.length }))
-      steps.push(...items)
-      return { key, title, items }
-    })
-    return { subject, book, sections, steps }
-  })
-}
-
-export function matchesStep({ title, book, node }, search) {
-  return !search || [title, book, shortBookTitle(book), node.topic, node.stage, ...node.aliases]
-    .some(label => label?.toLowerCase().includes(search))
-}
-
-export function locate(routes, active, cursor, search) {
-  const steps = routes.flatMap(r => r.steps)
-  const candidates = steps.filter(s => s.node === active && matchesStep(s, search))
-  const last = cursor && steps.find(s => s.key === cursor.key && s.node.id === cursor.id)
-  const current = candidates.find(s => s.key === last?.key) ||
-    candidates.find(s => s.book === last?.book) ||
-    candidates[0]
-  return current || last
-}
-
-export function Chapters({ labels, routes, step, active, matches, search, filtered, choose, close }) {
-  const outside = new Set(matches)
-  function row(node, place) {
-    return (
-      <li key={node.id}>
-        <button className="road-topic chapter-topic" data-status={node.status}
-          aria-current={node === active && (!place || place === step) || undefined}
-          title={node.topic + ' · ' + statusLabel(node)}
-          onClick={() => { choose(node, place); close() }}>
-          <i className="road-dot" aria-label={statusLabel(node)} />
-          <span>{node.topic}</span>
-        </button>
-      </li>
-    )
-  }
-  return (
-    <div className="road-route">
-      {routes.map(({ subject, book, sections }) => {
-        const chapters = sections.map(({ key, title, items }) => {
-          for (const s of items) outside.delete(s.node)
-          const shown = items.filter(s => matches.has(s.node) && matchesStep(s, search))
-          if (!shown.length) return null
-          const selected = step?.key === key
-          const assessed = items.filter(({ node }) => !node.excluded && node.evidence.some(
-            item => !item.clue && ['correct', 'wrong', 'verify'].includes(item.outcome)
-          )).length
-          return (
-            <li key={key}>
-              <button className="road-chapter" title={title} data-selected={selected}
-                aria-expanded={selected || filtered}
-                onClick={() => choose(shown[0].node, shown[0])}>
-                <span>{title}</span>
-                <small title="有直接作答依据的知识点 / 本章已收录的知识点">已评 {assessed}/{items.length}</small>
-              </button>
-              {(selected || filtered) && <ul>{shown.map(s => row(s.node, s))}</ul>}
-            </li>
-          )
-        }).filter(Boolean)
-        if (!chapters.length) return null
-        return (
-          <div key={JSON.stringify([subject, book])}>
-            {routes.length > 1 && <small title={book}>{[subject, labels.get(book) || '未指定教材'].filter(Boolean).join(' · ')}</small>}
-            <ol>{chapters}</ol>
-          </div>
-        )
-      })}
-      {outside.size > 0 && (
-        <div className="route-aside">
-          <small>路线外知识点</small>
-          <ul>{Array.from(outside, node => row(node))}</ul>
-        </div>
-      )}
-    </div>
-  )
-}
+import { statusLabels } from './TopicTree'
 
 export function ChapterNavigation({ routes, step, active, choose }) {
   if (!step) return null
   const go = s => choose(s.node, s)
   if (step.node !== active) return (
     <nav className="chapter-nav">
-      <button className="link" aria-label="返回章节路线" title={step.title} onClick={() => go(step)}>
+      <button className="link" aria-label="返回学习目录" title={step.title} onClick={() => go(step)}>
         <CornerUpLeft size={15} /> 返回「{step.node.topic}」
       </button>
     </nav>
@@ -104,6 +18,7 @@ export function ChapterNavigation({ routes, step, active, choose }) {
   const next = steps[pos + 1]
   function unit(other) {
     if (!other || other.key === step.key) return '个'
+    if (step.path.length > 1 || other.path.length > 1) return '个'
     const chapter = step.title.match(/^第[^章]+章/u)?.[0]
     return chapter && other.title.startsWith(chapter) ? '节' : '章'
   }
@@ -121,4 +36,51 @@ export function ChapterNavigation({ routes, step, active, choose }) {
       </button>
     </nav>
   )
+}
+
+export function ChapterDetail({ group, choose, practice, material }) {
+  const [references, setReferences] = useState(false)
+  const nodes = [...group.nodes]
+  const available = nodes.filter(n => !n.excluded && n.materials.length && n.subject)
+  const byStatus = Object.entries(statusLabels).map(([status, label]) => ({
+    status, label, nodes: nodes.filter(n => n.status === status && !n.excluded),
+  }))
+  byStatus.push({ status: 'excluded', label: '未学', nodes: nodes.filter(n => n.excluded) })
+  return (
+    <div className="road-main">
+      <section className="road-detail">
+        <small>{group.levels.slice(0, -1).join(' › ')}</small>
+        <div className="road-target">
+          <h3>{group.title}</h3>
+          <button className="btn primary" disabled={!available.length}
+            onClick={() => practice(available, group.title)}>范围练习 <ChevronRight size={16} /></button>
+        </div>
+        <div className="road-tabs">
+          <button aria-current={!references || undefined} onClick={() => setReferences(false)}>知识点 {nodes.length}</button>
+          {!!group.materials.length && <button aria-current={references || undefined}
+            onClick={() => setReferences(true)}>资料 {group.materials.length}</button>}
+          <small>{available.length} 个可练习</small>
+        </div>
+        {references ? <div className="road-bucket">
+          {group.materials.map(m => <button key={m.id} onClick={() => material(m.id)}>
+            {m.title}<ChevronRight size={15} />
+          </button>)}
+        </div> : byStatus.filter(bucket => bucket.nodes.length).map(bucket => (
+          <div className="road-bucket" key={bucket.status}>
+            <h4>{bucket.label} · {bucket.nodes.length}</h4>
+            {bucket.nodes.map(n => <button type="button" key={n.id} data-status={n.status}
+              onClick={() => choose(n, findStep(group, n))}>
+              <i className="road-dot" />{n.topic}<ChevronRight size={15} />
+            </button>)}
+          </div>
+        ))}
+      </section>
+    </div>
+  )
+}
+
+function findStep(group, node) {
+  if (group.points.has(node)) return group.points.get(node)
+  const child = group.children.find(c => c.nodes?.has(node))
+  if (child) return findStep(child, node)
 }

@@ -30,7 +30,7 @@ import './style.css'
 import { api, identify } from './api'
 import { Modal, sourceLabels, adaptiveEndLabel } from './ui'
 import { defaultLimit, mainGoal, repairGoal, repairLimit } from '../shared/adaptive'
-import { aliasResolver, canUseTopicCatalog, usesTopicCatalog, skillOf, topicKey, topicsOf, practiceTopics } from '../shared/topics'
+import { aliasResolver, canUseTopicCatalog, catalogBatches, usesTopicCatalog, skillOf, topicKey, topicsOf, practiceTopics } from '../shared/topics'
 import { Assistant } from './Assistant'
 import { useMaterialRefs } from './MaterialRefs'
 import { useAttachments } from './Attachments'
@@ -466,7 +466,7 @@ function App() {
           initial={
             setupOptions.initial ||
             (page === 'practice' && !practice?.session.config.worksheet && !practice?.session.config.retry
-              ? { ...practice?.session.config, source: 'generate', materialIds: [], attachments: [], catalog: undefined }
+              ? { ...practice?.session.config, source: 'generate', materialIds: [], attachments: [], catalog: undefined, catalogTopics: undefined }
               : undefined)
           }
           suggestFirst={setupOptions.suggestFirst}
@@ -622,6 +622,9 @@ function Setup({ spaceId, materials, initial, provider, start, retry, example, o
     attachments: config.source !== 'bank' ? files.attachments : [],
     materialIds: config.source !== 'bank' ? refs.ids : [],
   }
+  const [batch, setBatch] = useState(0)
+  const batches = catalogBatches(config)
+  const range = batches[batch]
   const chooseCatalog = !adaptive && canUseTopicCatalog(scope)
   const automatic = usesTopicCatalog({ ...scope, catalog: undefined }, materials)
   const catalog = chooseCatalog ? (config.catalog ?? automatic) : undefined
@@ -714,6 +717,7 @@ function Setup({ spaceId, materials, initial, provider, start, retry, example, o
     prepare(async () => {
       const options = {
         ...scope,
+        catalogTopics: range,
         catalog,
         prefetch: !worksheet && config.prefetch,
         localGrading: !adaptive && config.localGrading,
@@ -748,7 +752,22 @@ function Setup({ spaceId, materials, initial, provider, start, retry, example, o
       back={() => { setProposal(null); setError('') }} />
   ) : (
     <form className="stack setup-form" onSubmit={submit} inert={busy}>
-      <div className="segment" role="group" aria-label="题目来源">
+      {range ? <div className="stack">
+        <div className="row">
+          <strong>{config.subject} · {config.rangeTitle || '目录练习'}</strong>
+          <button className="link ml" type="button"
+            onClick={() => change({ catalogTopics: undefined, rangeTitle: undefined, catalog: undefined })}>解除范围</button>
+        </div>
+        {batches.length > 1 && <label className="field">目录较大，分组练习
+          <select value={batch} onChange={e => setBatch(Number(e.target.value))}>
+            {batches.map((list, i) => <option key={i} value={i}>第 {i + 1} 组 · {list[0]} 至 {list.at(-1)}</option>)}
+          </select>
+        </label>}
+        <details>
+          <summary>限选 {range.length} 个知识点 · 跳过未学</summary>
+          <p className="muted">{range.join('、')}</p>
+        </details>
+      </div> : <div className="segment" role="group" aria-label="题目来源">
         {Object.entries(sourceLabels).map(([key, name]) => (
           <button
             key={key}
@@ -762,7 +781,7 @@ function Setup({ spaceId, materials, initial, provider, start, retry, example, o
             {name}
           </button>
         ))}
-      </div>
+      </div>}
       {generate ? <PlanningOptions {...{ config, spaceId }} attachments={files.attachments}
         change={patch => { change(patch); setError('') }} /> : (
         <small className="muted source-help" role="status">
@@ -774,7 +793,7 @@ function Setup({ spaceId, materials, initial, provider, start, retry, example, o
         </small>
       )}
       <div className="pair">
-        {list(
+        {!range && <>{list(
           'subject',
           '学科',
           pool.map((m) => m.subject),
@@ -789,7 +808,7 @@ function Setup({ spaceId, materials, initial, provider, start, retry, example, o
           )}
           <TopicPicker spaceId={spaceId} subject={config.subject} value={config.topic} getValue={bankTopics}
             onPick={(subject, topic) => change({ subject, topic, ...(!generate && { kind: '' }) })} />
-        </div>
+        </div></>}
         {list(
           'kind',
           '题型',
@@ -799,7 +818,7 @@ function Setup({ spaceId, materials, initial, provider, start, retry, example, o
         <div className="field">
           <div className="count-label">
             <label htmlFor="question-count">{adaptive ? '题量上限' : planning ? '题量（可留空）' : '题量'}</label>
-            {generate && !worksheet && (
+            {generate && !worksheet && !range && (
               <label>
                 <input
                   type="checkbox"
@@ -839,7 +858,7 @@ function Setup({ spaceId, materials, initial, provider, start, retry, example, o
           主线连续独立答对 {mainGoal} 题达标。疑似薄弱点补练连对 {repairGoal} 题或练满 {repairLimit} 题后回主线验证。补练计入上限。
         </small>
       )}
-      {chooseCatalog && (
+      {chooseCatalog && !range && (
         <div className="setup-scope">
           <label htmlFor="topic-scope">考点范围</label>
           <select id="topic-scope" value={config.catalog ?? 'auto'}
@@ -865,8 +884,8 @@ function Setup({ spaceId, materials, initial, provider, start, retry, example, o
           <label htmlFor="requirements">练习要求</label>
           <div
             className="composer requirements"
-            onPaste={files.onPaste}
-            onDrop={files.onDrop}
+            onPaste={range ? undefined : files.onPaste}
+            onDrop={range ? undefined : files.onDrop}
             onDragOver={(e) => e.preventDefault()}
           >
             <textarea
@@ -874,15 +893,15 @@ function Setup({ spaceId, materials, initial, provider, start, retry, example, o
               value={config.request}
               maxLength={4000}
               rows="2"
-              placeholder={planning ? '如综合几次考试中反复出错的考点，再从答对的题里选两道出提高题' : '输入练习要求。参考考卷和多考点组卷可选「深入规划」。'}
+              placeholder={range ? '可补充题型、难度或复习重点' : planning ? '如综合几次考试中反复出错的考点，再从答对的题里选两道出提高题' : '输入练习要求。参考考卷和多考点组卷可选「深入规划」。'}
               onChange={(e) => change({ request: e.target.value })}
             />
             {files.previews}
             {refs.tags}
-            <div className="row">
+            {!range && <div className="row">
               {files.picker}
               {refs.picker}
-            </div>
+            </div>}
           </div>
         </div>
       )}

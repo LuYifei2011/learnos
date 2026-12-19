@@ -3,12 +3,14 @@ import { ArrowRight, ChevronDown, ChevronLeft, ChevronRight, FileScan, Maximize,
 import { api } from './api'
 import { Rich } from './Rich'
 import {
-  ancestors, topicIndex, statusLabels, statusLabel, stageLabel, subjectLabel,
+  topicIndex, statusLabels, statusLabel, stageLabel, subjectLabel,
   Subtopics, TopicDirectory, TopicIndex, TopicTrail,
 } from './TopicTree'
 import { RoadmapOverview } from './RoadmapOverview'
-import { Chapters, ChapterNavigation, locate, matchesStep, routeSteps } from './ChapterRoute'
-import { bookLabels, chapterRoutes } from '../shared/chapters'
+import { ChapterDetail, ChapterNavigation } from './ChapterRoute'
+import { learningDirectory, locate, matchesStep, routeSteps } from '../shared/directory'
+import { bookLabels } from '../shared/chapters'
+import { searchText } from '../shared/topics'
 import { defaultLimit } from '../shared/adaptive'
 import { reviewQueue } from '../shared/review'
 import './roadmap.css'
@@ -275,12 +277,12 @@ function MapView({ space, openSetup, exam, places, placeKey, ...actions }) {
   const [overview, setOverview] = useState(false)
   const [overviewId, setOverviewId] = useState('')
   const book = overview ? '' : selectedBook
-  const [linear, setLinear] = useState(Boolean(saved))
+  const [groupKey, setGroupKey] = useState(saved?.groupKey || '')
   const [cursor, setCursor] = useState(saved?.cursor)
   const [query, setQuery] = useState('')
   const [status, setStatus] = useState('')
   const [selected, setSelected] = useState(saved?.selected || '')
-  const [collapsed, setCollapsed] = useState(new Set())
+  const [folds, setFolds] = useState(new Map())
   const toggleRef = useRef(null)
   const [fullscreen, setFullscreen] = useState(false)
 
@@ -305,14 +307,13 @@ function MapView({ space, openSetup, exam, places, placeKey, ...actions }) {
         (!subject || subjectLabel(n) === subject) && (!book || n.books.includes(book)))) {
         setSubject('')
         setBook('')
-        setLinear(false)
         setCursor(null)
         clear()
       }
       setData(next)
       if (body) {
         setStatus('')
-        setCollapsed(new Set())
+        setFolds(new Map())
       }
     } catch (e) {
       setError(e.message)
@@ -330,15 +331,12 @@ function MapView({ space, openSetup, exam, places, placeKey, ...actions }) {
   const books = new Set(inSubject.flatMap((n) => n.books))
   const labels = bookLabels(books)
   const scope = useMemo(() => bookScope(inSubject, book, index), [inSubject, book, index])
-  const routes = useMemo(() => {
-    const available = chapterRoutes(inSubject).filter(r => !book || book === r.book)
-    return routeSteps(available)
-  }, [inSubject, book])
-  const onRoute = !overview && linear && routes.length > 0
+  const routes = useMemo(() => routeSteps(inSubject, book), [inSubject, book])
+  const onRoute = !overview && routes.length > 0
   const reviews = useMemo(() => reviewQueue(scope), [scope])
   const counts = { '': scope.length }
   const matches = new Set()
-  const search = query.trim().toLowerCase()
+  const search = searchText(query.trim()).toLowerCase()
   const routeMatches = new Map()
   if (onRoute && search) {
     for (const { steps } of routes) {
@@ -353,7 +351,7 @@ function MapView({ space, openSetup, exam, places, placeKey, ...actions }) {
     if (
       search &&
       !(routeMatches.get(n) ??
-        [n.topic, n.stage, ...n.aliases, ...n.books, ...n.books.map(b => labels.get(b)), ...n.chapters].some(text => text?.toLowerCase().includes(search)))
+        [n.topic, n.stage, ...n.aliases, ...n.books, ...n.books.map(b => labels.get(b)), ...n.chapters].some(text => text && searchText(text).toLowerCase().includes(search)))
     )
       continue
     matches.add(n)
@@ -365,21 +363,24 @@ function MapView({ space, openSetup, exam, places, placeKey, ...actions }) {
     }
   }
   const current = index?.get(selected)?.node
-  const start = onRoute && !search && !status && routes[0].steps[0].node
+  const directory = learningDirectory({ routes, index, matches, labels, book, search })
+  const group = !overview && directory.groups.get(groupKey)
+  const start = book && onRoute && !search && !status && routes[0].steps[0].node
   const active = overview ? index?.get(overviewId)?.node : matches.has(current) ? current : start || first
   const step = onRoute && locate(routes, active, cursor, search)
   const inChapter = step && step.node === active
-  const chapterMaterials = inChapter && active.materials.filter(m => m.book === step.book && m.chapter === step.title)
+  const chapterMaterials = inChapter && step.materials
   useEffect(() => {
     if (!data || !places || overview) return
     if (onRoute) places.set(placeKey, {
-      subject, book, selected: active?.id || selected, cursor: step && { key: step.key, id: step.node.id },
+      subject, book, groupKey, selected: active?.id || selected, cursor: step && { key: step.key, id: step.node.id },
     })
     else places.delete(placeKey)
-  }, [data, overview, onRoute, subject, book, selected, active, step, places, placeKey])
+  }, [data, overview, onRoute, subject, book, groupKey, selected, active, step, places, placeKey])
   function searchIndex(value) {
+    setGroupKey('')
     setQuery(value)
-    setCollapsed(new Set())
+    setFolds(new Map())
   }
   function clear() {
     searchIndex('')
@@ -394,12 +395,24 @@ function MapView({ space, openSetup, exam, places, placeKey, ...actions }) {
     if (!matches.has(node) || (place && !matchesStep(place, search))) clear()
     if (book && !scope.includes(node)) setBook('')
     const origin = place || step
-    if (origin) setCursor({ key: origin.key, id: origin.node.id })
+    const nextCursor = origin && { key: origin.key, id: origin.node.id }
+    if (nextCursor) setCursor(nextCursor)
     setSelected(node.id)
-    setCollapsed(previous => {
-      const next = new Set(previous)
-      for (const up of ancestors(node, index)) next.delete(up.id)
+    setGroupKey('')
+    setFolds(previous => {
+      const next = new Map(previous)
+      const section = directory.location(node, place || locate(routes, node, nextCursor, search))
+      if (section) {
+        for (const key of section.trail) next.set(key, true)
+        for (let up = index.get(node.parentId); up; up = index.get(up.node.parentId)) next.set(section.key + up.node.id, true)
+      }
       return next
+    })
+  }
+  function practiceRange(nodes, title) {
+    openSetup({
+      subject: nodes[0].subject, source: 'generate', catalog: true,
+      catalogTopics: nodes.map(n => n.topic), rangeTitle: title,
     })
   }
   async function changeParent(topicId, parentId) {
@@ -407,9 +420,12 @@ function MapView({ space, openSetup, exam, places, placeKey, ...actions }) {
     if (book && !bookScope(next.nodes, book, indexMap(next)).some(n => n.id === topicId)) setBook('')
     if (overview) setOverviewId(topicId)
     else setSelected(topicId)
-    setCollapsed(new Set())
+    setFolds(new Map())
     setData(next)
   }
+  const family = new Set(active ? [active] : [])
+  for (const node of family) for (const child of index.get(node.id).children) family.add(child)
+  const trainable = [...family].filter(n => n.subject && !n.excluded && n.materials.length && scope.includes(n))
   const outside = book && active && !active.books.includes(book)
     ? scope.some(n => index.get(active.id).to.get(n.id) === 'material') ? '册外前置' : '册外关联'
     : ''
@@ -475,7 +491,6 @@ function MapView({ space, openSetup, exam, places, placeKey, ...actions }) {
                 value={book}
                 onChange={(e) => {
                   setBook(e.target.value)
-                  setLinear(Boolean(e.target.value))
                   setCursor(null)
                   clear()
                 }}
@@ -516,8 +531,7 @@ function MapView({ space, openSetup, exam, places, placeKey, ...actions }) {
           {!overview && <Reviews key={subject + '/' + book} queue={reviews} choose={choose} practice={practice} />}
           <div className="road-options">
             <div className="road-views" role="group" aria-label="地图视图">
-              {routes.length > 0 && <button aria-pressed={onRoute} onClick={() => { setOverview(false); setLinear(true) }}>章节路线</button>}
-              <button aria-pressed={!overview && !onRoute} onClick={() => { setSelected(active?.id || ''); setOverview(false); setLinear(false) }}>知识层级</button>
+              <button aria-pressed={!overview} onClick={() => setOverview(false)}>学习目录</button>
               <button aria-pressed={overview} onClick={() => setOverview(true)}>总览</button>
             </div>
             {!overview && <div className="road-statuses" aria-label="按学习状态筛选">
@@ -540,13 +554,13 @@ function MapView({ space, openSetup, exam, places, placeKey, ...actions }) {
           </div>
           <div className="road-workspace" data-overview={overview || undefined} data-detail={Boolean(active) || undefined}>
             {overview ? <RoadmapOverview key={subject} nodes={inSubject} {...{ index, subject, active }} select={setOverviewId} /> :
-            <TopicDirectory {...{ active, query }} chapter={step?.key} search={searchIndex}>
-              {close => onRoute
-                ? <Chapters {...{ labels, routes, step, active, matches, search, choose, close }} filtered={Boolean(status || search)} />
-                : <TopicIndex {...{ labels, index, matches, book, active, collapsed, setCollapsed }}
-                    choose={node => { choose(node); close() }} />}
+            <TopicDirectory active={group || active} query={query} chapter={step?.key} search={searchIndex}>
+              {close => <TopicIndex {...{ directory, step, group, active, folds, setFolds }}
+                filtered={Boolean(status || search)}
+                selectGroup={row => { setGroupKey(row.key); close() }}
+                choose={(node, place) => { choose(node, place); close() }} />}
             </TopicDirectory>}
-            {active ? (
+            {group ? <ChapterDetail key={group.key} group={group} choose={choose} practice={practiceRange} material={actions.material} /> : active ? (
               <div className="road-main">
                 {onRoute && <ChapterNavigation {...{ routes, step, active, choose }} />}
                 {!overview && <Diagram
@@ -598,6 +612,8 @@ function MapView({ space, openSetup, exam, places, placeKey, ...actions }) {
                       {retest ? '回测' : '先验证'}「{nextTopic.topic}」<ChevronRight size={15} />
                     </button>
                   )}
+                  {trainable.length > 1 && <button className="link road-next"
+                    onClick={() => practiceRange(trainable, active.topic)}>连同细分知识点练习 · {trainable.length} 项 <ChevronRight size={15} /></button>}
                   <Subtopics nodes={index.get(active.id).children} book={book} choose={choose} />
                   <Sources key={'source-' + active.id + (inChapter ? step.key : '')} node={active}
                     materials={chapterMaterials || active.materials} exam={exam} {...actions} />

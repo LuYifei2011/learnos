@@ -24,7 +24,7 @@ export function PlanningOptions({ config, spaceId, change, attachments }) {
   return (
     <>
       <div className="practice-mode" role="group" aria-label="练习模式">
-        {modeChoices.map(([id, label, title]) => (
+        {modeChoices.filter(([id]) => id !== 'plan' || !config.catalogTopics).map(([id, label, title]) => (
           <label key={id} title={title}>
             <input type="radio" name="practiceMode" checked={mode === id} onChange={() => select(id)} />
             {label}

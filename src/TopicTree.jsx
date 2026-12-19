@@ -14,18 +14,6 @@ export function ancestors(node, index) {
   return path.reverse()
 }
 
-function groupName(node, book, labels) {
-  if (book && !node.books.includes(book)) return { full: '册外关联', label: '册外关联' }
-  const source = node.materials.find((m) => m.chapter && (!book || m.book === book))
-  const title = !book && (source?.book || node.books[0])
-  const chapter = source?.chapter
-  const join = (...parts) => parts.filter(Boolean).join(' · ')
-  return {
-    full: join(subjectLabel(node), title, chapter),
-    label: join(subjectLabel(node), labels.get(title), chapter?.replace(/^(专题\s*\d+)\s+[^·]+\s*·\s*(?=第.+?单元)/u, '$1 · ')),
-  }
-}
-
 export function TopicDirectory({ active, query, search, chapter, children }) {
   const [open, setOpen] = useState(false)
   const topics = useRef(null)
@@ -38,7 +26,7 @@ export function TopicDirectory({ active, query, search, chapter, children }) {
     if (row.top < area.top || row.bottom > area.bottom) {
       list.scrollTop += row.top - area.top - (list.clientHeight - row.height) / 2
     }
-  }, [active, open, query, chapter])
+  }, [active?.id, active?.key, open, query, chapter])
 
   return (
     <nav className="road-index" aria-label="知识点目录" data-open={open || !active}>
@@ -64,69 +52,47 @@ export function topicIndex(nodes) {
   return index
 }
 
-export function TopicIndex({ labels, index, matches, book, active, choose, collapsed, setCollapsed, selectable }) {
-
-  // Include ancestors as navigable context, without adding them to the filter counts.
-  const tree = new Set(matches)
-  const groups = new Map()
-  for (const node of tree) {
-    const parent = index.get(node.parentId)
-    if (parent) tree.add(parent.node)
-    else {
-      const { full, label } = groupName(node, book, labels)
-      if (!groups.has(full)) groups.set(full, { label, roots: [] })
-      groups.get(full).roots.push(node)
-    }
-  }
-  function branch(node, depth) {
-    const children = index.get(node.id).children.filter(n => tree.has(n))
-    const visible = !collapsed.has(node.id)
-    const context = !matches.has(node)
-    const label = context ? '上位' : !node.materials.length ? '库外' : book && !node.books.includes(book) ? '册外' : ''
+export function TopicIndex({ directory, active, step, group, choose, selectGroup, selectable, filtered, folds, setFolds }) {
+  const current = group || directory.location(active, step)
+  function branch(row, depth, section) {
+    const { key, node, children } = row
+    const selected = node ? !group && active === node && section === current : row === group
+    const title = node ? node.topic : row.title
+    const visible = folds.get(key) ?? folds.get('*') ?? (filtered || !!node || depth < 2 || !!current?.trail.includes(key))
+    const toggle = () => setFolds(new Map(folds).set(key, !visible))
+    const review = !node && [...row.nodes].filter(n => n.status === 'review').length
     return (
-      <li key={node.id} style={{ '--depth': Math.min(depth, 4) }}>
+      <li key={key} style={{ '--depth': Math.min(depth, 8) }}>
         <div className="road-row">
           {children.length > 0 && (
-            <button
-              type="button" className="road-fold"
-              aria-expanded={visible}
-              aria-label={(visible ? '收起' : '展开') + node.topic}
-              onClick={() => {
-                const next = new Set(collapsed)
-                if (visible) next.add(node.id)
-                else next.delete(node.id)
-                setCollapsed(next)
-              }}
-            >
+            <button type="button" className="road-fold" aria-expanded={visible}
+              aria-label={(visible ? '收起' : '展开') + title} onClick={toggle}>
               <ChevronRight size={16} />
             </button>
           )}
-          <button
-            type="button" className="road-topic"
-            disabled={selectable && !selectable.has(node)}
-            aria-current={active === node || undefined}
-            onClick={() => choose(node)}
-            data-status={node.status}
-            data-context={context}
-            title={[node.topic, statusLabel(node), context && '当前筛选外的上位知识点'].filter(Boolean).join(' · ')}
-          >
+          {node ? <button type="button" className="road-topic"
+            disabled={selectable && (row.context || !selectable.has(node))} data-context={row.context} aria-current={selected || undefined}
+            onClick={() => choose(node, row.step)} data-status={node.status}
+            title={[node.topic, statusLabel(node)].join(' · ')}>
             <i className="road-dot" aria-label={statusLabel(node)} />
             <span>{node.topic}</span>
-            {label && <small>{label}</small>}
-          </button>
+            {row.context ? <small>上位</small> : !node.materials.length && <small>库外</small>}
+          </button> : <button type="button" className="road-topic road-group"
+            aria-current={selected || undefined} title={row.levels.join(' › ')}
+            onClick={() => {
+              if (!selectGroup) return toggle()
+              setFolds(new Map(folds).set(key, true))
+              selectGroup(row)
+            }}>
+            <span>{title}</span>
+            <small>{review > 0 && <b title="待巩固">{review} 待巩固 · </b>}{row.nodes.size}</small>
+          </button>}
         </div>
-        {visible && children.length > 0 && (
-          <ul>{children.map(child => branch(child, depth + 1))}</ul>
-        )}
+        {visible && children.length > 0 && <ul>{children.map(child => branch(child, depth + 1, node ? section : row))}</ul>}
       </li>
     )
   }
-  return [...groups].map(([name, { label, roots }]) => (
-    <div key={name}>
-      <small title={name}>{label}</small>
-      <ul>{roots.map(node => branch(node, 0))}</ul>
-    </div>
-  ))
+  return <ul>{directory.roots.map(row => branch(row, 0))}</ul>
 }
 
 function ParentPicker({ node, index, save, close }) {

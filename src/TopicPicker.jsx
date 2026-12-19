@@ -4,6 +4,7 @@ import { ListTree, Search } from 'lucide-react'
 import { api } from './api'
 import { Modal } from './ui'
 import { TopicIndex, topicIndex, subjectLabel } from './TopicTree'
+import { learningDirectory, routeSteps } from '../shared/directory'
 import { bookLabels } from '../shared/chapters'
 import { searchText } from '../shared/topics'
 import './roadmap.css'
@@ -13,11 +14,12 @@ const normalize = text => searchText(text.trim()).toLowerCase()
 
 function Directory({ nodes, subject, value, getValue, choose, fixedSubject }) {
   const [query, setQuery] = useState('')
-  const [collapsed, setCollapsed] = useState(new Set())
+  const [folds, setFolds] = useState(new Map())
   const list = useRef(null)
   const search = useRef(null)
   const index = useMemo(() => topicIndex(nodes), [nodes])
   const labels = useMemo(() => bookLabels(new Set(nodes.flatMap(n => n.books))), [nodes])
+  const routes = useMemo(() => routeSteps(nodes), [nodes])
   const choices = useMemo(() => {
     const result = new Map()
     for (const node of nodes) {
@@ -37,11 +39,12 @@ function Directory({ nodes, subject, value, getValue, choose, fixedSubject }) {
   let active
   for (const [node, name] of choices) {
     if (filter && subjectLabel(node) !== filter) continue
-    if (term && ![name, node.topic, node.subject, node.stage, ...node.aliases, ...node.books, ...node.chapters]
+    if (term && ![name, node.topic, node.subject, node.stage, ...node.aliases, ...node.books, ...node.books.map(b => labels.get(b)), ...node.chapters]
       .some(text => normalize(text).includes(term))) continue
     matches.add(node)
     if (name === value || node.aliases.includes(value)) active ??= node
   }
+  const directory = learningDirectory({ routes, index, matches, labels, search: term })
   useEffect(() => {
     const current = list.current.querySelector('[aria-current]')
     if (current && !query) current.scrollIntoView({ block: 'nearest' })
@@ -54,22 +57,22 @@ function Directory({ nodes, subject, value, getValue, choose, fixedSubject }) {
         <label className="road-search">
           <Search size={16} />
           <input ref={search} type="search" aria-label="搜索知识点" placeholder="知识点、别名、教材或章节"
-            value={query} onChange={e => { setQuery(e.target.value); setCollapsed(new Set()) }} />
+            value={query} onChange={e => { setQuery(e.target.value); setFolds(new Map()) }} />
         </label>
         {!fixedSubject && <select aria-label="按学科筛选" value={filter}
-          onChange={e => { setFilter(e.target.value); setCollapsed(new Set()) }}>
+          onChange={e => { setFilter(e.target.value); setFolds(new Map()) }}>
           <option value="">全部学科</option>
           {[...subjects].map(name => <option key={name}>{name}</option>)}
         </select>}
       </div>
       <div className="row">
         <small className="muted" role="status">{fixedSubject && filter && filter + ' · '}{matches.size} 个知识点</small>
-        <button type="button" className="link ml" onClick={() => setCollapsed(new Set())}>全部展开</button>
-        <button type="button" className="link" onClick={() => setCollapsed(new Set(index.keys()))}>全部收起</button>
+        <button type="button" className="link ml" onClick={() => setFolds(new Map([['*', true]]))}>全部展开</button>
+        <button type="button" className="link" onClick={() => setFolds(new Map([['*', false]]))}>全部收起</button>
       </div>
       <div className="road-topics" ref={list}>
-        {matches.size ? <TopicIndex {...{ labels, index, matches, active, collapsed, setCollapsed }}
-          selectable={choices} choose={node => choose(node.subject, choices.get(node))} />
+        {matches.size ? <TopicIndex {...{ directory, active, folds, setFolds }}
+          filtered={!!term} selectable={choices} choose={node => choose(node.subject, choices.get(node))} />
           : <p className="muted">{term ? '没有匹配的知识点，试试其他关键词。' : '当前范围暂无可选知识点。'}</p>}
       </div>
     </div>

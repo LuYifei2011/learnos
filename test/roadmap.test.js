@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { setup } from '../fixtures/server.js'
 import { reviewQueue } from '../shared/review.js'
+import { learningDirectory, locate, routeSteps } from '../shared/directory.js'
 import { chapterRoutes } from '../shared/chapters.js'
 
 async function submit(client, item, answer) {
@@ -262,4 +263,36 @@ test('chapter routes follow textbook numbering and reuse the same skill across c
   assert.equal(chapters[1].nodes[1], chapters[3].nodes[0])
   assert.equal(chapters[1].nodes[0], routes.find(r => r.subject === subject && r.book === '').chapters[0].nodes[0])
   assert.equal(routes.find(r => r.subject === '物理' && r.book === book).chapters[0].nodes[0].topic, '力')
+})
+
+test('printed chapter paths stay distinct while reused skills share one record and count once', async t => {
+  const { client } = await setup(t)
+  const learner = client()
+  const space = (await learner('/me')).spaces[0].id
+  const subject = '化学', book = '必修一'
+  const add = (topic, chapterPath, parent) => learner('/spaces/' + space + '/materials', {
+    title: topic, subject, meta: { roadmap: { topic, book, chapterPath, parent } },
+  })
+  await add('配制', ['专题 2', '实验 · 提纯'])
+  await add('误差', ['专题 2', '实验 · 提纯'], '配制')
+  await add('误差', ['专题 2', '实验', '提纯'], '配制')
+  await add('滴定', ['专题 2', '实验', '提纯'])
+  await learner('/roadmap/' + space + '/study', { subject, topic: '误差', excluded: true })
+  const { nodes } = await learner('/roadmap/' + space)
+  const routes = routeSteps(nodes)
+  const index = new Map(nodes.map(node => [node.id, { node }]))
+  const { roots } = learningDirectory({ routes, index, matches: new Set(nodes), labels: new Map() })
+  const chapter = roots[0].children[0].children[0]
+  assert.equal(chapter.nodes.size, 3)
+  const [one, two] = chapter.children
+  assert.deepEqual([one.title, two.title], ['实验 · 提纯', '实验'])
+  const nested = one.children[0].children[0]
+  const other = two.children[0].children.find(r => r.node.topic === '误差')
+  assert.equal(nested.node, other.node)
+  assert.equal(nested.node.excluded, true)
+  assert.notEqual(nested.step.key, other.step.key)
+  assert.equal(one.materials.length, 2)
+  assert.equal(two.materials.length, 2)
+  assert.notEqual(nested.step.materials[0].id, other.step.materials[0].id)
+  assert.equal(locate(routes, other.node, { key: other.step.key, id: other.node.id }, ''), other.step)
 })

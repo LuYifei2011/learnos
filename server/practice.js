@@ -6,7 +6,7 @@ import { paperFor } from './paperFor.js'
 import { checkEvidence, worksheetSources } from './worksheetSources.js'
 import { maxExamItems } from '../shared/examSources.js'
 import { generationCatalog } from './roadmap.js'
-import { canUseTopicCatalog } from '../shared/topics.js'
+import { canUseTopicCatalog, catalogLimit } from '../shared/topics.js'
 import { adaptiveProgress, independentSuccess, mainGoal, defaultLimit } from '../shared/adaptive.js'
 import { hasAnswer, hasInk } from '../shared/worksheet.js'
 import { retryLimit } from '../shared/study.js'
@@ -76,7 +76,13 @@ export function practiceSettings(config = {}) {
   if (worksheet) {
     expect(source === 'generate' && !adaptive && count <= 20, '整份练习需要 AI 出题，题量为 1 至 20 题')
   }
-  const { plan } = config
+  const { plan, catalogTopics } = config
+  if (catalogTopics != null) {
+    expect(canUseTopicCatalog(config) && config.catalog === true && subject.trim() &&
+      Array.isArray(catalogTopics) && catalogTopics.length > 0 && catalogTopics.length <= catalogLimit.count &&
+      catalogTopics.every(t => typeof t === 'string' && t.trim()) &&
+      catalogTopics.join('').length + subject.trim().length <= catalogLimit.characters, '请检查目录练习的考点范围')
+  }
   expect(worksheet || !plan, '出题方案仅适用于整份练习')
   return {
     subject: subject.trim(),
@@ -86,6 +92,7 @@ export function practiceSettings(config = {}) {
     request: request.trim(),
     source,
     ...(source === 'bank' && config.primaryOnly === true && { primaryOnly: true }),
+    ...(catalogTopics && { catalogTopics }),
     ...(canUseTopicCatalog(config) && typeof config.catalog === 'boolean' && { catalog: config.catalog }),
     count,
     target,
@@ -780,6 +787,7 @@ export function initPractice(app, db, core, ai) {
     const { spaceId } = req.params
     const userId = req.user.id
     const config = practiceSettings(req.body.config)
+    expect(!config.catalogTopics || !req.body.materialId, '目录练习需要按所选考点出题')
     res.json(await exclusive(userId + spaceId, () => config.worksheet
       ? startWorksheet(userId, spaceId, config)
       : add(userId, spaceId, config, null, req.body.materialId)))

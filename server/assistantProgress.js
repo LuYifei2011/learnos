@@ -42,6 +42,13 @@ function anchor(chapters, query) {
   if (hits.length <= 1) return hits
   // A named parent can contain several units. Repeated child labels alone
   // (“第二单元”) do not identify one parent or one continuous block.
+  // Structured paths can share a unit across lessons, or a lesson across subheadings.
+  const path = chapters[hits[0]].path
+  if (path.length > 1) {
+    const prefix = path.findIndex((_, i) => chapterMatches(path.slice(0, i + 1).join(' · '), query))
+    return prefix >= 0 && hits.every((index, i) => index === hits[0] + i &&
+      path.slice(0, prefix + 1).every((part, j) => chapters[index].path[j] === part)) ? hits : null
+  }
   const parent = chapters[hits[0]].title.split(/[·/／>›]/u)[0]
   if (chapterMatches(parent, query) && hits.every((index, i) => index === hits[0] + i &&
       chapters[index].title.split(/[·/／>›]/u)[0] === parent)) return hits
