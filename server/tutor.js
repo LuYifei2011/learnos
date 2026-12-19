@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { imageData } from './core.js'
 import { retrieveMaterials } from './retrieval.js'
 import { formatReactions } from './chemistry.js'
 import { projectAnnotations } from './draftAnnotations.js'
@@ -589,6 +590,26 @@ function context(item, core, userId, { answer, handwritten, captures }, attachme
 
 const formatter = (subject) => (chemistry(subject) ? formatReactions : (text) => text)
 
+// A crop is an extra view of one specific final page. Never let it replace
+// that page in submission(), or assign board coordinates from the crop.
+function selectedDraft(selection, current, draftPage, includeDraft) {
+  const { page, count, at, left, top, width, height, image } = selection
+  if (!includeDraft || page !== draftPage || !Number.isSafeInteger(count) || count < 1 ||
+      !Number.isSafeInteger(at) || at < 0 || typeof image !== 'string' ||
+      ![left, top, width, height].every(n => Number.isFinite(n) && Math.abs(n) <= Number.MAX_SAFE_INTEGER) ||
+      width <= 0 || height <= 0)
+    throw Object.assign(new Error('请重新框选要提问的草稿区域'), { status: 400 })
+  if (image.length > 2 * 1024 * 1024)
+    throw Object.assign(new Error('选区图片过大，请缩小范围'), { status: 413 })
+  if (imageData(image).mime === 'image/gif')
+    throw Object.assign(new Error('选区图片需要 PNG、JPEG 或 WebP'), { status: 400 })
+  // submission has already rejected stale final frames against the journal.
+  if (!current.captures.some(c => c.layer === 'draft' && c.final && c.page === page &&
+      c.count === count && c.at === at))
+    throw Object.assign(new Error('这页草稿已变动，请重新框选要提问的区域'), { status: 409 })
+  return { page, count, at, left, top, width, height }
+}
+
 export async function hint({
   item,
   core,
@@ -599,12 +620,24 @@ export async function hint({
   attachments = [],
   includeDraft = !!captures?.length,
   draftPage = 1,
+  draftSelection,
 }) {
   if (typeof includeDraft !== 'boolean' || !validInkPage(item.question, 'draft', draftPage))
     throw Object.assign(new Error('请检查草稿页码与分享设置'), { status: 400 })
   const current = submission(item, includeDraft ? captures : [])
+  const selection = draftSelection != null && selectedDraft(draftSelection, current, draftPage, includeDraft)
   const { images, data } = context(item, core, userId, current, attachments)
   const targets = teachingContext(item, current, data, { includeDraft, draftPage })
+  if (selection) {
+    const { page, left, top, width, height } = selection
+    const regions = []
+    for (const [name, [x1, y1, x2, y2]] of targets.maps.get(page) ?? []) {
+      if (x2 > left && y2 > top && x1 < left + width && y1 < top + height) regions.push(name)
+    }
+    images.push(draftSelection.image)
+    data.imageOrder.push({ layer: 'draftSelection', page })
+    data.draftSelection = { page, regions }
+  }
   if (item.result) {
     const { correct, reasoningValid, mastery, feedback, optionNotes } = item.result
     data.result = { correct, reasoningValid, mastery, feedback: feedback?.slice(0, 4000), optionNotes }
@@ -612,6 +645,10 @@ export async function hint({
   const task =
     (current.handwritten.length ? blankTask : '') +
     '用 reply 字段回答当前提问，Markdown 格式。' +
+    (selection
+      ? '重点解答学生框选的这一步。imageOrder 中的 draftSelection 是该选区的放大图，结合对应页全图理解上下文。' +
+        'draftSelection.regions 列出全页上与选区相交的编号，板书用全页编号定位。无法对应时不要猜测。'
+      : '') +
     (includeDraft
       ? boardTask + (chemistry(item.subject) ? redoxTask : '') +
         '默认只追加新讲解，不重复板上内容。需要替换或订正原板书时设置 replaceBoard:true，重绘所涉及页全部需要保留的内容。'
@@ -625,6 +662,7 @@ export async function hint({
   const board = includeDraft ? boardActions(response.board, targets, format) : []
   return {
     reply: format(response.reply),
+    ...(selection && { draftSelection: selection }),
     ...(board.length ? { board, replaceBoard: response.replaceBoard === true } : {}),
   }
 }

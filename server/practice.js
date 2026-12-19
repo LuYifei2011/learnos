@@ -991,17 +991,17 @@ export function initPractice(app, db, core, ai) {
       await exclusive(id, async () => {
         const row = attempt(userId, id)
         expect(!row.submittedAt || row.result, '本题已交卷，请等批改完成后再追问', 409)
-        const { message: text = '', captures = [], requestId, includeDraft, draftPage } = req.body
+        const { message: text = '', captures = [], requestId, includeDraft, draftPage, draftSelection } = req.body
         const attachments = core.attachments(userId, req.body.attachments)
         expect(
           typeof requestId === 'string' && requestId && requestId !== 'grade' && requestId.length <= 120,
           '无效的提问 ID'
         )
         expect(
-          typeof text === 'string' && (text.trim() || attachments.length) && text.length <= 8000,
+          typeof text === 'string' && (text.trim() || attachments.length || draftSelection) && text.length <= 8000,
           '请输入问题或添加附件'
         )
-        const message = text.trim() ? text : '请结合附件回答。'
+        const message = text.trim() ? text : draftSelection ? '请帮我检查框选的这一步。' : '请结合附件回答。'
         const item = detail(row)
         if (item.chat.some((c) => c.requestId === requestId)) return item.chat
         const at = Date.now()
@@ -1015,6 +1015,7 @@ export function initPractice(app, db, core, ai) {
           attachments,
           includeDraft,
           draftPage,
+          draftSelection,
         })
         core.space(userId, row.spaceId)
         const pair = { message, ...response, attachments, at, after: !!item.result, requestId }

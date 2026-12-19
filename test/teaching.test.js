@@ -189,6 +189,55 @@ test('a board follows the shared ink version from a hint through grading and pri
   assert.deepEqual(saved.chat.at(-2).board, followup.board)
 })
 
+test('a selected step supplements its exact draft version and keeps board anchors in paper coordinates', async (t) => {
+  const calls = []
+  const { client } = await setup(t, () => ({
+    ask: (_, { prompt, images }) => {
+      calls.push({ data: JSON.parse(prompt), images })
+      return JSON.stringify({ reply: '请检查这一项。', board: [{ type: 'circle', anchor: 'R2' }] })
+    },
+  }))
+  const user = client()
+  const space = (await withBank(user)).spaces[0].id
+  const { item } = await user('/study/' + space, { config: { kind: '单选题' } })
+  const path = '/items/' + item.id
+  const stroke = {
+    layer: 'draft', page: 2, at: 35, type: 'stroke', tool: 'pen', color: '#000000', size: 2,
+    width: 320, height: 480, paperX: -120, paperY: 0, points: [[20, 10, 1, 0], [40, 10, 1, 5]],
+  }
+  const { revision } = await user(path, {
+    revision: item.revision, state: item.state, saveId: 'ink', events: [stroke],
+  }, 'PUT')
+  const frame = {
+    layer: 'draft', page: 2, count: 1, at: 35, final: true, url: 'data:image/jpeg;base64,AQ==',
+    draftMap: { regions: [[0, 5, 50, 15, 25, 8], [-102, 8, -78, 12, -98, 9]] },
+  }
+  const area = { page: 2, count: 1, at: 35, left: -110, top: 0, width: 46, height: 30 }
+  const image = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
+  const ask = (options = {}) => user(path + '/chat', {
+    requestId: 'step', includeDraft: true, draftPage: 2, captures: [frame], draftSelection: { ...area, image }, ...options,
+  })
+  await assert.rejects(ask({ includeDraft: false }), { status: 400 })
+  await assert.rejects(ask({ draftPage: 1 }), { status: 400 })
+  await assert.rejects(ask({ draftSelection: { ...area, image: frame.url } }), { status: 400 })
+  await assert.rejects(ask({ captures: [] }), { status: 409 })
+  const chat = await ask()
+  assert.deepEqual(calls[0].images, [frame.url, image])
+  assert.deepEqual(calls[0].data.imageOrder, [{ layer: 'draft', page: 2, final: true }, { layer: 'draftSelection', page: 2 }])
+  assert.deepEqual(calls[0].data.draftSelection, { page: 2, regions: ['R2'] })
+  assert.deepEqual(chat[0].draftSelection, area)
+  assert.deepEqual(chat[0].board[0].anchor, [-102, 8, -78, 12])
+  assert.equal(chat[0].board[0].page, 2)
+  // A PencilKit edit can share the previous edit's timestamp.
+  await user(path, { revision, state: item.state, events: [stroke], saveId: 'more' }, 'PUT')
+  assert.deepEqual(await ask(), chat)
+  await assert.rejects(ask({ requestId: 'stale' }), { status: 409 })
+  assert.equal(calls.length, 1)
+  await user(path + '/chat', { requestId: 'private', includeDraft: false, message: '再提示一下。' })
+  assert.deepEqual(calls[1].images, [])
+  assert.equal(calls[1].data.chat[0].draftSelection, undefined)
+})
+
 test('the cause can be reviewed before the related corrections, derivation and final result', () => {
   const maps = new Map([
     [
