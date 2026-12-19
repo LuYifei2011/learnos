@@ -4,24 +4,25 @@ import { calendar } from './studyPlan.js'
 import { scheduleFor } from './cardSchedule.js'
 import { recallHistory } from './recallHistory.js'
 import { shiftDate } from '../shared/studyDays.js'
-import { cardKey, cardKinds, marker, maxCardBatch, ratings } from '../shared/cards.js'
+import { cardKey, cardKinds, cardTopicFields, marker, maxCardBatch, ratings, readCardTopics } from '../shared/cards.js'
 import { generateCards } from './cardGeneration.js'
 
 function check(ok, message, status = 400) {
   if (!ok) throw Object.assign(new Error(message), { status })
 }
 
-function text(value, label, limit, optional = false) {
-  check(typeof value === 'string' && (optional || value.trim()) && value.trim().length <= limit,
-    label + '需要 ' + (optional ? 0 : 1) + '–' + limit + ' 个字符')
+function text(value, label, limit) {
+  check(typeof value === 'string' && value.trim() && value.trim().length <= limit,
+    label + '需要 1–' + limit + ' 个字符')
   return value.trim()
 }
 
 function content(core, userId, input) {
-  const { kind, subject, topic = '', front, back, imageId, masks } = input || {}
+  const { kind, subject, front, back, imageId, masks } = input || {}
   check(typeof kind === 'string' && Object.hasOwn(cardKinds, kind), '请选择卡片类型')
+  const course = text(subject, '学科', 80)
   const card = {
-    kind, subject: text(subject, '学科', 80), topic: text(topic, '知识点', 200, true),
+    kind, subject: course, ...cardTopicFields(readCardTopics(input, course)),
     front: text(front, '问题', 2000), back: text(back, '答案', 4000), imageId: null, masks: [],
   }
   if (kind === 'formula') check(card.front.split(marker).length === 2, '请用一个 ' + marker + ' 标出需要补全的位置')
@@ -93,9 +94,9 @@ export function initCards(app, db, core, ai) {
     res.status(201).json(card(read.get(req.user.id, req.params.spaceId, id)))
   })
   app.post(path + '/generate', async (req, res) => {
-    const cards = await generateCards(core, ai, req.user.id, req.params.spaceId, req.body,
+    const result = await generateCards(core, ai, req.user.id, req.params.spaceId, req.body,
       input => content(core, req.user.id, input))
-    res.json({ cards })
+    res.json(result)
   })
   app.post(path + '/batch', (req, res) => {
     const { cards } = req.body || {}

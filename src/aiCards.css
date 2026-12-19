@@ -8,6 +8,8 @@
 .ai-cards .ai-card-options { gap: 12px; }
 .ai-card-options > small:not(.review), .ai-cards-review small,
 .ai-cards > footer small, .ai-cards .requirements .ml { color: var(--muted); }
+.ai-card-options .ai-card-distribution { gap: 2px 10px; }
+.ai-card-options .ai-card-distribution .link { font-size: var(--type-13); min-height: 30px; }
 .ai-cards .field { min-width: 0; }
 .ai-cards .link { min-height: 38px; }
 .ai-cards .requirements textarea { font-size: var(--type-16); }
@@ -28,6 +30,10 @@
 }
 .ai-cards > footer .btn { min-height: 42px; }
 .modal:has(.ai-cards) { scroll-padding-bottom: 68px; }
+@media (max-width: 30em) {
+  .ai-cards > footer.keep-visible:has(.link) small { flex-basis: 100%; }
+  .ai-cards > footer.keep-visible .link { margin-left: 0; font-size: var(--type-13); }
+}
 @media (max-width: 24em) {
   .ai-cards > footer .btn { padding-inline: 10px; }
   .ai-cards .requirements .ml { font-size: var(--type-12); }

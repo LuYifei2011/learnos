@@ -6,7 +6,7 @@ import { bookLabels } from '../shared/chapters'
 import { searchText } from '../shared/topics'
 import './topicChecklist.css'
 
-export function TopicChecklist({ nodes, topicIds, update, onClear }) {
+export function TopicChecklist({ nodes, topicIds, update, onClear, purpose = '练习' }) {
   const [query, setQuery] = useState('')
   const [onlySelected, setOnlySelected] = useState(false)
   const [folds, setFolds] = useState(new Map())
@@ -94,7 +94,7 @@ export function TopicChecklist({ nodes, topicIds, update, onClear }) {
         </div>
       </div>
       <small className="muted">{search || onlySelected ? '批选仅作用于筛选结果。' : '勾选学科、教材或章节可批量选择，重复考点只计一次。'}
-        {skipped > 0 && ('其中 ' + skipped + ' 个标为未学，' + (onClear ? '手动选择后也会纳入本次练习。' : '暂不安排练习。'))}</small>
+        {skipped > 0 && ('其中 ' + skipped + ' 个标为未学，' + (onClear ? '手动选择后也会纳入本次' + purpose + '。' : '暂不安排练习。'))}</small>
       {missing > 0 && <div className="row wrap">
         <small className="review">{missing} 个知识点已不在学习地图中。</small>
         <button type="button" className="link" onClick={() => update(topicIds.filter(id => index.has(id)))}>

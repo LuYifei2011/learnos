@@ -82,6 +82,49 @@ test('only usable drafts within the requested scope are returned and nothing is 
   assert.deepEqual((await learner(path + '/list', clock)).cards.map(c => c.back), ['$Δx/Δt$'])
 })
 
+test('large batches balance selected topics, reject unrelated drafts and save up to 50 cards once', async t => {
+  const calls = []
+  const rows = (topic, count) => Array.from({ length: count }, (_, i) =>
+    ({ ...fact, topic, front: topic + '第 ' + (i + 1) + ' 个问题' }))
+  const { client } = await setup(t, () => ({
+    ask(_, { prompt }) {
+      calls.push(JSON.parse(prompt))
+      return JSON.stringify({ cards: [
+        fact, ...rows('速率', 50), ...rows('加速度', 18), ...rows('位移', 18), ...rows('时间', 18),
+      ] })
+    },
+  }))
+  const user = client()
+  const { id } = (await user('/me')).spaces[0]
+  const path = '/cards/' + id
+  await user('/spaces/' + id + '/materials', {
+    title: '没有选择的资料', subject: '物理', meta: { roadmap: { topic: '加速度', aliases: ['速度变化率'] } },
+  })
+  const input = { subject: '物理', topics: ['速度变化率', '位移', '时间'], count: 50 }
+  const generate = patch => user(path + '/generate', { ...input, ...patch })
+  for (const patch of [{ count: 51 }, { subject: '' }, { topics: ['速度', ''] }, { topics: ['位移', '很'.repeat(201)] },
+    { topics: Array.from({ length: 257 }, (_, n) => '知识点' + n) }])
+    await assert.rejects(generate(patch), { status: 400 })
+  assert.equal(calls.length, 0)
+  const { cards } = await generate({})
+  assert.equal(calls.length, 1)
+  assert.deepEqual(calls[0].topics, input.topics)
+  assert.deepEqual(calls[0].materials, [])
+  assert.equal(cards.length, 50)
+  assert.deepEqual(cards.slice(0, 3).map(c => c.topic), input.topics)
+  assert.deepEqual(input.topics.map(t => cards.filter(c => c.topic === t).length), [17, 17, 16])
+  assert.deepEqual(await user(path + '/batch', { cards }), { saved: 50, skipped: 0 })
+  await assert.rejects(user(path + '/batch', { cards: [...cards, fact] }), { status: 400 })
+  assert.equal((await user(path + '/list', clock)).cards.length, 50)
+
+  const topics = ['速度变化率', '加速度', '位移']
+  const short = await generate({ count: 2, topics })
+  assert.deepEqual(calls.at(-1).topics, ['速度变化率'], 'merging aliases must not include the third topic')
+  assert.deepEqual(short.cards.map(c => c.topic), ['速度变化率', '速度变化率'])
+  const refined = await generate({ count: 1, topics, refine: true, request: '请优化这张卡片' })
+  assert.deepEqual(refined.cards[0].topics, topics)
+})
+
 test('image drafts bind only to the chosen private image and preserve distinct occlusions', async t => {
   const calls = []
   const mask = { x: 0.2, y: 0.2, w: 0.3, h: 0.15 }

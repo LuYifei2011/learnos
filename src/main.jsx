@@ -1,6 +1,6 @@
 import { AIOverlayProvider, useAIOverlay } from './AIOverlay'
 import { AIActivity } from './AIActivity'
-import { PracticeTopics, MixOptions } from './PracticeTopics'
+import { TopicInput, MixOptions } from './TopicInput'
 import { TopicPicker } from './TopicPicker'
 import { SuggestInput } from './SuggestInput'
 import React, { lazy, Suspense, useState, useEffect, useRef, useMemo } from 'react'
@@ -851,9 +851,12 @@ function Setup({ spaceId, materials, initial, provider, start, retry, example, o
   ) : (
     <form className="stack setup-form" onSubmit={submit} inert={busy}>
       {range ? <div className="stack">
-        <div className="row">
+        <div className="row wrap">
           <strong>{config.subject} · {config.rangeTitle || '目录练习'}</strong>
           <button className="link ml" type="button"
+            onClick={() => change({ catalogTopics: undefined, rangeTitle: undefined, catalog: undefined,
+              topics: range, topic: '', adaptive: false })}>调整知识点</button>
+          <button className="link" type="button"
             onClick={() => change({ catalogTopics: undefined, rangeTitle: undefined, catalog: undefined })}>解除范围</button>
         </div>
         {batches.length > 1 && <label className="field">目录较大，分组练习
@@ -897,7 +900,7 @@ function Setup({ spaceId, materials, initial, provider, start, retry, example, o
             {list('topic', '主线知识点（必填）', primaryTopics)}
             <TopicPicker spaceId={spaceId} subject={config.subject} value={config.topic}
               onPick={(subject, topic) => change({ subject, topic })} />
-          </div> : <PracticeTopics spaceId={spaceId} subject={config.subject} selected={selected}
+          </div> : <TopicInput id="practice-topic" spaceId={spaceId} subject={config.subject} selected={selected}
             draft={config.topic} committed={committed} items={topicItems} getValue={bankTopics}
             pick={pickTopics} edit={topic => change({ topic, ...(!generate && { kind: '' }) })} />}
           {multi && <MixOptions {...{ generate, change, selected }} mix={config.mix}

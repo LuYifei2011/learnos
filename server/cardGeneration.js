@@ -1,4 +1,5 @@
-import { cardKinds, marker, maxCardBatch } from '../shared/cards.js'
+import { cardKinds, cardTopicFields, cardTopics, marker, maxCardBatch, readCardTopics } from '../shared/cards.js'
+import { topicSelection } from '../shared/topics.js'
 import { learningContext, redactPaths, unsafeMarkdown } from './learningContext.js'
 import { requiredSources, structured } from './tutor.js'
 
@@ -25,15 +26,37 @@ const imageTask =
   'x、y 从图片左上角向右、向下计算，w、h 为宽高，均按整张图的宽高归一化到 0–1，宽高至少 0.01，不得越界。' +
   'front 提问，back 按框的顺序给出答案。图中无法辨认或定位时返回空数组。'
 
+const multiTask =
+  'topics 是同一学科的制卡范围，topicCounts 按顺序给出各知识点的目标张数。先逐个覆盖，再补充不同角度。' +
+  '每张只聚焦一个知识点，topic 必须逐字使用对应的名称，不合并、不自行改名。资料不足时可少出，禁止凑数。'
+
 function text(value = '', label, limit) {
   if (typeof value !== 'string' || value.length > limit) throw fail(label + '最多 ' + limit + ' 个字符')
   return value.trim()
 }
 
+function planTopics(selected, subject, count, library, refine) {
+  if (selected.length < 2 || refine) return {
+    topics: selected, prompt: cardTopicFields(selected),
+    instructions: selected.length > 1 ? '请结合这张卡片的多个知识点标签优化内容，保留原意。' : '',
+  }
+
+  // Apply the visible cutoff before resolving aliases. An alias must never
+  // pull a name from beyond the announced range into the model prompt.
+  const { identity, unique } = topicSelection(library, subject)
+  const scope = unique(selected.slice(0, count))
+  const topicCounts = scope.map((_, i) => Math.floor(count / scope.length) + Number(i < count % scope.length))
+  const groups = new Map(scope.map(name => [identity(name), { name, cards: [] }]))
+  return {
+    topics: unique(selected), instructions: multiTask, prompt: { topics: scope, topicCounts },
+    groups, groupFor: name => typeof name === 'string' && groups.get(identity(name)),
+  }
+}
+
 export async function generateCards(core, ai, userId, spaceId, input, validate) {
   const { kind = 'auto', count = 5, materials: refs = [], attachments } = input || {}
   const subject = text(input?.subject, '学科', 80)
-  const topic = text(input?.topic, '知识点', 200)
+  const selected = readCardTopics(input || {}, subject)
   const request = redactPaths(text(input?.request, '制卡要求', 12000))
   if (typeof kind !== 'string' || (kind !== 'auto' && !Object.hasOwn(cardKinds, kind))) throw fail('请选择卡片类型')
   if (!Number.isInteger(count) || count < 1 || count > maxCardBatch) throw fail('每次可以生成 1–' + maxCardBatch + ' 张卡片')
@@ -46,14 +69,17 @@ export async function generateCards(core, ai, userId, spaceId, input, validate) 
       throw fail('所选资料已变化，请重新选择后制卡', 409)
     return library
   }
-  const sources = refs.length ? requiredSources(currentLibrary(), refs.map(ref => ref.id)) : []
+  const refine = input?.refine === true && count === 1
+  const library = refs.length || (!refine && selected.length > 1) ? currentLibrary() : []
+  const sources = refs.length ? requiredSources(library, refs.map(ref => ref.id)) : []
   const attached = core.fileContext(userId, attachments)
-  if (!request && !topic && !sources.length && !attached.files.length) throw fail('请输入知识点、制卡要求或选择资料')
+  if (!request && !selected.length && !sources.length && !attached.files.length) throw fail('请输入知识点、制卡要求或选择资料')
   if (kind === 'image' && (sources.length || attached.images.length !== 1))
     throw fail('图片挖空需要附上一张图片，请移除知识库资料和多余的图片')
   const { materials, files, images } = learningContext(core, userId, spaceId, sources, attached)
-  const result = await structured(ai, userId, task + (kind === 'image' ? imageTask : textTask),
-    { subject, topic, request, kind, count, materials, files }, images)
+  const plan = planTopics(selected, subject, count, library, refine)
+  const result = await structured(ai, userId, task + plan.instructions + (kind === 'image' ? imageTask : textTask),
+    { subject, ...plan.prompt, request, kind, count, materials, files }, images)
 
   // Space access and the original study material can change during generation.
   if (sources.length) currentLibrary()
@@ -63,18 +89,32 @@ export async function generateCards(core, ai, userId, spaceId, input, validate) 
   const cards = []
   for (const row of Array.isArray(result.cards) ? result.cards : []) {
     if (kind === 'auto' ? !['basic', 'formula'].includes(row?.kind) : row?.kind !== kind) continue
+    const group = plan.groupFor?.(row.topic)
+    if (plan.groups && (!group || group.cards.length === count)) continue
     try {
-      const card = validate({ kind: row.kind, subject: subject || row.subject, topic: topic || row.topic,
+      const labels = group ? { topic: group.name } : selected.length ? plan.prompt : { topic: row.topic }
+      const card = validate({ kind: row.kind, subject: subject || row.subject, ...labels,
         front: row.front, back: row.back, imageId, masks: row.masks })
+      const fields = [card.subject, ...cardTopics(card), card.back]
       if (card.front === card.back || (card.kind !== 'formula' && card.front.includes(marker)) ||
-          [card.subject, card.topic, card.back].some(s => s.includes(marker))) continue
-      if ([card.subject, card.topic, card.front, card.back].some(unsafeMarkdown)) continue
-      cards.push(card)
+          fields.some(s => s.includes(marker))) continue
+      if ([card.front, ...fields].some(unsafeMarkdown)) continue
+      if (group) group.cards.push(card)
+      else cards.push(card)
       if (cards.length === count) break
     } catch (error) {
       if (error.status !== 400) throw error
     }
   }
+  // Keep excess suggestions from one topic from crowding out the others.
+  if (plan.groups) {
+    for (let i = 0; i < count && cards.length < count; i++) {
+      for (const group of plan.groups.values()) {
+        if (group.cards[i]) cards.push(group.cards[i])
+        if (cards.length === count) break
+      }
+    }
+  }
   if (!cards.length) throw fail('AI 没有生成可用的卡片，请检查资料、调整卡片类型或补充要求后重试。', 502)
-  return cards
+  return { cards, topics: plan.topics }
 }

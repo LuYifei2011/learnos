@@ -80,7 +80,7 @@ function Directory({ nodes, subject, value, getValue, choose, fixedSubject }) {
   )
 }
 
-function MultiDirectory({ nodes, subject, values, getValue, choose, close }) {
+function MultiDirectory({ nodes, subject, values, getValue, choose, close, purpose }) {
   const [filter, setFilter] = useState(subject.trim())
   const [selected, setSelected] = useState(values)
   const choices = useMemo(() => nodes.filter(n => (!getValue || getValue(n)) &&
@@ -88,13 +88,20 @@ function MultiDirectory({ nodes, subject, values, getValue, choose, close }) {
   const byName = new Map()
   const byId = new Map()
   for (const node of choices) {
-    for (const name of [node.topic, ...node.aliases]) byName.set(name.normalize('NFKC'), node.id)
+    for (const name of [node.topic, ...node.aliases]) {
+      const key = name.normalize('NFKC')
+      byName.set(key, byName.has(key) && byName.get(key) !== node.id ? null : node.id)
+    }
     byId.set(node.id, getValue ? getValue(node) : node.topic)
   }
-  // Keep typed topics and secondary bank tags even if they have no map node.
+  // Never overwrite an existing card label when two labels are aliases
+  // of the same map node. Keep the second as a separate typed selection.
   const extra = []
+  const used = new Set()
   const ids = selected.map(name => {
-    const id = byName.get(name.normalize('NFKC')) || 'custom:' + name
+    const match = byName.get(name.normalize('NFKC'))
+    const id = match && !used.has(match) ? match : 'custom:' + name
+    used.add(id)
     if (!byId.has(id)) extra.push({ id, subject: filter, topic: name, aliases: [], books: [], chapters: [],
       materials: [], status: 'unseen' })
     byId.set(id, name)
@@ -112,9 +119,9 @@ function MultiDirectory({ nodes, subject, values, getValue, choose, close }) {
         <option value="">全部学科</option>
         {[...new Set([filter, ...nodes.map(n => n.subject)])].filter(Boolean).map(s => <option key={s}>{s}</option>)}
       </select>
-      <TopicChecklist nodes={extra.length ? choices.concat(extra) : choices} topicIds={ids}
+      <TopicChecklist nodes={extra.length ? choices.concat(extra) : choices} topicIds={ids} purpose={purpose}
         update={update} onClear={() => setSelected([])} />
-      {over && <small className="error" role="alert">最多选 256 个知识点，含学科最多 6000 字。</small>}
+      {over && <small className="error" role="alert">最多选 {catalogLimit.count} 个知识点，含学科最多 {catalogLimit.characters} 字。</small>}
       <div className="row">
         <button type="button" className="link ml" onClick={close}>取消</button>
         <button type="button" className="btn primary" disabled={over}

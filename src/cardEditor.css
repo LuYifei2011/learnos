@@ -7,8 +7,13 @@
   overflow-wrap: anywhere;
 }
 .card-fields {
-  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  align-items: start;
+  gap: 12px;
 }
+.card-fields > small { grid-column: 1 / -1; }
+.card-fields .topic-input .browse-topics { min-height: 30px; }
 .card-editor .segment button {
   min-height: 38px;
 }
@@ -98,7 +103,7 @@
 .card-picture > .selecting {
   background: #2b5be033;
 }
-@media (width < 24em) {
+@media (width < 31em) {
   .card-fields {
     grid-template-columns: minmax(0, 1fr);
   }

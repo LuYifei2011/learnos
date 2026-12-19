@@ -40,8 +40,8 @@
   gap: 12px;
   align-items: start;
 }
-.practice-topics .browse-topics { min-height: 30px; margin-block: -7px; }
-.practice-topics .row { gap: 4px; }
+.topic-input .browse-topics { min-height: 30px; margin-block: -7px; }
+.topic-input .row { gap: 4px; }
 .topic-entry {
   display: flex;
   align-items: center;

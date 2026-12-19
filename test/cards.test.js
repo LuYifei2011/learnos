@@ -88,12 +88,16 @@ test('editing labels preserves spacing, changing answers resets it and stale dev
   const review = ({ revision }) => user(url + '/review', { ...clock, revision, rating: 'good' })
   const edit = ({ revision }, card) => user(url, { revision, card }, 'PUT')
   const rated = await review(fresh)
-  const topic = { ...formula, topic: '平均速度' }
+  const topic = { ...formula, topic: '平均速度', topics: ['平均速度', ' 位移 ', '位移'] }
   await assert.rejects(edit(fresh, topic), { status: 409 })
   const renamed = await edit(rated, topic)
   const read = async () => (await user(path + '/list', clock)).cards[0]
+  assert.deepEqual((await read()).topics, ['平均速度', '位移'])
+  assert.equal(renamed.topic, '平均速度')
   assert.equal((await read()).dueDate, rated.dueDate)
-  const changed = await edit(renamed, { ...topic, back: '$Δx/Δt$' })
+  await assert.rejects(edit(renamed, { ...topic, topics: ['平均速度', null] }), { status: 400 })
+  const changed = await edit(renamed, { ...formula, back: '$Δx/Δt$' })
+  assert.equal((await read()).topics, undefined)
   await assert.rejects(review(renamed), { status: 409 })
   assert.equal((await read()).due, true)
   assert.equal((await user('/roadmap/' + id + '/day', clock)).plan.cards.reviewed, 1)

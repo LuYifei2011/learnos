@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, BookOpen, Check, ChevronRight, Sparkles } from 'lucide-react'
-import { cardKey, cardKinds, maxCardBatch } from '../shared/cards'
+import { cardKey, cardKinds, cardTopics, maxCardBatch } from '../shared/cards'
 import { api } from './api'
 import { EditorModal, Modal } from './ui'
 import { useAttachments } from './Attachments'
 import { useMaterialRefs } from './MaterialRefs'
 import { AIActivity } from './AIActivity'
-import { CardFields } from './CardEditor'
+import { CardFields, cardFormValue } from './CardEditor'
 import { CardDrafts } from './CardDrafts'
 import './aiCards.css'
 
@@ -26,11 +26,15 @@ export default function AICards({
   spaceId, initial = {}, material, hint, suggestions, ready, configureAI, onClose, onSaved,
 }) {
   const path = '/cards/' + spaceId
-  const [settings, setSettings] = useState({ subject: '', topic: '', request: '', kind: 'auto', count: 5, ...initial })
+  const [settings, setSettings] = useState(() => ({
+    subject: '', request: '', kind: 'auto', count: 5, ...initial, topics: cardTopics(initial), topicDraft: '',
+  }))
   const original = useRef(settings)
   const [materials, setMaterials] = useState()
   const [existing, setExisting] = useState(suggestions || [])
   const [rows, setRows] = useState([])
+  const [batch, setBatch] = useState()
+  const [saved, setSaved] = useState(0)
   const [review, setReview] = useState(false)
   const [confirm, setConfirm] = useState(false)
   const [busy, setBusy] = useState('')
@@ -39,11 +43,14 @@ export default function AICards({
   const alert = useRef()
   const files = useAttachments([], !!busy)
   const refs = useMaterialRefs(materials || (material ? [material] : []), material ? [material.id] : [])
-  const { subject, topic, request, kind, count } = settings
+  const { value, selected: names, problem } = cardFormValue(settings)
+  const { subject, request, kind, count } = value
   const images = files.attachments.filter(f => f.mime.startsWith('image/'))
   const image = kind === 'image'
   const selected = rows.filter(row => row.selected)
-  const hasSource = request.trim() || topic.trim() || files.attachments.length || refs.ids.length
+  const hasSource = request.trim() || names.length || files.attachments.length || refs.ids.length
+  const validCount = Number.isInteger(count) && count >= 1 && count <= maxCardBatch
+  const remaining = batch?.settings === settings ? batch.remaining : []
   const locked = !!busy || files.uploading
 
   useEffect(() => {
@@ -97,27 +104,39 @@ export default function AICards({
     run('generate', async () => {
       // Comparing with private cards happens here and during save. Never
       // send the existing collection to the model as negative examples.
-      const collection = suggestions || (await api(path + '/list', {
+      const collection = suggestions && !saved ? suggestions : (await api(path + '/list', {
         timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
       })).cards
-      const { cards } = await api(path + '/generate', {
-        ...settings, materials: refs.selected.map(({ id, revision }) => ({ id, revision })),
+      const { cards, topics } = await api(path + '/generate', {
+        ...value, materials: refs.selected.map(({ id, revision }) => ({ id, revision })),
         attachments: files.attachments.map(({ id }) => ({ id })),
       })
       setExisting(collection)
+      setBatch({ settings, topics, remaining: names.slice(count) })
       setRows(markDuplicates(cards.map(card => ({ card, selected: true })), collection))
       showReview(true)
     })
   }
-  function save() {
+  function save(continueBatch = false) {
     run('save', async () => {
-      const result = await api(path + '/batch', { cards: selected.map(row => row.card) })
-      onSaved('已保存 ' + result.saved + ' 张记忆卡' + (result.skipped ? '，跳过 ' + result.skipped + ' 张重复卡片' : ''))
+      const result = selected.length ? await api(path + '/batch', { cards: selected.map(row => row.card) }) : { saved: 0 }
+      const total = saved + result.saved
+      if (!continueBatch) {
+        onSaved('已保存 ' + total + ' 张记忆卡' + (result.skipped ? '，本批跳过 ' + result.skipped + ' 张重复卡片' : ''))
+        return
+      }
+      // Saving advances only the form. A new model call still requires a click.
+      setSaved(total)
+      setRows([])
+      setBatch(null)
+      update({ topics: remaining, topicDraft: '', count: Math.min(count, remaining.length) })
+      showReview(false)
     })
   }
   const invalidImage = image && (images.length !== 1 || !!refs.ids.length)
   return (
-    <EditorModal wide title="AI 制卡" hasChanges={changed} onClose={locked ? undefined : onClose}>
+    <EditorModal wide title="AI 制卡" hasChanges={changed}
+      onClose={locked ? undefined : saved ? () => onSaved('已保存 ' + saved + ' 张记忆卡') : onClose}>
       <div className="ai-cards stack" ref={top}>
         {review ? <>
           <div className="ai-cards-review row spread wrap">
@@ -126,22 +145,34 @@ export default function AICards({
             </button>
             <small>请核对答案、公式和遮挡范围。草稿还未保存。</small>
           </div>
-          <CardDrafts {...{ spaceId, rows }} suggestions={existing} busy={locked}
+          <CardDrafts {...{ spaceId, rows }} requestedTopics={batch.topics} requestedSubject={batch.settings.subject}
+            suggestions={existing} busy={locked}
             setRows={change => setRows(current => markDuplicates(change(current), existing))} />
         </> : <div className="stack ai-card-options" inert={!!busy}>
-          <CardFields {...{ spaceId, subject, topic, update }} suggestions={existing} optional />
+          {saved > 0 && <small role="status">已保存 {saved} 张记忆卡。核对剩余知识点后，可继续生成下一批。</small>}
+          <CardFields {...{ spaceId, update, problem }} form={settings} selected={names} suggestions={existing} optional />
           <div className="pair">
             <label className="field">卡片类型
               <select value={kind} onChange={e => update({ kind: e.target.value })}>
                 {Object.entries(kinds).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
               </select>
             </label>
-            <label className="field">最多生成
-              <select value={count} onChange={e => update({ count: Number(e.target.value) })}>
-                {Array.from({ length: maxCardBatch }, (_, i) => <option key={i} value={i + 1}>{i + 1} 张</option>)}
-              </select>
+            <label className="field">最多生成（1–{maxCardBatch} 张）
+              <input type="number" required min="1" max={maxCardBatch} inputMode="numeric" value={count}
+                aria-invalid={!validCount} onChange={e => update({ count: e.target.value === '' ? '' : Number(e.target.value) })} />
             </label>
           </div>
+          {!validCount && <small className="review" role="status">请输入 1 到 {maxCardBatch} 之间的整数。</small>}
+          {names.length > 1 && validCount && <div className="row wrap ai-card-distribution">
+            {count < names.length ?
+              <small className="review" role="status">本次按顺序只为前 {count} 个制卡，保存时可继续下一批。</small> :
+              <small className="muted" role="status">在 {names.length} 个知识点间均分，每点约 {Math.floor(count / names.length)}
+                {count % names.length ? '–' + Math.ceil(count / names.length) : ''} 张。资料不足时可能少出。</small>}
+            {count !== Math.min(maxCardBatch, names.length) &&
+              <button className="link" type="button" onClick={() => update({ count: Math.min(maxCardBatch, names.length) })}>
+                {names.length > maxCardBatch ? '每批 ' + maxCardBatch + ' 张' : '每点一张'}
+              </button>}
+          </div>}
           {kind === 'auto' && <small>根据内容选择问答或公式补全。需要在图上框选时，请选「图片挖空」。</small>}
           {image && <small className={invalidImage ? 'review' : ''}>
             请添加一张要挖空的图片，可附文字说明。{refs.ids.length > 0 && '请先取消引用知识库资料。'}
@@ -173,14 +204,16 @@ export default function AICards({
         <footer className={'row spread wrap' + (review ? ' keep-visible' : '')}>
           {review ? <>
             <small>已选 {selected.length} / {rows.length} 张</small>
-            <button className="btn primary" disabled={locked || !selected.length} onClick={save}>
+            {!!remaining.length && <button className="link ml" disabled={locked}
+              onClick={() => save(true)}>{selected.length ? '保存并继续' : '跳过本批'} · 余 {remaining.length} 个考点</button>}
+            <button className="btn primary" disabled={locked || !selected.length} onClick={() => save()}>
               <Check />{busy === 'save' ? '保存中…' : '保存所选'}
             </button>
           </> : <>
             {!!rows.length && <button className="link" disabled={locked} onClick={() => showReview(true)}>
               原草稿 · {rows.length} 张<ChevronRight />
             </button>}
-            {ready ? <button className="btn primary ml" disabled={locked || !hasSource || invalidImage || !!files.problem}
+            {ready ? <button className="btn primary ml" disabled={locked || !validCount || !!problem || !hasSource || invalidImage || !!files.problem}
               onClick={() => rows.length ? setConfirm(true) : generate()}>
               {busy === 'generate' ? <AIActivity>正在生成草稿</AIActivity> :
                 <><Sparkles />{rows.length ? '重新生成' : '生成草稿'}</>}

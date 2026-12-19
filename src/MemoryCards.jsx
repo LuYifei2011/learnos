@@ -1,7 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
-  ArrowRight, ChartNoAxesCombined, CheckCircle2, ChevronRight, Eye, History, Layers, MoreHorizontal,
-  Pencil, Plus, RefreshCw, Sparkles, Trash2,
+  ArrowRight, ChartNoAxesCombined, CheckCircle2, ChevronRight, Eye, History, Layers, ListFilter, MoreHorizontal,
+  Pencil, Plus, RefreshCw, Sparkles, Trash2, X,
 } from 'lucide-react'
 import { api } from './api'
 import { CardEditor, CardPicture } from './CardEditor'
@@ -11,13 +11,13 @@ import { RecallPad } from './RecallPad'
 import { Rich } from './Rich'
 import { Modal, studyDate } from './ui'
 import { searchText } from '../shared/topics'
-import { cardKinds, ratings, retryMinutes } from '../shared/cards'
+import { cardKinds, cardTopicFields, cardTopics, ratings, retryMinutes } from '../shared/cards'
 import './memoryCards.css'
 
 const timeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
 const time = at => new Date(at).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
 const normalize = s => searchText(s).toLowerCase()
-const label = card => [card.subject, card.topic, cardKinds[card.kind]].filter(Boolean).join(' · ')
+const label = card => [card.subject, cardTopics(card).join('、'), cardKinds[card.kind]].filter(Boolean).join(' · ')
 const summary = card => card.front.replace(/!\[[^\]]*\]\([^)]+\)/g, '〔图片〕').split('\n\n')[0]
 const wait = days => days === 0 ? retryMinutes + ' 分钟后' : days === 1 ? '明天' : days + ' 天后'
 
@@ -173,7 +173,7 @@ function ManageCard({ path, card, today, edit, remove, practice, close }) {
         </> : <>
           <div className="row wrap">
             <button className="btn" onClick={edit}><Pencil />编辑</button>
-            {card.topic && <button className="btn" onClick={practice}>同考点练习<ArrowRight /></button>}
+            {!!cardTopics(card).length && <button className="btn" onClick={practice}>同考点练习<ArrowRight /></button>}
             <button className="quiet error ml" onClick={() => setConfirm(true)}><Trash2 />删除</button>
           </div>
           <div className="row spread wrap">
@@ -198,32 +198,111 @@ function byReview(a, b) {
     (a.dueDate || '').localeCompare(b.dueDate || '') || a.lastAt - b.lastAt
 }
 
-function Library({ data, subject, setSubject, navigate, start, manage }) {
+const topicId = name => name.normalize('NFKC')
+
+function availableScope(cards, scope) {
+  if (!scope.subject) return scope
+  const current = cards.filter(c => c.subject === scope.subject)
+  if (!current.length) return { subject: '', topics: [] }
+  const available = new Set(current.flatMap(cardTopics).map(topicId))
+  return { subject: scope.subject, topics: scope.topics.filter(t => available.has(topicId(t))) }
+}
+
+function scopedCards(cards, { subject, topics }) {
+  const selected = new Set(topics.map(topicId))
+  return cards.filter(card => (!subject || card.subject === subject) &&
+    (!selected.size || cardTopics(card).some(name => selected.has(topicId(name)))))
+}
+
+function TopicFilter({ cards, initial, apply, close }) {
+  const [query, setQuery] = useState('')
+  const [scope, setScope] = useState(initial)
+  const options = useMemo(() => {
+    const choices = new Map()
+    for (const card of cards) {
+      if (initial.subject && card.subject !== initial.subject) continue
+      for (const topic of cardTopics(card)) {
+        const key = JSON.stringify([card.subject, topicId(topic)])
+        if (!choices.has(key)) choices.set(key, { key, subject: card.subject, topic, count: 0 })
+        choices.get(key).count++
+      }
+    }
+    return [...choices.values()].sort((a, b) => a.subject.localeCompare(b.subject) || a.topic.localeCompare(b.topic))
+  }, [cards, initial.subject])
+  const term = normalize(query.trim())
+  const matches = options.filter(item => normalize(item.subject + ' ' + item.topic).includes(term))
+  const selected = new Set(scope.topics.map(topicId))
+  function toggle(subject, topic, checked) {
+    const topics = checked ? [...scope.topics, topic] : scope.topics.filter(t => topicId(t) !== topicId(topic))
+    setScope({ subject: topics.length ? subject : initial.subject, topics })
+  }
+  return (
+    <Modal title="筛选知识点" onClose={close}>
+      <div className="stack ref-picker">
+        <input type="search" aria-label="搜索卡片知识点" placeholder="搜索学科或知识点"
+          value={query} onChange={e => setQuery(e.target.value)} />
+        <small>可多选同一学科的知识点。卡片命中任一知识点即可，每轮只出现一次。</small>
+        <div className="ref-list">
+          {matches.map(({ key, subject, topic, count }) => (
+            <label className="row" key={key}>
+              <input type="checkbox" checked={scope.subject === subject && selected.has(topicId(topic))}
+                disabled={!!scope.subject && subject !== scope.subject}
+                onChange={e => toggle(subject, topic, e.target.checked)} />
+              <span>{topic}<small>{subject} · {count} 张</small></span>
+            </label>
+          ))}
+          {!matches.length && <p className="muted">没有匹配的知识点。</p>}
+        </div>
+        <div className="row wrap">
+          <small role="status">已选 {selected.size} 个 · {scopedCards(cards, scope).length} 张卡片</small>
+          {!!selected.size && <button className="link" onClick={() => setScope({ subject: initial.subject, topics: [] })}>清空</button>}
+          <button className="btn primary ml" onClick={() => apply(scope)}>确定</button>
+        </div>
+      </div>
+    </Modal>
+  )
+}
+
+function Library({ data, scope, setScope, navigate, start, manage }) {
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState('')
   const [limit, setLimit] = useState(40)
+  const [picking, setPicking] = useState(false)
+  const { subject, topics } = scope
   const subjects = [...new Set(data.cards.map(c => c.subject))].sort()
-  const matches = row => !subject || row.subject === subject
-  const cards = data.cards.filter(matches)
-  const recent = data.recent.filter(matches)
+  const cards = useMemo(() => scopedCards(data.cards, scope), [data.cards, scope])
+  const recent = data.recent.filter(row => !subject || row.subject === subject)
   const due = cards.filter(c => c.due)
   const fresh = due.filter(c => !c.lastDay).length
   const upcoming = cards[due.length]
   const words = normalize(query.trim()).split(/\s+/)
   const results = cards.filter(c => {
     if (filter === 'due' && !c.due || filter === 'new' && c.lastDay || filter === 'later' && c.due) return false
+    if (!words[0]) return true
     const value = normalize([c.front, c.back, label(c)].join(' '))
     return words.every(word => value.includes(word))
   })
   return (
     <>
-      <div className="row spread wrap card-scope">
-        <select aria-label="卡片学科" value={subject} onChange={e => setSubject(e.target.value)}>
+      <div className="row wrap card-scope">
+        <select aria-label="卡片学科" value={subject} onChange={e => setScope({ subject: e.target.value, topics: [] })}>
           <option value="">全部学科</option>
           {subjects.map(s => <option key={s}>{s}</option>)}
         </select>
-        <small>仅自己可见 · {cards.length} 张</small>
+        {cards.some(c => cardTopics(c).length) && <button className="link" aria-haspopup="dialog" onClick={() => setPicking(true)}>
+          <ListFilter />筛选知识点{topics.length > 0 && ' · ' + topics.length}
+        </button>}
+        <small className="ml">仅自己可见 · {cards.length} 张</small>
+        {!!topics.length && <div className="ref-tags">
+          {topics.map(name => <button key={name} aria-label={'移除知识点 ' + name}
+            onClick={() => setScope({ subject, topics: topics.filter(t => t !== name) })}>
+            <span>{name}</span><X size={14} />
+          </button>)}
+          {topics.length > 1 && <button onClick={() => setScope({ subject, topics: [] })}>清空</button>}
+        </div>}
       </div>
+      {picking && <TopicFilter cards={data.cards} initial={scope} close={() => setPicking(false)}
+        apply={next => { setScope(availableScope(data.cards, next)); setPicking(false) }} />}
       <section className="card-today">
         <div>
           <div className="row wrap">
@@ -244,7 +323,7 @@ function Library({ data, subject, setSubject, navigate, start, manage }) {
           </div>
           {recent.length ? <>
             <Results rows={recent} />
-            <small>每张卡每天只计首次自评</small>
+            <small>{topics.length > 0 && '本学科全部卡片 · '}每张卡每天只计首次自评</small>
           </> : <small>先回忆，再看答案。完成自评后就能看到记录。</small>}
         </div>
       </section>
@@ -292,7 +371,9 @@ function Library({ data, subject, setSubject, navigate, start, manage }) {
 export default function MemoryCards({ spaceId, navigate, openSetup, startRecall, ready, configureAI, notify }) {
   const path = '/cards/' + spaceId
   const [data, setData] = useState()
-  const [subject, setSubject] = useState('')
+  const [scope, setScope] = useState({ subject: '', topics: [] })
+  const { subject, topics } = scope
+  const initial = { subject, ...cardTopicFields(topics) }
   const [error, setError] = useState('')
   const [session, setSession] = useState()
   const [editor, setEditor] = useState()
@@ -312,7 +393,7 @@ export default function MemoryCards({ spaceId, navigate, openSetup, startRecall,
         const queue = result.cards.filter(c => c.due)
         if (queue.length) setSession({ queue })
       }
-      setSubject(current => result.cards.some(c => c.subject === current) ? current : '')
+      setScope(current => availableScope(result.cards, current))
       setData(result)
     } catch (e) {
       if (request === serial.current) setError(e.message)
@@ -345,7 +426,7 @@ export default function MemoryCards({ spaceId, navigate, openSetup, startRecall,
   async function save(card) {
     if (editor.id) await api(path + '/' + editor.id, { card, revision: editor.revision }, 'PUT')
     else await api(path, { card })
-    if (subject) setSubject(card.subject)
+    if (subject && subject !== card.subject) setScope({ subject: card.subject, topics: [] })
     close()
   }
   async function remove() {
@@ -354,7 +435,8 @@ export default function MemoryCards({ spaceId, navigate, openSetup, startRecall,
   }
   function practice() {
     setDetails(null)
-    openSetup({ subject: details.subject, topic: details.topic, count: 3 })
+    const topics = cardTopics(details)
+    openSetup({ subject: details.subject, count: 3, ...(topics.length > 1 ? { topic: '', topics } : { topic: topics[0] }) })
   }
   return (
     <div className="memory-cards stack">
@@ -362,7 +444,7 @@ export default function MemoryCards({ spaceId, navigate, openSetup, startRecall,
         <h1>记忆卡片</h1>
         <div className="row">
           <button className="btn" aria-haspopup="dialog" onClick={() => setGenerator(true)}><Sparkles />AI 制卡</button>
-          <button className="btn primary" onClick={() => setEditor({ subject })}><Plus />新建卡片</button>
+          <button className="btn primary" onClick={() => setEditor(initial)}><Plus />新建卡片</button>
         </div>
       </div>
       {error ? <div role="alert" className="row wrap">
@@ -370,7 +452,7 @@ export default function MemoryCards({ spaceId, navigate, openSetup, startRecall,
         <button className="link" onClick={reload}><RefreshCw />重新加载</button>
       </div> : !data ? <p className="muted" role="status">正在读取卡片…</p> : null}
       {data && (data.cards.length ?
-        <Library {...{ data, subject, setSubject, navigate }} start={(queue, free = false) => setSession({ queue, free })}
+        <Library {...{ data, scope, setScope, navigate }} start={(queue, free = false) => setSession({ queue, free })}
           manage={setDetails} /> :
         <section className="card-empty stack">
           <Layers className="blue" size={34} />
@@ -380,7 +462,7 @@ export default function MemoryCards({ spaceId, navigate, openSetup, startRecall,
           <button className="link" onClick={() => navigate('library')}>去知识库选资料<ArrowRight /></button>
         </section>)}
       {editor && <CardEditor {...{ spaceId, ready }} suggestions={data?.cards} initial={editor} onSave={save} onClose={close} />}
-      {generator && <CardGenerator {...{ spaceId, ready, configureAI }} suggestions={data?.cards} initial={{ subject }}
+      {generator && <CardGenerator {...{ spaceId, ready, configureAI, initial }} suggestions={data?.cards}
         onClose={close} onSaved={message => { close(); notify(message) }} />}
       {session && <RecallSession {...session} path={path} onClose={close} />}
       {details && <ManageCard {...{ path, remove, close, practice }} card={details} today={data.today}

@@ -4,7 +4,9 @@ import { mixLabels } from '../shared/topics'
 import { SuggestInput } from './SuggestInput'
 import { TopicPicker } from './TopicPicker'
 
-export function PracticeTopics({ spaceId, subject, selected, draft, committed, items, getValue, pick, edit }) {
+export function TopicInput({
+  id, spaceId, subject, selected, draft, committed, items, getValue, pick, edit, maxLength = 4000, purpose,
+}) {
   const entry = useRef(null)
   const names = new Set(committed)
   const add = name => pick(subject, [...committed, name])
@@ -21,10 +23,10 @@ export function PracticeTopics({ spaceId, subject, selected, draft, committed, i
     }
   }
   return (
-    <div className="field practice-topics">
+    <div className="field topic-input">
       <div className="row spread wrap">
-        <label htmlFor="practice-topic">知识点{committed.length > 0 && ' · 已选 ' + committed.length}</label>
-        <TopicPicker spaceId={spaceId} subject={subject} values={selected} getValue={getValue} onPick={pick} />
+        <label htmlFor={id}>知识点{committed.length > 0 && ' · 已选 ' + committed.length}</label>
+        <TopicPicker {...{ spaceId, subject, getValue, purpose }} values={selected} onPick={pick} />
       </div>
       <div className="topic-entry" ref={entry} onKeyDown={backspace}
         onClick={e => { if (e.target === entry.current) entry.current.querySelector('input').focus() }}>
@@ -35,8 +37,8 @@ export function PracticeTopics({ spaceId, subject, selected, draft, committed, i
           </button>
         ))}
         <div className="topic-typing">
-          <SuggestInput id="practice-topic" aria-label="知识点" items={items.filter(t => !names.has(t))}
-            maxLength={4000} value={draft} placeholder={committed.length ? '继续添加' : getValue ? '搜索题库知识点' : '输入或选择，可多选'}
+          <SuggestInput id={id} aria-label="知识点" items={items.filter(t => !names.has(t))}
+            maxLength={maxLength} value={draft} placeholder={committed.length ? '继续添加' : getValue ? '搜索题库知识点' : '输入或选择，可多选'}
             onValueChange={edit} onCommit={add} />
           {draft.trim() && <button type="button" className="iconBtn" aria-label="添加知识点"
             onClick={() => add(draft)}><Plus size={17} /></button>}
