@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { canSchedule, covered, dailySchedule, unstudied } from './dailySchedule.js'
-import { dailyMinutes } from '../shared/studyDays.js'
+import { dailyMinutes, isWeekend } from '../shared/studyDays.js'
+import { holidayCalendar } from './holidayCalendar.js'
 
 function check(valid, message, status = 400) {
   if (!valid) throw Object.assign(new Error(message), { status })
@@ -20,17 +21,31 @@ function validDate(date) {
     Number.isFinite(Date.parse(date)) && new Date(date).toISOString().slice(0, 10) === date
 }
 
+// Old exceptions inverted the weekday/weekend rule. Resolve them to an
+// explicit type before applying official holidays to avoid a second flip.
+function overrides(input, today, previous = {}) {
+  let days = input.dayOverrides
+  if (days === undefined && input.swappedDates !== undefined) {
+    check(Array.isArray(input.swappedDates) && input.swappedDates.every(validDate), '请检查调休日期')
+    const retained = Object.entries(previous).filter(([date, type]) => (type === 'rest') === isWeekend(date))
+    days = Object.fromEntries([...retained, ...input.swappedDates.map(date => [date, isWeekend(date) ? 'work' : 'rest'])])
+  }
+  if (days === undefined) days = previous
+  check(days && typeof days === 'object' && !Array.isArray(days) &&
+    Object.entries(days).every(([date, type]) => validDate(date) && ['rest', 'work'].includes(type)), '请检查调休日期')
+  return Object.fromEntries(Object.entries(days).filter(([date]) => date >= today))
+}
+
 function validate(input, previous, nodes, today) {
   // Older clients send a single value. Keep a previously configured split
   // when an older page saves an unrelated change such as an exam title.
   const {
-    minutes, priority, goals, swappedDates = previous.swappedDates,
+    minutes, priority, goals,
     weekendMinutes = minutes === previous.minutes ? previous.weekendMinutes : minutes,
   } = input || {}
   check([minutes, weekendMinutes].every(m => Number.isInteger(m) && m >= 5 && m <= 240),
     '工作日和非工作日的学习时长均需为 5–240 分钟的整数')
-  check(Array.isArray(swappedDates) && swappedDates.every(validDate), '请检查调休日期')
-  const dates = [...new Set(swappedDates.filter(date => date >= today))].sort()
+  const dayOverrides = overrides(input, today, previous.dayOverrides)
   check(priority === '' || priority === previous.priority || nodes.some(n => n.subject === priority),
     '请选择当前学习地图中的学科')
   check(Array.isArray(goals) && goals.length <= 12, '最多可设置 12 项考试')
@@ -50,7 +65,7 @@ function validate(input, previous, nodes, today) {
     check(topicIds.every(key => available.has(key) || known.has(key)), '考试范围已变化，请刷新学习概览再选择')
     return { id, name: name.trim(), date, topicIds: [...new Set(topicIds)] }
   })
-  return { minutes, weekendMinutes, swappedDates: dates, priority, goals: exams }
+  return { minutes, weekendMinutes, dayOverrides, priority, goals: exams }
 }
 
 // Keep the practice link out of the AI request and reusable practice settings.
@@ -69,7 +84,7 @@ export function linkStudyTask(db, userId, spaceId, key, session) {
     .run(JSON.stringify(tasks), userId, spaceId)
 }
 
-export function initStudyPlan(db, ai) {
+export function initStudyPlan(db, ai, holidays) {
   db.exec(`CREATE TABLE IF NOT EXISTS study_plans (
     userId TEXT NOT NULL, spaceId TEXT NOT NULL, settings TEXT NOT NULL,
     version INTEGER NOT NULL, day TEXT NOT NULL, tasks TEXT NOT NULL,
@@ -87,11 +102,14 @@ export function initStudyPlan(db, ai) {
     const { spaceId } = req.params
     const now = Date.now()
     const today = format.format(now)
+    const calendar = holidayCalendar(holidays.read())
     const row = read.get(userId, spaceId)
     const editing = req.method === 'PUT'
-    let settings = row ? JSON.parse(row.settings) : { minutes: 45, priority: '', goals: [] }
+    const stored = row ? JSON.parse(row.settings) : { minutes: 45, priority: '', goals: [] }
+    let settings = { ...stored, dayOverrides: overrides(stored, today) }
     settings.weekendMinutes ??= settings.minutes
-    settings.swappedDates = (settings.swappedDates || []).filter(date => date >= today)
+    delete settings.swappedDates
+    delete settings.scheduledMinutes
     let version = row?.version || 0
     const nodes = map.nodes
     for (const node of nodes) {
@@ -107,17 +125,19 @@ export function initStudyPlan(db, ai) {
     }
     const byId = new Map(nodes.map(node => [node.id, node]))
     const localOnly = !ai.ready(userId)
-    const { tasks, goals } = dailySchedule(nodes, settings, today, now, localOnly)
+    const minutes = dailyMinutes(settings, today, calendar.days)
+    const { tasks, goals } = dailySchedule(nodes, settings, today, now, localOnly, calendar.days)
     // Freeze the assignment for the day. A correct answer often removes the
     // very candidate we need to show as completed. Always derive progress live.
     const saved = row?.day === today ? JSON.parse(row.tasks) : []
     let assigned = saved.filter(task => canSchedule(byId.get(task.id)))
-    if (editing || (!assigned.length && tasks.length)) {
+    const priorMinutes = stored.scheduledMinutes ?? dailyMinutes(settings, today, {})
+    if (editing || (!assigned.length && tasks.length) || (saved.length && minutes !== priorMinutes)) {
       assigned = tasks.map(task => {
         const prior = saved.find(t => t.id === task.id)
         return { ...task, key: randomUUID(), sessionId: prior?.sessionId }
       })
-      store.run(userId, spaceId, JSON.stringify(settings), version, today, JSON.stringify(assigned))
+      store.run(userId, spaceId, JSON.stringify({ ...settings, scheduledMinutes: minutes }), version, today, JSON.stringify(assigned))
     }
 
     const progress = assigned.map(task => {
@@ -129,6 +149,8 @@ export function initStudyPlan(db, ai) {
         last: attempts.length ? { sessionId: attempts[0].sessionId, position: attempts[0].position, at: attempts[0].at } : null,
       }
     })
-    return { map, plan: { today, minutes: dailyMinutes(settings, today), settings, version, tasks: progress, goals } }
+    settings.swappedDates = Object.keys(settings.dayOverrides).filter(date =>
+      (settings.dayOverrides[date] === 'rest') !== isWeekend(date))
+    return { map, plan: { today, minutes, calendar, settings, version, tasks: progress, goals } }
   }
 }

@@ -336,7 +336,7 @@ export function initRoadmap(app, db, core, ai) {
     FOREIGN KEY (userId, spaceId) REFERENCES members(userId, spaceId) ON DELETE CASCADE
   )`)
   const path = '/api/roadmap/:spaceId'
-  const studyDay = initStudyPlan(db, ai)
+  const studyDay = initStudyPlan(db, ai, core.holidays)
   function day(req, res) {
     const map = roadmap(db, core, req.user.id, req.params.spaceId)
     res.json(studyDay(req, map))

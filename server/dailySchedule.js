@@ -1,5 +1,6 @@
 import { practiceCandidates } from './practiceCandidates.js'
-import { dailyMinutes, isRestDay } from '../shared/studyDays.js'
+import { dailyMinutes, isRestDay, isWeekend } from '../shared/studyDays.js'
+import { holidayCalendar } from './holidayCalendar.js'
 
 const minutesPerQuestion = 4
 const questionCounts = { mistake: 3, verify: 2, unseen: 3, review: 1, challenge: 2 }
@@ -22,7 +23,7 @@ export function covered(node) {
   return node.evidence.some(e => !e.clue && !e.indirect && ['correct', 'wrong', 'verify'].includes(e.outcome))
 }
 
-function examBudget(settings, today, end, days) {
+function examBudget(settings, today, end, days, holidays) {
   // Count whole weeks first, then at most six more days. A few minutes
   // left over on one day cannot be carried into the next day's question.
   let rest = Math.floor(days / 7) * 2
@@ -31,14 +32,16 @@ function examBudget(settings, today, end, days) {
     const weekday = (first + i) % 7
     if (weekday === 0 || weekday === 6) rest++
   }
-  for (const date of settings.swappedDates || []) {
-    if (date >= today && date <= end) rest += isRestDay(date) ? -1 : 1
+  const exceptions = new Set([...Object.keys(holidays), ...Object.keys(settings.dayOverrides || {})])
+  for (const date of exceptions) {
+    if (date >= today && date <= end)
+      rest += Number(isRestDay(date, settings.dayOverrides, holidays)) - Number(isWeekend(date))
   }
   const usable = minutes => Math.floor(minutes / minutesPerQuestion) * minutesPerQuestion
   return (days - rest) * usable(settings.minutes) + rest * usable(settings.weekendMinutes ?? settings.minutes)
 }
 
-function summarize(goal, today, byId, targets, settings) {
+function summarize(goal, today, byId, targets, settings, holidays) {
   // Subtract calendar dates at UTC midnight, independent of DST or the server's time zone.
   const days = (Date.parse(goal.date) - Date.parse(today)) / 86_400_000
   const phase = days < 0 ? '已结束' : days <= 2 ? '考前复测' : days <= 7 ? '集中补弱' : '全面摸底'
@@ -59,7 +62,7 @@ function summarize(goal, today, byId, targets, settings) {
     }
   }
   stats.diagnosticMinutes = (stats.total - stats.covered) * minutesPerQuestion
-  if (days >= 0) stats.availableMinutes = examBudget(settings, today, goal.date, days + 1)
+  if (days >= 0) stats.availableMinutes = examBudget(settings, today, goal.date, days + 1, holidays)
   return stats
 }
 
@@ -69,10 +72,10 @@ function nextRound(rounds, key) {
   return round
 }
 
-export function dailySchedule(nodes, settings, today, now, localOnly = false) {
+export function dailySchedule(nodes, settings, today, now, localOnly = false, holidays = holidayCalendar().days) {
   const byId = new Map(nodes.map(node => [node.id, node]))
   const targets = new Map()
-  const goals = settings.goals.map(goal => summarize(goal, today, byId, targets, settings))
+  const goals = settings.goals.map(goal => summarize(goal, today, byId, targets, settings, holidays))
   const preparing = goals.some(goal => goal.days >= 0)
   const scope = nodes.filter(node => preparing ? targets.has(node.id) : canSchedule(node))
 
@@ -114,7 +117,7 @@ export function dailySchedule(nodes, settings, today, now, localOnly = false) {
   ranked.sort((a, b) => a.needsAI - b.needsAI || a.round - b.round || a.days - b.days ||
     Number(b.item.subject === settings.priority) - Number(a.item.subject === settings.priority))
 
-  let remaining = Math.floor(dailyMinutes(settings, today) / minutesPerQuestion)
+  let remaining = Math.floor(dailyMinutes(settings, today, holidays) / minutesPerQuestion)
   const tasks = []
   for (const { item, exams, count: desired } of ranked) {
     if (!remaining) break

@@ -31,6 +31,13 @@
 }
 .plan-exceptions .row { gap: 8px; }
 .plan-exceptions input { flex: 1; }
+.plan-day-info {
+  margin-block: 8px;
+  padding: 8px 12px;
+  background: var(--bar);
+  border-radius: 8px;
+  line-height: 1.7;
+}
 .plan-exceptions .btn:disabled { color: var(--muted); }
 @media (max-width: 32em) {
   .plan-hours { grid-template-columns: repeat(2, minmax(0, 1fr)); }

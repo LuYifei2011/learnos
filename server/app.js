@@ -10,6 +10,7 @@ import { initAssistant } from './assistant.js'
 import { initRoadmap } from './roadmap.js'
 import { initPlanning } from './planning.js'
 import { initPracticeSuggestions } from './practiceSuggestions.js'
+import { initHolidaySync } from './holidaySync.js'
 
 export function createApp(dataDir, provider = initAI) {
   mkdirSync(dataDir, { recursive: true, mode: 0o700 })
@@ -30,6 +31,7 @@ export function createApp(dataDir, provider = initAI) {
     express.json({ limit: '32mb' })
   )
   const core = initCore(app, db, dataDir)
+  core.holidays = initHolidaySync(db)
   Object.assign(core, initAttachments(app, db, core))
   const ai = provider(app, db, dataDir, core)
   Object.assign(core, initPractice(app, db, core, ai))
@@ -51,5 +53,5 @@ export function createApp(dataDir, provider = initAI) {
             : '服务暂时出错，请稍后重试'
     res.status(err.status || 500).json({ error })
   })
-  return { app, db }
+  return { app, db, holidays: core.holidays }
 }

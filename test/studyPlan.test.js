@@ -121,3 +121,27 @@ test('the weekend budget starts at local midnight and accepts legacy single-dura
   t.mock.timers.tick(86_400_000)
   assert.equal((await read()).tasks.length, 3)
 })
+
+test('mainland holidays and make-up Sundays allow explicit overrides without reversing legacy swaps', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-31T16:00:00Z') })
+  const { client } = await setup(t)
+  const user = client()
+  const { id } = (await user('/me')).spaces[0]
+  const path = '/roadmap/' + id + '/day'
+  const read = async () => (await user(path, clock)).plan
+  async function save(changes) {
+    const { version } = await read()
+    const settings = { minutes: 20, weekendMinutes: 60, priority: '', goals: [], ...changes }
+    await user(path, { ...clock, version, settings }, 'PUT')
+    return (await read()).minutes
+  }
+
+  // New Year's Day is a Friday off. Jan 31 is a Sunday worked for Spring Festival.
+  assert.equal(await save({}), 60)
+  assert.equal(await save({ swappedDates: ['2027-01-01'] }), 60)
+  assert.equal(await save({ dayOverrides: { '2027-01-01': 'work', '2027-01-31': 'rest' } }), 20)
+  t.mock.timers.tick(30 * 86_400_000)
+  assert.equal((await read()).minutes, 60)
+  assert.equal(await save({ dayOverrides: {} }), 20)
+  assert.equal(await save({ swappedDates: ['2027-01-31'] }), 20)
+})

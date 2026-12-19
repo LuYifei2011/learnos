@@ -62,15 +62,17 @@ test('a short exam window spreads diagnostic questions across more untested topi
   assert.equal(new Set(plan.tasks.map(t => t.id)).size, 6)
 })
 
-test('exam diagnostics account for weekends and a day off on the exam date', () => {
+test('exam diagnostics count the New Year break across years and respect a school day during it', () => {
   const nodes = Array.from({ length: 11 }, (_, i) => topic('考点' + i))
   const date = '2027-01-04'
   const goals = [{ id: '期末', date, topicIds: nodes.map(n => n.id) }]
-  // Monday through the following Monday. Only the future budget changes.
+  // Dec 28–Jan 4 includes five workdays and all three days of the New Year break.
   const settings = { minutes: 12, weekendMinutes: 24, goals }
-  assert.equal(dailySchedule(nodes, settings, today, now).tasks[0].count, 2)
-  const adjusted = dailySchedule(nodes, { ...settings, swappedDates: [date] }, today, now)
-  assert.equal(adjusted.tasks[0].count, 3)
+  const plan = dailySchedule(nodes, settings, today, now)
+  assert.equal(plan.goals[0].availableMinutes, 132)
+  assert.equal(plan.tasks[0].count, 3)
+  const adjusted = dailySchedule(nodes, { ...settings, dayOverrides: { '2027-01-01': 'work' } }, today, now)
+  assert.equal(adjusted.tasks[0].count, 2)
 })
 
 test('without AI a retry and a limited bank fit before a topic that needs generation', () => {

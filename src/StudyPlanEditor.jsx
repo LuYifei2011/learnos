@@ -103,25 +103,46 @@ function Scope({ nodes, topicIds, update }) {
 
 const newGoal = () => ({ id: requestId(), name: '', date: '', topicIds: [] })
 
-function DateExceptions({ today, dates, update }) {
+const dayTypes = { work: '工作日', rest: '非工作日' }
+
+function DateExceptions({ today, calendar, overrides, update }) {
   const [date, setDate] = useState(today)
-  const opposite = day => isRestDay(day) ? '工作日' : '非工作日'
+  const dates = Object.keys(overrides).filter(day => day >= today).sort()
+  const entry = calendar.days[date]
+  const noticeYear = entry?.noticeYear || date.slice(0, 4)
+  const source = calendar.years[noticeYear]
+  const rest = isRestDay(date, null, calendar.days)
+  const alternate = rest ? 'work' : 'rest'
+  const valid = date && date >= today && date <= '9999-12-31'
+  function restore(day) {
+    const next = { ...overrides }
+    delete next[day]
+    update(next)
+  }
   return (
     <details className="plan-exceptions">
-      <summary>节假日与调休{dates.length > 0 && ' · ' + dates.length + ' 天'}</summary>
+      <summary>节假日与调休{dates.length > 0 && ' · 手动调整 ' + dates.length + ' 天'}</summary>
       <div className="row wrap">
         <input type="date" aria-label="调休日期" min={today} max="9999-12-31" value={date}
           onChange={e => setDate(e.target.value)} />
-        <button type="button" className="btn" disabled={!date || date < today || dates.includes(date)}
-          onClick={() => update([...dates, date].sort())}>
-          {dates.includes(date) ? '已调整' : date ? '设为' + opposite(date) : '选择日期'}
+        <button type="button" className="btn" disabled={!valid || !!overrides[date]}
+          onClick={() => update({ ...overrides, [date]: alternate })}>
+          {overrides[date] ? '已调整' : valid ? '设为' + dayTypes[alternate] : '选择日期'}
         </button>
       </div>
+      {valid && <div className="plan-day-info" role="status">
+        <div>{entry ? entry.name + (rest ? '放假' : '调休上班') : '按星期安排'} · {rest ? '非工作日' : '工作日'}
+          {overrides[date] && '，已手动设为' + dayTypes[overrides[date]]}</div>
+        <small>{source ? <>
+          <a href={source.notice} target="_blank" rel="noreferrer">{noticeYear} 年国务院办公厅通知</a>
+          {source.updatedAt ? ' · holiday-cn 同步于 ' + new Date(source.updatedAt).toLocaleDateString('zh-CN') : ' · 内置日历'}
+        </> : '该年度暂无日历，暂按周一至周五工作、周末休息。'}</small>
+      </div>}
       {dates.map(day => (
         <div className="row spread" key={day}>
-          <span>{day} · {opposite(day)}</span>
-          <button type="button" className="link" aria-label={'恢复默认 ' + day}
-            onClick={() => update(dates.filter(d => d !== day))}>恢复默认</button>
+          <span>{day} · {dayTypes[overrides[day]]}</span>
+          <button type="button" className="link" aria-label={'恢复自动 ' + day}
+            onClick={() => restore(day)}>恢复自动</button>
         </div>
       ))}
     </details>
@@ -134,10 +155,10 @@ function goalError(goal, original, today) {
   if (goal.date < today && goal.date !== original?.date) return '请选择今天或之后的考试日期。'
 }
 
-export function StudyPlanEditor({ settings, nodes, today, save, onClose, initialGoalId }) {
+export function StudyPlanEditor({ settings, nodes, today, calendar, save, onClose, initialGoalId }) {
   const [minutes, setMinutes] = useState(String(settings.minutes))
   const [weekend, setWeekend] = useState(String(settings.weekendMinutes))
-  const [swappedDates, setSwappedDates] = useState(settings.swappedDates)
+  const [dayOverrides, setDayOverrides] = useState(settings.dayOverrides)
   const [priority, setPriority] = useState(settings.priority)
   const addFirst = initialGoalId === 'new' && nodes.length > 0 && settings.goals.length < 12
   const [goals, setGoals] = useState(() => addFirst ? [newGoal(), ...settings.goals] : settings.goals)
@@ -146,7 +167,7 @@ export function StudyPlanEditor({ settings, nodes, today, save, onClose, initial
   const [error, setError] = useState('')
   const subjects = new Set(nodes.map(n => n.subject).filter(Boolean))
   const changed = () => minutes !== String(settings.minutes) || weekend !== String(settings.weekendMinutes) ||
-    swappedDates.join() !== settings.swappedDates.join() || priority !== settings.priority ||
+    JSON.stringify(dayOverrides) !== JSON.stringify(settings.dayOverrides) || priority !== settings.priority ||
     JSON.stringify(goals.filter(g => g.name || g.date || g.topicIds.length)) !== JSON.stringify(settings.goals)
   function add() {
     const goal = newGoal()
@@ -168,7 +189,7 @@ export function StudyPlanEditor({ settings, nodes, today, save, onClose, initial
     setError('')
     try {
       await save({
-        minutes: Number(minutes), weekendMinutes: Number(weekend), swappedDates, priority,
+        minutes: Number(minutes), weekendMinutes: Number(weekend), dayOverrides, priority,
         goals: goals.map(g => ({ ...g, name: g.name.trim() })),
       })
     } catch (err) {
@@ -197,8 +218,8 @@ export function StudyPlanEditor({ settings, nodes, today, save, onClose, initial
               </select>
             </label>
           </div>
-          <small className="muted">周一至周五为工作日，周六、周日为非工作日。放假或补课可单独调整。</small>
-          <DateExceptions key={today} today={today} dates={swappedDates} update={setSwappedDates} />
+          <small className="muted">自动识别中国大陆放假和调休安排。学校另有安排时，手动调整优先。</small>
+          <DateExceptions key={today} today={today} calendar={calendar} overrides={dayOverrides} update={setDayOverrides} />
           <div className="row spread wrap">
             <strong>考试目标</strong>
             <button className="link" type="button" onClick={add} disabled={!nodes.length || goals.length >= 12}>
