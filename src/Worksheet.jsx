@@ -1,5 +1,7 @@
+import { useAIOverlay } from './AIOverlay'
+import { AIActivity } from './AIActivity'
 import { useEffect, useRef, useState } from 'react'
-import { Bookmark, ChevronRight, LoaderCircle, Timer } from 'lucide-react'
+import { Bookmark, ChevronRight, Timer } from 'lucide-react'
 import { Modal, time } from './ui'
 import { api } from './api'
 import { hasAnswer, needsReview } from '../shared/worksheet'
@@ -83,7 +85,7 @@ function GenerationStatus({ session, generation }) {
         </>
       ) : (
         <span className="row muted">
-          <LoaderCircle size={16} />正在出题 · 已就绪 {session.items.length} / {session.config.count} 题
+          <AIActivity>正在出题</AIActivity> 已就绪 {session.items.length} / {session.config.count} 题
         </span>
       )}
     </div>
@@ -91,6 +93,9 @@ function GenerationStatus({ session, generation }) {
 }
 
 export function WorksheetWait({ session, generation, target, close }) {
+  useAIOverlay(!generation.error && '正在生成第 ' + (target + 1) + ' 题',
+    '已就绪 ' + session.items.length + ' / ' + session.config.count + ' 题 · 计时已暂停', close)
+  if (!generation.error) return null
   return (
     <Modal title={'等待第 ' + (target + 1) + ' 题'} onClose={close}>
       <div className="stack worksheet-wait">
@@ -121,7 +126,7 @@ function outcome(item, submitted) {
 }
 
 export function Worksheet({
-  session, generation, state, events, position, unselected, open, close, submit, followup, original, report, children, busy, asking, error,
+  session, generation, state, events, position, unselected, open, close, submit, followup, original, report, children, busy, asking, error, grading,
 }) {
   const [progress, setProgress] = useState(null)
   const selected = useRef()
@@ -129,7 +134,10 @@ export function Worksheet({
     selected.current?.scrollIntoView({ block: 'nearest' })
   }, [position])
   useEffect(() => {
-    if (!busy) return
+    if (!grading) {
+      setProgress(null)
+      return
+    }
     let active = true
     let timer
     async function refresh() {
@@ -146,7 +154,7 @@ export function Worksheet({
       active = false
       clearTimeout(timer)
     }
-  }, [busy, session.id])
+  }, [grading, session.id])
 
   const { submittedAt, config, items } = busy && progress ? progress : session
   const rows = submittedAt ? items : items.map((row, i) => (i === position
@@ -158,6 +166,7 @@ export function Worksheet({
   const blank = rows.filter(row => !row.answered && !row.missingChoice).length
   const unsynced = rows.findIndex(row => row.needsCapture)
   const graded = rows.filter(row => row.result).length
+  useAIOverlay(grading && '正在批改试卷', '已批改 ' + graded + ' / ' + count + ' 题')
   const done = graded === count
   const passed = rows.filter(row => row.independent).length
   const review = rows.filter(needsReview).length
@@ -253,7 +262,7 @@ export function Worksheet({
               )}
               <button className="btn primary ml" disabled={generation.missing || busy || asking || (!submittedAt && unsynced >= 0)}
                 onClick={() => submit(false)}>
-                {busy ? '批改中…' : submittedAt ? '继续批改' : '确认交卷'}
+                {busy ? <AIActivity>正在批改</AIActivity> : submittedAt ? '继续批改' : '确认交卷'}
               </button>
             </div>
           </>

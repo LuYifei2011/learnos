@@ -49,14 +49,3 @@
 .worksheet-action { min-width: 3em; }
 .worksheet-generation { font-size: var(--type-14); line-height: 1.6; }
 .worksheet-generation p { overflow-wrap: anywhere; }
-/* A refresh on Next often finds the question ready. Avoid flashing a
-   dialog and backdrop while still blocking accidental repeat input. */
-.modal:has(.worksheet-wait),
-.modal:has(.worksheet-wait)::backdrop {
-  animation: show-worksheet-wait 200ms step-end;
-}
-@keyframes show-worksheet-wait { from { opacity: 0; } to { opacity: 1; } }
-@media (prefers-reduced-motion: no-preference) {
-  .worksheet-generation svg { animation: sheet-progress 1.2s linear infinite; }
-  @keyframes sheet-progress { to { transform: rotate(360deg); } }
-}

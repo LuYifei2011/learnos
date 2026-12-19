@@ -1,3 +1,4 @@
+import { AIActivity } from './AIActivity'
 import { useLayoutEffect, useEffect, useRef, useState } from 'react'
 import {
   ArrowRight,
@@ -143,8 +144,8 @@ function Turn({ pair, open, openSetup, children }) {
           {children}
         </>
       ) : (
-        <small role="status" className="muted">
-          {pair.exam ? '正在辨认题目和作答…' : pair.organize ? '正在核对资料和知识点…' : '正在思考…'}
+        <small role="status">
+          <AIActivity>{pair.exam ? '正在辨认题目和作答' : pair.organize ? '正在核对资料和知识点' : '正在思考'}</AIActivity>
         </small>
       )}
     </article>

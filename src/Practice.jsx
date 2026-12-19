@@ -1,3 +1,5 @@
+import { useAIOverlay } from './AIOverlay'
+import { AIActivity } from './AIActivity'
 import { useState, useRef, useEffect, useLayoutEffect, memo } from 'react'
 import { flushSync } from 'react-dom'
 import {
@@ -343,7 +345,7 @@ function Tutor({ item, active, send, sending, busy, attach, setAttach, inputRef,
               {message}
               <Attachments attachments={files.attachments} />
             </div>
-            <small className="muted">助教正在思考…</small>
+            <small role="status"><AIActivity>助教正在思考</AIActivity></small>
           </div>
         )}
       </div>
@@ -943,7 +945,7 @@ export function Practice({
     if (!handwritten.length && !hasAnswer(state, latestDraft.current.events))
       return notify(unselected ? '还没选择答案，请先选择选项。' : '请先作答，或在草稿纸上写下答案。')
     if (!result && unselected && !confirmed) return setModal({ type: 'unselected', local })
-    act('grade', async () => {
+    act(local ? 'local' : 'grade', async () => {
       let graded
       try {
         const revision = await draft.flush()
@@ -969,7 +971,7 @@ export function Practice({
         return
       }
       const index = nextUnanswered(graded.session, position)
-      setOperation(index < 0 ? 'complete' : 'advance')
+      setOperation(index < 0 ? 'complete' : graded.session.items[index] ? 'opening' : 'correct')
       try {
         if (index < 0) await completeSession(graded.session)
         else {
@@ -1013,7 +1015,10 @@ export function Practice({
       return
     }
     setModal('')
-    resume(session, position)
+    if (!worksheet && !items[position]) {
+      setOperation('advance')
+      resume(session, position).finally(() => setOperation(''))
+    } else resume(session, position)
   }
   const move = waiting && !!items[target] && !blocking && !draft.recovery
   useEffect(() => {
@@ -1030,6 +1035,7 @@ export function Practice({
       const revisions = items.map((row, i) => i === position ? revision : row.revision)
       let response
       try {
+        if (!local && !config.localGrading) setOperation('worksheet')
         response = await api(path + '/submit', { local, revisions })
       } catch (e) {
         // If the connection dropped after the server locked the sheet, resume
@@ -1042,6 +1048,7 @@ export function Practice({
       show({ ...response, showWorksheet: true, worksheetError: response.error })
       setSubmitError(response.error)
     })
+    setOperation('')
     if (!started) setModal('')
   }
   function next() {
@@ -1063,14 +1070,20 @@ export function Practice({
   }
   const actionLabel = primaryLabel()
   const plainEnter = readOnly || q.mode === 'blanks'
-  const showSuccess = (recentSuccess && status !== 'pending') || ['advance', 'complete'].includes(operation)
-  const progressLabel = { grade: '批改中…', advance: '准备下题…', complete: '已完成' }[operation]
+  const showSuccess = (recentSuccess && status !== 'pending') || ['correct', 'opening', 'complete'].includes(operation)
+  useAIOverlay({
+    grade: '正在批改答案',
+    advance: '正在准备下一题',
+    correct: '正在准备下一题',
+    skip: '正在准备解析',
+  }[operation])
+  const progressLabel = { grade: '正在批改', local: '正在核对', advance: '准备下题', correct: '准备下题', opening: '准备下题', skip: '准备解析' }[operation]
   return (
     <>
       <span className="practice-announcement" role="status" aria-atomic="true">
-        {draft.ready && (summary
+        {progressLabel || (draft.ready && (summary
           ? ['第 ' + (position + 1) + ' 题', summary.verdict, summary.mastery, ...summary.choices].join('，')
-          : previousCorrect && '上一题回答正确，已进入第 ' + (position + 1) + ' 题')}
+          : previousCorrect && '上一题回答正确，已进入第 ' + (position + 1) + ' 题'))}
       </span>
       <div className="practice-head" inert={busy}>
         <button className={'topic' + (repairing ? ' repair-topic' : '')} onClick={setup} title={repairing ? item.path.focus : config.topic}>
@@ -1304,12 +1317,14 @@ export function Practice({
                 (!readOnly && q.mode === 'blanks' ? '，Enter 换空，最后一空' + actionLabel : '')
               }
             >
-              {progressLabel || (busy ? '请稍候…' : actionLabel)}
-              <kbd aria-hidden="true">
-                {!plainEnter && primaryModifier}
-                <CornerDownLeft />
-              </kbd>
-              <ArrowRight className="next-arrow" />
+              {progressLabel ? <AIActivity>{progressLabel}</AIActivity> : <>
+                {operation === 'complete' ? '已完成' : busy ? '请稍候…' : actionLabel}
+                <kbd aria-hidden="true">
+                  {!plainEnter && primaryModifier}
+                  <CornerDownLeft />
+                </kbd>
+                <ArrowRight className="next-arrow" />
+              </>}
             </button>
           </footer>
         </section>
@@ -1458,6 +1473,7 @@ export function Practice({
           {...{ session, generation, state, events, position, busy, asking, report, unselected }}
           close={() => setModal('')}
           open={i => i === position ? setModal('') : open(i)}
+          grading={operation === 'worksheet'}
           error={submitError}
           submit={submitWorksheet}
           followup={() => { setModal(''); followup(session) }}

@@ -1,3 +1,4 @@
+import { AIActivity } from './AIActivity'
 import { TopicPicker } from './TopicPicker'
 import { SuggestInput, stages } from './SuggestInput'
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -231,7 +232,7 @@ function BlockEditor({ spaceId, entries, value, update, run, knowledge }) {
   }
 
   function generate() {
-    run('正在生成图片…', async () => {
+    run(<AIActivity>正在生成图片</AIActivity>, async () => {
       const { url } = await api('/ai/image', { spaceId, prompt: description })
       append({ type: 'image', url, alt: description })
       setDescription('')

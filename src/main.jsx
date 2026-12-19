@@ -1,3 +1,5 @@
+import { AIOverlayProvider, useAIOverlay } from './AIOverlay'
+import { AIActivity } from './AIActivity'
 import { TopicPicker } from './TopicPicker'
 import { SuggestInput } from './SuggestInput'
 import React, { lazy, Suspense, useState, useEffect, useRef, useMemo } from 'react'
@@ -234,13 +236,22 @@ function App() {
     setPage('practice')
     setModal('')
   }
-  function start(config, materialId) {
-    return api('/study/' + spaceId, { config, materialId }).then(openExercise)
+  const [starting, setStarting] = useState('')
+  useAIOverlay(starting)
+  async function start(config, materialId) {
+    if (!materialId && config.source !== 'bank') {
+      setStarting(config.source === 'select' ? '正在选题' : config.worksheet ? '正在准备首题' : '正在生成题目')
+    }
+    try {
+      openExercise(await api('/study/' + spaceId, { config, materialId }))
+    } finally {
+      setStarting('')
+    }
   }
   const retry = itemIds => api('/study/' + spaceId + '/retry', { itemIds }).then(openExercise)
   const example = () => api('/study/' + spaceId + '/example', {}).then(openExercise)
   function resume(session, position) {
-    run(async () => {
+    return run(async () => {
       const index = position ?? session.items.findIndex((i) => i.id === session.currentId)
       openExercise(await api('/practice/' + session.id + '/open', { position: index }))
     })
@@ -611,6 +622,9 @@ function Setup({ spaceId, materials, initial, provider, start, retry, example, o
   const generate = config.source === 'generate'
   const worksheet = generate && !!config.worksheet
   const planning = worksheet && config.planning
+  useAIOverlay(busy && !suggesting && planning && !proposal && '正在规划试卷')
+  const activity = config.source === 'select' ? '正在选题'
+    : planning ? '正在规划' : worksheet ? '正在准备首题' : '正在出题'
   const adaptive = generate && !worksheet && !!config.adaptive
   const scope = {
     ...config, worksheet, adaptive, planning,
@@ -949,12 +963,14 @@ function Setup({ spaceId, materials, initial, provider, start, retry, example, o
           </button>
         ) : (
           <button className="btn primary" disabled={busy || files.uploading}>
-            {planning ? (busy ? '正在规划…' : '生成方案') : worksheet ? (busy ? '正在准备首题…' : '生成整份 · ' + config.count + ' 题') : busy
-              ? '准备题目中…'
-              : adaptive
-                ? '开始练习 · 最多 ' + limit + ' 题'
+            {busy ? (
+              config.source === 'bank' ? '准备题目中…' : <AIActivity>{activity}</AIActivity>
+            ) : <>
+              {planning ? '生成方案' : worksheet ? '生成整份 · ' + config.count + ' 题'
+                : adaptive ? '开始练习 · 最多 ' + limit + ' 题'
                 : '开始练习 · ' + (generate ? config.count : Math.min(config.count, available)) + ' 题'}
-            <ArrowRight />
+              <ArrowRight />
+            </>}
           </button>
         )}
       </footer>
@@ -988,6 +1004,6 @@ function Setup({ spaceId, materials, initial, provider, start, retry, example, o
   )
 }
 
-createRoot(document.getElementById('root')).render(<App />)
+createRoot(document.getElementById('root')).render(<AIOverlayProvider><App /></AIOverlayProvider>)
 if (import.meta.env.PROD && 'serviceWorker' in navigator)
   navigator.serviceWorker.register('/sw.js').catch(console.warn)

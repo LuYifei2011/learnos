@@ -1,0 +1,103 @@
+.ai-overlay {
+  --veil: #edf2fa93;
+  --haze: #f8fbfff2;
+  position: fixed;
+  inset: 0;
+  margin: 0;
+  border: none;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  color: var(--blue);
+  background:
+    radial-gradient(ellipse closest-side, var(--haze) 10%, transparent 90%),
+    var(--veil);
+  -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(3px);
+  opacity: 0;
+  overscroll-behavior: contain;
+}
+:root[data-theme='dark'] .ai-overlay {
+  --veil: #0d12249c;
+  --haze: #161b32de;
+}
+.ai-overlay:not([open]) { pointer-events: none; }
+.ai-overlay::backdrop { background: transparent; }
+.ai-overlay[open][data-visible='true'] { opacity: 1; }
+.ai-stage {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 20px;
+  padding: 16px;
+}
+.ai-stage .ai-activity {
+  flex-direction: column;
+  gap: 14px;
+  font-size: var(--type-20);
+  letter-spacing: .08em;
+  font-weight: 600;
+}
+.ai-stage .ai-activity > svg {
+  width: 40px;
+  height: 40px;
+  color: var(--blue);
+}
+.ai-stage .ai-activity path + path { fill: var(--violet); }
+.ai-stage .ai-activity circle { fill: var(--cyan); }
+.ai-detail {
+  margin-top: 10px;
+  font-size: var(--type-14);
+  font-variant-numeric: tabular-nums;
+  color: var(--secondary);
+}
+/* Feather the moving color into the edges, keeping the task label clear. */
+.ai-overlay::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(115deg, #48d7ff, #5379ff 16%, #bb83ff 32%, #5995ff 46%,
+    #51e4e4 60%, #5483ff 78%, #d09bff);
+  background-size: 240% 100%;
+  opacity: .55;
+  mask-image:
+    linear-gradient(to bottom, black, #0005 1.2vmin, transparent 6vmin),
+    linear-gradient(to top, black, #0005 1.2vmin, transparent 6vmin),
+    linear-gradient(to right, black, #0005 1.2vmin, transparent 6vmin),
+    linear-gradient(to left, black, #0005 1.2vmin, transparent 6vmin);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ai-overlay {
+    transition: opacity .22s, display .22s allow-discrete, overlay .22s allow-discrete;
+  }
+  @starting-style {
+    .ai-overlay[open][data-visible='true'] { opacity: 0; }
+  }
+  .ai-stage { transform: scale(.94); transition: transform .22s ease-in; }
+  .ai-overlay[open][data-visible='true'] .ai-stage {
+    transform: scale(1);
+    transition: transform .42s cubic-bezier(.2,.85,.32,1.2);
+  }
+  @starting-style {
+    .ai-overlay[open][data-visible='true'] .ai-stage { transform: scale(.94); }
+  }
+  .ai-stage .ai-activity > svg {
+    animation: ai-float 2.4s ease-in-out infinite;
+  }
+  .ai-overlay::before { animation: ai-edge 5s ease-in-out infinite alternate; }
+}
+@keyframes ai-float {
+  0%, 100% { transform: translateY(2px); }
+  45% { transform: translateY(-3px); }
+}
+@keyframes ai-edge {
+  from { background-position: 0 50%; opacity: .38; }
+  to { background-position: 100% 50%; opacity: .62; }
+}

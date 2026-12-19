@@ -1,3 +1,4 @@
+import { AIActivity } from './AIActivity'
 import { lazy, Suspense, useState } from 'react'
 import { ArrowRight, ChevronDown } from 'lucide-react'
 import { examModes } from '../shared/examSources'
@@ -153,7 +154,7 @@ export function PlanPreview({ proposal, setProposal, submit, busy, error, back, 
       <footer className="setup-foot">
         <button type="button" className="link" disabled={busy} onClick={back}>返回修改要求</button>
         <button className="btn primary" disabled={busy || !valid || missingSource}>
-          {busy ? '正在准备首题…' : '确认组卷 · ' + config.count + ' 题'} <ArrowRight />
+          {busy ? <AIActivity>正在准备首题</AIActivity> : <>确认组卷 · {config.count} 题 <ArrowRight /></>}
         </button>
       </footer>
     </form>

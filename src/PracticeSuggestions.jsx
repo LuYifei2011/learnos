@@ -1,3 +1,4 @@
+import { AIActivity } from './AIActivity'
 import { useEffect, useMemo, useState } from 'react'
 import { ArrowRight, RefreshCw, Sparkles } from 'lucide-react'
 import { practiceTopics } from '../shared/topics'
@@ -104,7 +105,7 @@ export default function PracticeSuggestions({
             : '题库练习和原题重练可直接开始。连接 AI 后还能获取个性化建议和新题。'}</small>
         </>
       )}
-      {loading && <span role="status" className="muted">{loading === 'ai' ? '正在挑选考点、安排题量…' : '正在读取学习地图…'}</span>}
+      {loading && <span role="status" className="muted">{loading === 'ai' ? <AIActivity>正在挑选考点、安排题量</AIActivity> : '正在读取学习地图…'}</span>}
       {problem && (
         <div className="row spread wrap" role="alert">
           <span className="error">{problem}</span>
@@ -156,8 +157,9 @@ export default function PracticeSuggestions({
               )}
               <button type="button" className="btn primary ml" disabled={locked}
                 onClick={() => choice.needsAI ? configureAI() : begin(choice)}>
-                {busy ? '准备题目中…' : choice.needsAI ? '连接 AI 出题' : '开始练习 · ' + choice.count + ' 题'}
-                <ArrowRight />
+                {busy && choice.config?.source === 'generate' ? <AIActivity>正在出题</AIActivity>
+                  : busy ? '准备题目中…' : choice.needsAI ? '连接 AI 出题' : '开始练习 · ' + choice.count + ' 题'}
+                {!busy && <ArrowRight />}
               </button>
             </div>
           </div>
