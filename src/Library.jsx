@@ -8,7 +8,6 @@ import {
   Clipboard,
   FileQuestionMark,
   FileText,
-  KeyRound,
   Layers,
   Pencil,
   Plus,
@@ -16,7 +15,6 @@ import {
   Sparkles,
   Trash2,
   Upload,
-  Users,
 } from 'lucide-react'
 import { api } from './api'
 import { Modal } from './ui'
@@ -49,18 +47,55 @@ function CopyField({ title, value, notify }) {
   )
 }
 
-function Manage({ user, space, personalId, refresh, notify, tokenMode, onClose }) {
-  const [rows, setRows] = useState([])
+export function SpaceManagement({ user, space, register, personalId, refresh, notify, onClose }) {
+  // Load Agent access on demand. Keep both forms mounted after switching
+  // so a newly issued token or invitation stays available until dismissal.
+  const [tokens, setTokens] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const canWrite = space.role !== 'viewer'
+  const props = { user, space, personalId, refresh, notify, busy, setBusy, onClose }
+  return (
+    <Modal title="空间管理" onClose={busy ? undefined : onClose}>
+      <div className="stack lib-manage" key={space.id}>
+        <strong>{space.name}</strong>
+        {user.guest ? (
+          <>
+            <p>登录或注册后，可以创建或加入共享空间，也可以让 Agent 导入资料。注册会保留当前的学习进度。</p>
+            <button className="btn primary" onClick={register}>登录 / 注册</button>
+          </>
+        ) : (
+          <>
+            {canWrite && (
+              <div className="segment" role="group" aria-label="空间管理选项">
+                <button disabled={busy} className={!tokens ? 'current' : ''} aria-pressed={!tokens}
+                  onClick={() => tokens && setTokens(false)}>成员与共享</button>
+                <button disabled={busy} className={tokens ? 'current' : ''} aria-pressed={!!tokens}
+                  onClick={() => setTokens(true)}>Agent 接入</button>
+              </div>
+            )}
+            <Manage {...props} hidden={!!tokens && canWrite} />
+            {canWrite && tokens !== null && <Manage {...props} tokenMode hidden={!tokens} />}
+          </>
+        )}
+      </div>
+    </Modal>
+  )
+}
+
+function Manage({ user, space, personalId, refresh, notify, tokenMode, onClose, busy, setBusy, hidden }) {
+  const [rows, setRows] = useState(null)
   const [code, setCode] = useState('')
   const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
   const base = '/spaces/' + space.id
   const endpoint = base + (tokenMode ? '/tokens' : '/members')
 
   useEffect(() => {
     api(endpoint)
       .then(setRows)
-      .catch((e) => setError(e.message))
+      .catch((e) => {
+        setRows([])
+        setError(e.message)
+      })
   }, [endpoint])
 
   async function run(fn) {
@@ -104,16 +139,15 @@ function Manage({ user, space, personalId, refresh, notify, tokenMode, onClose }
   }
 
   return (
-    <Modal title={tokenMode ? 'Agent 接入' : '空间管理'} onClose={onClose}>
-      <div className="stack lib-manage">
-        <strong>{space.name}</strong>
+    <div hidden={hidden}>
+      <div className="stack">
         {tokenMode ? (
           <>
             <p>令牌允许 Agent 读取和更新本空间的资料、上传图片。请求头使用 Authorization: Bearer {'<令牌>'}。</p>
             <CopyField title="批量导入地址" value={location.origin + '/api' + base + '/import'} notify={notify} />
             <form className="lib-inline" onSubmit={(e) => add(e, endpoint)}>
               <input name="name" placeholder="令牌名称" aria-label="令牌名称" maxLength={80} required />
-              <button className="btn primary" disabled={busy}>
+              <button className="btn primary" disabled={busy || !rows}>
                 创建令牌
               </button>
             </form>
@@ -136,7 +170,8 @@ function Manage({ user, space, personalId, refresh, notify, tokenMode, onClose }
             </>
           )
         )}
-        {rows.length > 0 && (
+        {!rows && <p role="status">正在读取{tokenMode ? '令牌' : '成员'}…</p>}
+        {rows?.length > 0 && (
           <div>
             {rows.map((item) => {
               const self = user.id === item.id
@@ -186,7 +221,7 @@ function Manage({ user, space, personalId, refresh, notify, tokenMode, onClose }
           </div>
         )}
       </div>
-    </Modal>
+    </div>
   )
 }
 
@@ -342,7 +377,7 @@ export function Preview({ item, onClose, practice, edit, remove, ask, teach, onC
             </>
           )}
         </div>
-        {notice && <small className="muted" role="status">{notice}，可从学习概览开始复习。</small>}
+        {notice && <small className="muted" role="status">{notice}，可在「学习 → 记忆卡片」中复习。</small>}
       </div>
       {card && <MakeCard item={item} spaceId={item.spaceId} material ready={ready} generate={card === 'ai'}
         onClose={() => setCard('')} onSaved={message => {
@@ -354,7 +389,7 @@ export function Preview({ item, onClose, practice, edit, remove, ask, teach, onC
   )
 }
 
-export function Library({ space, spaces, user, places, refresh, practice, register, notify, ask, teach, ready }) {
+export function Library({ space, user, places, practice, notify, ask, teach, ready }) {
   const placeKey = user.id + '/' + space.id
   const [place] = useState(() => places.get(placeKey) || {})
   const [entries, setEntries] = useState(null)
@@ -427,34 +462,24 @@ export function Library({ space, spaces, user, places, refresh, practice, regist
     <div className="lib-root">
       <div className="lib-head">
         <h1>知识库</h1>
-        <div className="lib-actions">
-          <button className="btn" onClick={() => (user.guest ? register() : setDialog('manage'))}>
-            <Users size={16} />
-            空间管理
-          </button>
-          {canWrite && (
-            <>
-              <button className="btn" onClick={() => (user.guest ? register() : setDialog('tokens'))}>
-                <KeyRound size={16} />
-                Agent 接入
-              </button>
-              <button className="btn" onClick={() => setDialog('import')}>
-                <Upload size={16} />
-                批量导入
-              </button>
-              <button
-                className="btn primary"
-                onClick={() => {
-                  setSelected(null)
-                  setDialog('editor')
-                }}
-              >
-                <Plus size={17} />
-                添加资料
-              </button>
-            </>
-          )}
-        </div>
+        {canWrite && (
+          <div className="lib-actions">
+            <button className="btn" onClick={() => setDialog('import')}>
+              <Upload size={16} />
+              批量导入
+            </button>
+            <button
+              className="btn primary"
+              onClick={() => {
+                setSelected(null)
+                setDialog('editor')
+              }}
+            >
+              <Plus size={17} />
+              添加资料
+            </button>
+          </div>
+        )}
       </div>
       <div className="lib-filters">
         <label className="lib-search">
@@ -554,17 +579,6 @@ export function Library({ space, spaces, user, places, refresh, practice, regist
         />
       )}
       {dialog === 'import' && <ImportDialog base={base} reload={load} onClose={close} notify={notify} />}
-      {(dialog === 'manage' || dialog === 'tokens') && (
-        <Manage
-          user={user}
-          space={space}
-          refresh={refresh}
-          personalId={spaces[0].id}
-          notify={notify}
-          tokenMode={dialog === 'tokens'}
-          onClose={close}
-        />
-      )}
     </div>
   )
 }

@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowRight, BookOpen, ChartNoAxesCombined, CheckCheck, ChevronRight, GraduationCap, Layers, ListFilter, NotebookPen, NotebookTabs, Plus, Sparkles, Target, Timer } from 'lucide-react'
+import { ArrowRight, BookOpen, ChartNoAxesCombined, CheckCheck, ChevronRight, NotebookPen, NotebookTabs, Plus, Target, Timer } from 'lucide-react'
 import { api } from './api'
 import { Rich } from './Rich'
 import { sessionName, sourceName, sessionProgress, studyDate, phaseLabels } from './ui'
-import { History, SessionList } from './History'
+import { SessionList } from './History'
 import { isMistake } from '../shared/study'
 import { bankExample } from '../shared/bankExample'
 import { PathStats } from './LearningPath'
@@ -25,6 +25,29 @@ function topicGroups(materials) {
   return [...groups.values()]
 }
 
+export function ExamplePreview({ example, navigate }) {
+  const { subject, title, tags, question } = bankExample[0]
+  return (
+    <section className="example-preview">
+      <div className="example-intro">
+        <div className="row"><BookOpen size={18} />例题预览 · {subject} · {tags[0]}</div>
+        <h2>{title}</h2>
+        <Rich text={question.prompt} />
+      </div>
+      <Rich blocks={question.blocks} values={{}} />
+      <div className="example-start">
+        <div className="row wrap">
+          <button className="btn primary" onClick={example}>试做一道例题<ArrowRight /></button>
+          {navigate && (
+            <button className="link" onClick={() => navigate('library')}>去知识库添加题目<ChevronRight /></button>
+          )}
+        </div>
+        <small>无需 AI，提交后可查看解析。作答会保存到学习记录。</small>
+      </div>
+    </section>
+  )
+}
+
 function FirstPractice({ space, practice, example, navigate }) {
   const [groups, setGroups] = useState(null)
   const [selected, setSelected] = useState(0)
@@ -42,28 +65,7 @@ function FirstPractice({ space, practice, example, navigate }) {
       </p>
     )
   if (!groups) return <p className="muted">正在读取题库…</p>
-  if (!groups.length) {
-    const { subject, title, tags, question } = bankExample[0]
-    return (
-      <section className="example-preview">
-        <div className="example-intro">
-          <div className="row"><BookOpen size={18} />例题预览 · {subject} · {tags[0]}</div>
-          <h2>{title}</h2>
-          <Rich text={question.prompt} />
-        </div>
-        <Rich blocks={question.blocks} values={{}} />
-        <div className="example-start">
-          <div className="row wrap">
-            <button className="btn primary" onClick={example}>试做一道例题<ArrowRight /></button>
-            {space.role !== 'viewer' && (
-              <button className="link" onClick={() => navigate('library')}>去知识库添加题目<ChevronRight /></button>
-            )}
-          </div>
-          <small>无需 AI，提交后可查看解析。作答会保存到学习记录。</small>
-        </div>
-      </section>
-    )
-  }
+  if (!groups.length) return <ExamplePreview example={example} navigate={space.role === 'viewer' ? undefined : navigate} />
 
   const group = groups[selected]
   const { first } = group
@@ -127,7 +129,7 @@ function FirstPractice({ space, practice, example, navigate }) {
   )
 }
 
-function ContinuePractice({ session, resume }) {
+export function ContinuePractice({ session, resume }) {
   const position = session.items.findIndex((i) => i.id === session.currentId)
   const { count: n, writing } = sessionProgress(session)
   const total = session.config.count
@@ -161,12 +163,7 @@ function ContinuePractice({ session, resume }) {
   )
 }
 
-function Week({ done }) {
-  const counts = new Map()
-  for (const r of done) {
-    const date = new Date(r.submittedAt).toDateString()
-    counts.set(date, (counts.get(date) || 0) + 1)
-  }
+function Week({ counts }) {
   const bars = Array.from({ length: 7 }, (_, i) => {
     const date = new Date()
     date.setDate(date.getDate() + i - 6)
@@ -193,16 +190,39 @@ function Week({ done }) {
   )
 }
 
-function Statistics({ records }) {
+function Statistics({ records, navigate }) {
   const done = records.filter(r => r.submittedAt != null)
+  const counts = new Map()
+  for (const r of done) {
+    const date = new Date(r.submittedAt).toDateString()
+    counts.set(date, (counts.get(date) || 0) + 1)
+  }
+  const submitted = counts.get(new Date().toDateString()) || 0
+  const mistakes = records.filter(isMistake).length
   const checked = done.filter(r => !r.excluded && typeof r.result?.correct === 'boolean')
   const correct = checked.filter((r) => r.result.correct)
   const seconds = Math.floor(records.reduce((a, r) => a + r.elapsed, 0) / 1000)
   return (
     <section className="report-statistics" aria-label="练习统计">
+      <div className="report-summary row spread wrap">
+        <div className="row wrap">
+          <h2>学习概况</h2>
+          <small>今日提交 {submitted} 题</small>
+        </div>
+        <div className="row wrap">
+          {mistakes > 0 && (
+            <button className="link" onClick={() => navigate('mistakes')}>
+              <NotebookTabs />错题本 · {mistakes} 题
+            </button>
+          )}
+          <button className="link" onClick={() => navigate('trends')}>
+            <ChartNoAxesCombined />趋势与周报<ChevronRight />
+          </button>
+        </div>
+      </div>
       <div className="report-metrics">
         {[
-          [NotebookPen, '已提交', done.length, '题'],
+          [NotebookPen, '累计提交', done.length, '题'],
           [
             Target,
             '已判题正确率',
@@ -220,72 +240,43 @@ function Statistics({ records }) {
           </div>
         ))}
       </div>
-      <Week done={done} />
+      <Week counts={counts} />
     </section>
   )
 }
 
 export function Report({
-  page, space, sessions, practice, example, resume, retry, busy, setup, suggest, navigate, openSetup, exam, material,
-  places, historyPlaces, placeKey, ready, configureAI, recall, openLessons, diagnose, returnGoal,
+  space, sessions, practice, example, resume, retry, busy, setup, navigate, openSetup, exam, material,
+  places, placeKey, mapRef, ready, configureAI, recall, openLessons, diagnose, returnGoal,
 }) {
-  const overview = page === 'dashboard'
-  const day = useStudyDay(overview && space.id)
-  const active = overview && sessions.find(s => !sessionProgress(s).complete)
+  const day = useStudyDay(space.id)
+  const { plan } = day
+  const active = sessions.find(s => !sessionProgress(s).complete)
+  const activeTask = active && plan?.tasks.find(t => t.sessionId === active.id && t.completed < t.count)
+  const showFirst = !sessions.length && (plan ? !plan.tasks.length && !plan.goals.some(g => g.days >= 0) &&
+    !plan.lessons?.next && !plan.cards?.due && !plan.cards?.fresh : day.error)
   const recent = sessions.filter(s => s !== active)
-  const records = useMemo(() => sessions.flatMap(session =>
-    session.items.map((item, position) => ({ ...item, session, position }))
-  ), [sessions])
-  const mistakes = overview && records.filter(isMistake).length
-  function openHistory(filter) {
-    historyPlaces.set(placeKey, { filter })
-    navigate('history')
-  }
+  const records = useMemo(() => sessions.flatMap(session => session.items), [sessions])
+
   return (
     <div className="report">
-      <div className="row spread report-heading">
-        <h1>{overview ? '学习概览' : '学习记录'}</h1>
-        <div className="row wrap report-actions">
-          <button className="link" onClick={() => navigate('trends')}>
-            <ChartNoAxesCombined />学习趋势与周报
-          </button>
-          <button className="link" onClick={() => navigate('causes')}>
-            <ListFilter />错因分析与追踪
-          </button>
-          <button className="link" onClick={() => navigate('cards')}><Layers />记忆卡片</button>
-          <button className="link" onClick={() => openLessons()}><GraduationCap />AI 新课</button>
-          {mistakes > 0 && (
-            <button className="link report-shortcut" onClick={() => openHistory('mistakes')}>
-              <NotebookTabs />错题 {mistakes}<ChevronRight />
-            </button>
-          )}
-          {overview && (
-            <button className={active || !sessions.length ? 'btn' : 'btn primary'} onClick={suggest}>
-              <Sparkles />
-              练习建议
-            </button>
-          )}
-          <button className={overview ? 'btn' : 'btn primary report-shortcut'} onClick={setup}>
-            <Plus />
-            新建练习
-          </button>
-        </div>
+      <div className="row spread">
+        <h1>今天</h1>
+        <button className="btn" onClick={setup}><Plus />新建练习</button>
       </div>
-      {!overview && <History places={historyPlaces} {...{ placeKey, records, resume, retry, busy }} />}
-      {overview && <StudyPlan {...{ day, sessions, ready, configureAI, busy, practice, resume, retry, recall, openLessons,
-        diagnose, returnGoal }} />}
-      {active && <ContinuePractice session={active} resume={resume} />}
-      {overview && !sessions.length && (day.error || day.plan && !day.plan.goals.some(g => g.days >= 0)) &&
-        <FirstPractice {...{ space, practice, example, navigate }} />}
-      {overview && records.length > 0 && <Statistics records={records} />}
-      {day.map && <Roadmap {...{ day, space, sessions, openSetup, openLessons, resume, exam, places, placeKey }}
+      {active && (plan || day.error) && !activeTask && <ContinuePractice session={active} resume={resume} />}
+      <StudyPlan {...{ day, sessions, active, activeTask, ready, configureAI, busy, practice, resume, retry, recall,
+        openLessons, diagnose, returnGoal }} />
+      {showFirst && <FirstPractice {...{ space, practice, example, navigate }} />}
+      {day.map && <Roadmap {...{ day, space, sessions, openSetup, openLessons, resume, exam, places, placeKey, mapRef }}
         material={id => material(id, day.reload)} />}
-      {overview && <PathStats sessions={sessions} />}
-      {overview && recent.length > 0 && (
+      {records.length > 0 && <Statistics {...{ records, navigate }} />}
+      <PathStats sessions={sessions} />
+      {recent.length > 0 && (
         <div>
           <div className="report-recent row spread">
             <h2>最近练习</h2>
-            <button className="link" onClick={() => openHistory('sessions')}>
+            <button className="link" onClick={() => navigate('history')}>
               全部记录
               <ChevronRight />
             </button>

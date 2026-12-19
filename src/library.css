@@ -349,11 +349,6 @@ details > .lib-content-tools {
   .lib-filters {
     flex-wrap: wrap;
   }
-  .lib-head .lib-actions {
-    display: grid;
-    width: 100%;
-    grid-template-columns: 1fr 1fr;
-  }
   .lib-search {
     flex-basis: 100%;
   }
@@ -403,6 +398,18 @@ details > .lib-content-tools {
   .lib-root select,
   .lib-root textarea {
     font-size: var(--type-16);
+  }
+}
+@media (any-pointer: coarse) {
+  .lib-head .btn, .lib-manage .segment button {
+    min-height: 44px;
+  }
+}
+@media (max-width: 21em) {
+  .lib-head .lib-actions {
+    display: grid;
+    width: 100%;
+    grid-template-columns: 1fr 1fr;
   }
 }
 @media (width < 20em) {

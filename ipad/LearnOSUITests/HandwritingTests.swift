@@ -138,7 +138,7 @@ final class HandwritingTests: XCTestCase {
         sample.tap()
         let touch = app.buttons["ink.draft.finger"]
         XCTAssertTrue(touch.waitForExistence(timeout: 12))
-        let header = web.buttons["学习概览"].firstMatch
+        let header = web.buttons["今天"].firstMatch
         let before = header.frame
         let top = app.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.3))
         top.press(forDuration: 0.1, thenDragTo: top.withOffset(CGVector(dx: 0, dy: 230)),
@@ -216,7 +216,7 @@ final class HandwritingTests: XCTestCase {
         second.press(forDuration: 0.15, thenDragTo: second.withOffset(CGVector(dx: 40, dy: 30)))
         snapshot("Inline")
         // Navigation must flush the native layer even without a Done button.
-        web.buttons["学习概览"].firstMatch.tap()
+        header.tap()
         XCTAssertTrue(touch.waitForNonExistence(timeout: 10))
         XCTAssertTrue(web.wait(for: \.frame, toEqual: fullPage, timeout: 5))
         web.buttons["新建练习"].firstMatch.tap()
@@ -226,9 +226,12 @@ final class HandwritingTests: XCTestCase {
         snapshot("Input")
         app.terminate()
         app.launch()
-        let practice = web.buttons["智能练习"]
-        XCTAssertTrue(practice.waitForExistence(timeout: 60))
-        practice.tap()
+        let learning = web.buttons["学习"]
+        XCTAssertTrue(learning.waitForExistence(timeout: 60))
+        learning.tap()
+        // Both Today and Learning can offer the same unfinished practice.
+        XCTAssertTrue(web.buttons["智能练习"].waitForExistence(timeout: 10))
+        web.buttons["继续练习"].tap()
         XCTAssertTrue(touch.waitForExistence(timeout: 10))
         XCTAssertTrue(replay.isEnabled)
         touch.tap()
@@ -276,7 +279,7 @@ final class HandwritingTests: XCTestCase {
         replay.tap()
         XCTAssertTrue(touch.waitForNonExistence(timeout: 8))
         snapshot("WideReplay")
-        web.buttons["学习概览"].firstMatch.tap()
+        header.tap()
         XCTAssertTrue(touch.waitForNonExistence(timeout: 10))
     }
 }

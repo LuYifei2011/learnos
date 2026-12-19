@@ -9,9 +9,7 @@ import { Monitor, Sun, Moon } from 'lucide-react'
 import { useDark, setTheme, themeSetting } from './theme'
 import {
   BookOpen,
-  LayoutGrid,
-  History,
-  PenLine,
+  ChartNoAxesCombined,
   ChevronDown,
   UserRound,
   Settings,
@@ -26,7 +24,6 @@ import {
   Layers,
   Sparkles,
   ListChecks,
-  MessagesSquare,
 } from 'lucide-react'
 import '@fontsource-variable/dm-sans'
 import './style.css'
@@ -40,10 +37,13 @@ import {
 import { Assistant } from './Assistant'
 import { useMaterialRefs } from './MaterialRefs'
 import { useAttachments } from './Attachments'
-import { Library, Preview } from './Library'
+import { Library, Preview, SpaceManagement } from './Library'
 import { AISettings, ChatGPTSignIn } from './AISettings'
 import { Practice } from './Practice'
 import { Report } from './Report'
+import { PracticeHome } from './PracticeHome'
+import { History } from './History'
+import { pages, titles, sectionFor, SectionNav } from './Navigation'
 import { WeekPlan } from './WeekPlan'
 import { needsReview } from '../shared/worksheet'
 import { usePageHistory } from './usePageHistory'
@@ -54,22 +54,34 @@ const StudyTrends = lazy(() => import('./StudyTrends').then(module => ({ default
 const MistakeCauses = lazy(() => import('./MistakeCauses'))
 const MemoryCards = lazy(() => import('./MemoryCards'))
 const Lessons = lazy(() => import('./Lessons'))
-const reports = { trends: '学习趋势与周报', causes: '错因分析与追踪', cards: '记忆卡片', lessons: 'AI 新课教学' }
 
-const pages = [
-  ['dashboard', LayoutGrid, '学习概览'],
-  ['practice', PenLine, '智能练习'],
-  ['library', BookOpen, '知识库'],
-  ['history', History, '学习记录'],
-  ['assistant', MessagesSquare, 'AI 助手'],
-]
+function Review({ page, sessions, navigate, ...actions }) {
+  const records = useMemo(() => sessions.flatMap(session =>
+    session.items.map((item, position) => ({ ...item, session, position }))
+  ), [sessions])
+  const mistakes = page === 'mistakes'
+  return (
+    <div className="report">
+      <div className="row spread">
+        <h1>{mistakes ? '错题列表' : '学习记录'}</h1>
+        {mistakes && <button className="btn" onClick={() => navigate('causes')}>
+          <ChartNoAxesCombined />错因分析
+        </button>}
+      </div>
+      <History mode={mistakes ? 'mistakes' : 'records'} records={records} {...actions} />
+    </div>
+  )
+}
+
 function App() {
   const dark = useDark()
   const [account, setAccount] = useState()
   const [spaceId, setSpaceId] = useState()
   const [page, setPage] = useState('dashboard')
+  const [visit, setVisit] = useState({})
   const [startRecall, setStartRecall] = useState(false)
   const [returnGoal, setReturnGoal] = useState()
+  const [showMap, setShowMap] = useState(false)
   const [lesson, setLesson] = useState()
   const [focus, setFocus] = useState(false)
   const [modal, setModal] = useState('')
@@ -95,8 +107,10 @@ function App() {
   const timeout = useRef()
   const noticeVersion = useRef(0)
   const actions = useRef()
-  const section = page === 'lessons' ? 'dashboard' : reports[page] ? 'history' : page
-  const pageTitle = reports[page] || pages.find(([key]) => key === page)[2]
+  const section = sectionFor(page)
+  const pageTitle = titles[page]
+  const answering = page === 'practice' && !!practice
+  const placeKey = account?.user.id + '/' + spaceId
   useEffect(() => {
     document.title = 'LearnOS · ' + pageTitle
   }, [pageTitle])
@@ -110,8 +124,8 @@ function App() {
   }, [menu])
   const user = account?.user
   const space = account?.spaces.find((s) => s.id === spaceId)
-  usePageHistory({
-    page, spaceId, userId: user?.id, spaces: account?.spaces, practice, busy, lessonId: lesson?.id,
+  const { origin, back } = usePageHistory({
+    page, visit, spaceId, userId: user?.id, spaces: account?.spaces, practice, busy, lessonId: lesson?.id,
     restore: (target) => run(async () => {
       await load(target.page, target.spaceId, account, target)
       setFocus(false)
@@ -159,26 +173,27 @@ function App() {
       setMaterials(await api('/spaces/' + id + '/materials'))
       setReference(null)
       setExamTarget(null)
-    } else if (next !== 'library' && !reports[next]) {
+    } else if (['dashboard', 'history', 'mistakes', 'practice'].includes(next)) {
       const list = await api('/study/' + id)
       if (next === 'practice') {
         const selected = list.find(s => s.id === target?.session)
         if (target?.studyLink && (!selected || target.position != null && !selected.items[target.position]))
           throw new Error('这条练习记录已不可用')
-        if (!list.length) setMaterials(await api('/spaces/' + id + '/materials'))
-        const session = selected || list[0]
-        const item = target?.session && session?.id === target.session && session.items[target.position]
+        const item = selected?.items[target?.position]
         // Never request an unopened position during navigation. Doing so could generate a new question.
-        setPractice(!session ? null : item && item.id !== session.currentId
-          ? await api('/practice/' + session.id + '/open', { position: target.position })
-          : await api('/practice/' + session.id))
+        setPractice(!selected ? null : item && item.id !== selected.currentId
+          ? await api('/practice/' + selected.id + '/open', { position: target.position })
+          : await api('/practice/' + selected.id))
       }
       setSessions(list)
     }
     localStorage.setItem('space/' + info.user.id, id)
     setAccount(info)
     setSpaceId(id)
+    if (next !== 'practice') setPractice(null)
+    setVisit(target?.visit || {})
     setStartRecall(!!target?.recall)
+    setShowMap(!!target?.map)
     setReturnGoal(next === 'dashboard' && page === 'practice' && id === spaceId && user?.id === info.user.id
       ? practice?.session.diagnosticGoalId : undefined)
     setLesson(next === 'lessons' ? target?.lesson || (target?.lessonId && { id: target.lessonId }) : undefined)
@@ -195,7 +210,7 @@ function App() {
       const saved = initial && history.state?.userId === info.user.id &&
         info.spaces.some(s => s.id === history.state.spaceId) ? history.state : null
       const selected = saved?.spaceId ?? localStorage.getItem('space/' + info.user.id)
-      const route = initial && [...Object.keys(reports), ...pages.map(([key]) => key)].find(key => location.hash === '#' + key)
+      const route = initial && Object.keys(titles).find(key => location.hash === '#' + key)
       const query = new URLSearchParams(location.search)
       await refreshAI()
       await load(route || 'dashboard', info.spaces.find((s) => s.id === selected)?.id || info.spaces[0].id, info, saved)
@@ -210,12 +225,18 @@ function App() {
     boot()
   }, [])
   function navigate(next, id = spaceId) {
-    if (page === next && id === spaceId) {
+    if (page === next && id === spaceId && !answering) {
       setMenu('')
       return
     }
     setFocus(false)
     run(() => load(next, id))
+  }
+  // “全部记录” and the overview counts link to an unfiltered list. Regular
+  // tab changes and Back keep the user's search and position.
+  function shortcut(next) {
+    if (next === 'history' || next === 'mistakes') historyPlaces.current.delete(placeKey + '/' + next)
+    navigate(next)
   }
   const configureAI = () => run(() => setModal('ai'))
   const register = () => run(() => setModal('account'))
@@ -262,6 +283,7 @@ function App() {
   function openExercise(view) {
     notify('')
     setPractice(view)
+    setVisit({})
     setPage('practice')
     setModal('')
   }
@@ -301,6 +323,15 @@ function App() {
     setFocus(false)
     notify('已提交 ' + session.items.length + ' 题 · ' + (adaptiveEndLabel(session) || '本组练习完成'))
   }
+  function focusMap(element) {
+    if (!element) return
+    element.focus({ preventScroll: true })
+    element.scrollIntoView({ block: 'start' })
+    setShowMap(false)
+  }
+  const mapRef = showMap ? focusMap : undefined
+  const returnPage = practice?.session.diagnosticGoalId ? 'dashboard' : origin || 'dashboard'
+  const report = returnPage === origin ? back : () => navigate('dashboard')
   const native = window.webkit?.messageHandlers?.learnOS
   const serverSettings = native && (
     <button className={error ? 'btn' : undefined} onClick={() => run(() => native.postMessage({ action: 'settings' }))}>
@@ -326,7 +357,7 @@ function App() {
     <>
       <header className="site-header" hidden={focus} inert={busy}>
         <div className="header-wrap">
-          <button className="brand" aria-label="LearnOS" title="学习概览" onClick={() => navigate('dashboard')}>
+          <button className="brand" aria-label="LearnOS" title="今天" onClick={() => navigate('dashboard')}>
             <img src="/mark.svg" alt="" />
             <span>LearnOS</span>
           </button>
@@ -426,15 +457,15 @@ function App() {
             {menu === 'space' && (
               <div className="popover">
                 {account.spaces.map((s) => (
-                  <button key={s.id} onClick={() => navigate(page, s.id)}>
+                  <button key={s.id} onClick={() => s.id === spaceId ? setMenu('') : navigate(page, s.id)}>
                     {s.personal ? <House /> : <UsersRound />}
                     {s.name}
                     {s.id === space.id && <Check className="ml blue" />}
                   </button>
                 ))}
-                <button onClick={() => navigate('library')}>
+                <button onClick={() => run(() => setModal('space'))} aria-haspopup="dialog">
                   <Layers />
-                  管理知识空间
+                  空间管理
                 </button>
               </div>
             )}
@@ -461,6 +492,7 @@ function App() {
         </div>
       </header>
       <main tabIndex={-1} className={'shell' + (focus ? ' focused' : '')}>
+        {!answering && !(page === 'lessons' && lesson?.id) && <SectionNav {...{ page, navigate, busy }} />}
         {page === 'practice' &&
           (practice ? (
             <Practice
@@ -471,35 +503,34 @@ function App() {
               menuOpen={Boolean(menu)}
               show={setPractice}
               completeSession={completeSession}
-              report={() => navigate('dashboard')}
+              report={report} reportLabel={titles[returnPage]}
             />
           ) : (
-            <Setup key={user.id + spaceId} {...{ spaceId, materials, provider, start, retry, example, configureAI }} blockNavigation={setBusy} />
+            <PracticeHome {...{ sessions, resume, setup, busy }} navigate={shortcut} ready={provider.ready}
+              suggest={() => openSetup(undefined, true)} example={() => run(example)} />
           ))}
         {page === 'library' && (
           <Library
             key={user.id + spaceId}
             places={libraryPlaces.current}
             ready={provider.ready}
-            {...{ user, space, register, configureAI, notify }}
+            {...{ user, space, notify }}
             ask={askMaterial}
             teach={teachMaterial}
-            spaces={account.spaces}
             practice={practiceMaterial}
-            refresh={async (id) => load('library', id || spaceId, await api('/me'))}
           />
         )}
         {page === 'assistant' && (
           <Assistant
-            key={spaceId + (reference || '')}
-            {...{ space, materials, setMaterials, provider, configureAI, reference, openSetup, openStudyItem, examTarget }}
-            showMap={() => navigate('dashboard')}
+            key={placeKey + (reference || '')}
+            {...{ space, visit, materials, setMaterials, provider, configureAI, reference, openSetup, openStudyItem, examTarget }}
+            showMap={() => run(() => load('dashboard', spaceId, account, { map: true }))}
           />
         )}
         {page === 'trends' && (
           <Suspense fallback={<p className="muted">正在打开周报…</p>}>
             <StudyTrends key={user.id + spaceId} {...{ spaceId, configureAI, busy, openSetup }} ready={provider.ready}
-              places={trendPlaces.current} placeKey={user.id + '/' + spaceId}
+              places={trendPlaces.current} placeKey={placeKey}
               openEvidence={target => openStudyItem({ spaceId, target })}
               adjustPlan={() => setModal('weekPlan')} />
           </Suspense>
@@ -507,40 +538,50 @@ function App() {
         {page === 'lessons' && (
           <Suspense fallback={<p className="muted">正在打开课堂…</p>}>
             <Lessons key={user.id + spaceId} ready={provider.ready} target={lesson} select={setLesson}
-              {...{ spaceId, navigate, openSetup, configureAI, material, notify }} />
+              back={origin ? back : () => navigate('practice')} returnLabel={titles[origin] || '智能练习'}
+              {...{ spaceId, visit, openSetup, configureAI, material, notify }} />
           </Suspense>
         )}
         {page === 'cards' && (
           <Suspense fallback={<p className="muted">正在打开记忆卡片…</p>}>
             <MemoryCards key={user.id + spaceId} ready={provider.ready}
-              {...{ spaceId, navigate, openSetup, startRecall, configureAI, notify }} />
+              {...{ spaceId, visit, navigate, openSetup, startRecall, configureAI, notify }} />
           </Suspense>
         )}
         {page === 'causes' && (
           <Suspense fallback={<p className="muted">正在整理错题…</p>}>
             <MistakeCauses key={user.id + spaceId} {...{ spaceId, busy, openSetup, navigate }}
-              places={causePlaces.current} placeKey={user.id + '/' + spaceId}
+              places={causePlaces.current} placeKey={placeKey}
               openEvidence={target => openStudyItem({ spaceId, target })}
               retry={itemIds => run(() => retry(itemIds))} />
           </Suspense>
         )}
-        {['dashboard', 'history'].includes(page) && (
+        {['history', 'mistakes'].includes(page) && (
+          <Review {...{ page, sessions, resume, busy, navigate, setup }}
+            places={historyPlaces.current} placeKey={placeKey + '/' + page}
+            retry={itemIds => run(() => retry(itemIds))} />
+        )}
+        {page === 'dashboard' && (
           <Report
             key={user.id + spaceId + page}
             places={mapPlaces.current}
-            historyPlaces={historyPlaces.current}
-            placeKey={user.id + '/' + spaceId}
-            {...{ page, sessions, resume, setup, navigate, space, material, exam, openSetup, openLessons, busy, configureAI }}
+            mapRef={mapRef}
+            placeKey={placeKey}
+            navigate={shortcut}
+            {...{ sessions, resume, setup, space, material, exam, openSetup, openLessons, busy, configureAI }}
             {...{ diagnose, returnGoal }}
             recall={() => run(() => load('cards', spaceId, account, { recall: true }))}
             ready={provider.ready}
-            suggest={() => openSetup(undefined, true)}
             retry={(itemIds, taskKey) => run(() => retry(itemIds, taskKey))}
             practice={(config, materialId, taskKey) => run(() => start(config, materialId, taskKey))}
             example={() => run(example)}
           />
         )}
       </main>
+      {modal === 'space' && (
+        <SpaceManagement {...{ user, space, notify, register }} personalId={account.spaces.find(s => s.personal).id}
+          refresh={async id => load(page, id, await api('/me'))} onClose={() => setModal('')} />
+      )}
       {modal === 'weekPlan' && <WeekPlan spaceId={spaceId} onClose={() => setModal('')} />}
       {modal === 'material' && (
         <Preview {...preview} ready={provider.ready} onClose={() => setModal('')} ask={askMaterial}
@@ -684,7 +725,7 @@ const PlanningOptions = lazy(() => import('./Planning').then(m => ({ default: m.
 const PlanPreview = lazy(() => import('./Planning').then(m => ({ default: m.PlanPreview })))
 const defaults = { subject: '', topic: '', level: '', kind: '', request: '', count: 10, target: 0, source: 'generate' }
 
-function Setup({ spaceId, materials, initial, provider, start, retry, example, onClose, configureAI, blockNavigation, suggestFirst }) {
+function Setup({ spaceId, materials, initial, provider, start, retry, example, onClose, configureAI, suggestFirst }) {
   const [config, setConfig] = useState({ ...defaults, ...initial })
   // Load on first use, then retain the choices while editing the form.
   const [suggesting, setSuggesting] = useState(suggestFirst || null)
@@ -813,14 +854,12 @@ function Setup({ spaceId, materials, initial, provider, start, retry, example, o
     if (busy || files.uploading) return
     setBusy(true)
     setError('')
-    blockNavigation?.(true)
     try {
       await action()
     } catch (e) {
       setError(e.message)
     } finally {
       setBusy(false)
-      blockNavigation?.(false)
     }
   }
   function submit(e) {
@@ -1089,15 +1128,10 @@ function Setup({ spaceId, materials, initial, provider, start, retry, example, o
       {!suggesting && form}
     </Suspense>
   )
-  return onClose ? (
+  return (
     <Modal title={title} action={toggle} onClose={() => !busy && onClose()}>
       {content}
     </Modal>
-  ) : (
-    <section className="setup-page">
-      <div className="row spread"><h1>{title}</h1>{toggle}</div>
-      {content}
-    </section>
   )
 }
 

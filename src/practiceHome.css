@@ -1,0 +1,17 @@
+.practice-home-heading > .row {
+  gap: 8px 18px;
+}
+.practice-home .link {
+  min-height: 44px;
+}
+@media (width < 24em) {
+  .practice-home-heading > .row {
+    gap: 8px;
+  }
+  .practice-home-heading .btn {
+    padding-inline: 10px;
+  }
+  .practice-home-heading .link svg {
+    display: none;
+  }
+}

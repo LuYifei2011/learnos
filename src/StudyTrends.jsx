@@ -401,7 +401,7 @@ export function StudyTrends({ spaceId, ready, configureAI, openEvidence, openSet
   return (
     <div className="study-trends">
       <div className="row spread wrap">
-        <h1>学习趋势与周报</h1>
+        <h1>趋势与周报</h1>
         <button className="btn" disabled={busy} onClick={adjustPlan}><SlidersHorizontal />调整下周计划</button>
       </div>
       {error && <div role="alert" className="row wrap">

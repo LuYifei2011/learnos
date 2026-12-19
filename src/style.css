@@ -473,15 +473,8 @@ body:has(.exercise-footer, .history-selection) .toast {
   font-weight: 600;
   box-shadow: 0 1px 3px #12142422;
 }
-.setup-page {
-  width: min(100%, 540px);
-  margin: 20px auto;
-}
-.setup-page :is(form, .practice-suggestions) {
-  margin-top: 16px;
-}
 @media (any-pointer: coarse) {
-  .modal-head > .link, .setup-page > .row > .link { min-height: 44px; }
+  .modal-head > .link { min-height: 44px; }
 }
 .setup-form .segment button {
   display: inline-flex;
@@ -529,12 +522,6 @@ body:has(.exercise-footer, .history-selection) .toast {
   justify-content: flex-end;
 }
 @media (max-width: 30em) {
-  .setup-page {
-    margin: 18px auto;
-  }
-  .setup-page h1 {
-    font-size: var(--type-20);
-  }
   .setup-foot {
     flex-direction: column;
     align-items: stretch;
@@ -638,7 +625,7 @@ body:has(.exercise-footer, .history-selection) .toast {
   color: var(--secondary);
   font-size: var(--type-14);
   font-weight: 500;
-  min-height: 34px;
+  min-height: 38px;
   padding: 5px 14px;
   border-radius: 8px;
   white-space: nowrap;
@@ -765,6 +752,7 @@ body:has(.exercise-footer, .history-selection) .toast {
   color: var(--muted);
   gap: 10px;
 }
+.topic svg { flex-shrink: 0; }
 .topic span {
   font-size: var(--type-15);
 }
@@ -1650,7 +1638,7 @@ div.blank-answer:focus-visible > .ink {
     margin-left: 20px;
   }
   .pages button {
-    font-size: var(--type-14);
+    padding-inline: 9px;
   }
   .space-select span {
     max-width: 90px;
@@ -1680,12 +1668,18 @@ div.blank-answer:focus-visible > .ink {
   }
   .pages button {
     gap: 5px;
-    padding-inline: 7px;
+    padding-inline: 8px;
   }
   .header-actions .sep,
   .space-select svg:first-child {
     display: none;
   }
+}
+@media (min-width: 46.25em) and (any-pointer: coarse) {
+  .pages button, .space-select { min-height: 44px; }
+}
+@media (min-width: 46.25em) and (max-width: 49em), (max-width: 28.4375em) {
+  .pages svg { display: none; }
 }
 @media (width < 46.25em) {
   :root {
@@ -1773,8 +1767,7 @@ div.blank-answer:focus-visible > .ink {
   .settings span,
   .save span,
   .study-tools .sep,
-  .clock svg,
-  .topic svg:last-child {
+  .clock svg {
     display: none;
   }
   .clock {
@@ -1877,7 +1870,6 @@ div.blank-answer:focus-visible > .ink {
   .space-select span {
     max-width: 64px;
   }
-  .pages svg,
   .topic span,
   .topic svg {
     display: none;

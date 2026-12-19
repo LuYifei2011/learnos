@@ -66,7 +66,7 @@ function validate(input, previous, nodes, today) {
     // Keep old selections visible when a textbook was removed, but never
     // accept arbitrary IDs by copying them from another space.
     const known = new Set(old?.topicIds)
-    check(topicIds.every(key => available.has(key) || known.has(key)), '考试范围已变化，请刷新学习概览再选择')
+    check(topicIds.every(key => available.has(key) || known.has(key)), '考试范围已变化，请刷新「今天」页面再选择')
     return { id, name: name.trim(), date, topicIds: [...new Set(topicIds)] }
   })
   return { ...hours, dayOverrides, goals: exams }
@@ -86,12 +86,12 @@ export function diagnosticPlan(db, userId, spaceId, input, readMap) {
     const { nodes } = readMap()
     const row = read.get(userId, spaceId)
     const goal = row && JSON.parse(row.settings).goals.find(g => g.id === goalId)
-    check(goal && goal.date >= format.format(Date.now()), '考试目标不存在或已过期，请刷新学习概览', 409)
+    check(goal && goal.date >= format.format(Date.now()), '考试目标不存在或已过期，请刷新「今天」页面', 409)
     const scope = new Set(goal.topicIds)
     const byId = new Map(nodes.map(n => [n.id, n]))
     const selected = topicIds.map(id => byId.get(id))
     check(selected.every(n => canSchedule(n) && scope.has(n.id) && !covered(n)),
-      '请选择考试范围内仍可安排且尚未覆盖的知识点，请刷新学习概览后重试', 409)
+      '请选择考试范围内仍可安排且尚未覆盖的知识点，请刷新「今天」页面后重试', 409)
     const subject = selected[0].subject
     check(selected.every(n => n.subject === subject), '每次摸底请选择同一学科的知识点')
     const topics = selected.map(n => n.topic)
@@ -110,7 +110,7 @@ export function diagnosticPlan(db, userId, spaceId, input, readMap) {
     // During generation a different tab can change the goal, mark a topic
     // unstudied, or cover it. Unrelated scheduling changes are harmless.
     verify() {
-      check(isDeepStrictEqual(initial, selection()), '考试目标已更新，请刷新学习概览后重试', 409)
+      check(isDeepStrictEqual(initial, selection()), '考试目标已更新，请刷新「今天」页面后重试', 409)
     },
   }
 }

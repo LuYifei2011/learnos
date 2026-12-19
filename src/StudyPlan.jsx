@@ -57,7 +57,7 @@ export function useStudyDay(spaceId) {
   return { ...data, error, reload, update }
 }
 
-function ExamGoal({ goal, edit, nodes, returning, select, sessions, resume, busy }) {
+function ExamGoal({ goal, edit, nodes, returning, select, sessions, resume, busy, active }) {
   const { name, date, phase, total, covered, weak, steady, days, excluded, missing } = goal
   const [expanded, setExpanded] = useState(returning)
   const heading = useRef()
@@ -81,7 +81,7 @@ function ExamGoal({ goal, edit, nodes, returning, select, sessions, resume, busy
           <b>{Math.round(covered / total * 100)}%</b>
         </div>
         <small>待巩固 {weak} · 近期稳定 {steady}</small>
-        {open && <button className="link" disabled={busy} onClick={() => resume(open)}>
+        {open && open !== active && <button className="link" disabled={busy} onClick={() => resume(open)}>
           继续{open.config.subject}摸底 · {sessionProgress(open).count} / {open.config.count} 题<ChevronRight />
         </button>}
         {total === covered && <small className="mastered">已覆盖全部可练考点</small>}
@@ -155,22 +155,26 @@ function taskAction(task, { ready, configureAI, practice, retry, resume, session
   return { text: '连接 AI', click: configureAI }
 }
 
-function TaskList({ tasks, exams, busy, ...actions }) {
+function TaskList({ tasks, exams, busy, active, activeTask, ...actions }) {
   const [expanded, setExpanded] = useState(false)
-  const next = tasks.find(t => t.completed < t.count)
+  const next = active ? activeTask : tasks.find(t => t.completed < t.count)
   const finished = tasks.filter(t => t.completed === t.count).sort((a, b) => b.last.at - a.last.at)
   const upcoming = tasks.filter(t => t.completed < t.count)
-  const preview = [...finished.slice(0, Math.max(1, 3 - upcoming.length)), ...upcoming].slice(0, 3)
+  // An in-progress task takes the place of the separate resume card. Keep it
+  // within the preview even if the assigned order would put it below the fold.
+  const ordered = activeTask ? [activeTask, ...tasks.filter(t => t !== activeTask)] : tasks
+  const preview = activeTask ? ordered.slice(0, 3) :
+    [...finished.slice(0, Math.max(1, 3 - upcoming.length)), ...upcoming].slice(0, 3)
   return (
     <div className="day-tasks">
-      {(expanded || tasks.length <= 3 ? tasks : preview).map(task => {
+      {(expanded || tasks.length <= 3 ? ordered : preview).map(task => {
         const { id, subject, topic, category, reason, count, completed, minutes, goalIds } = task
         const done = completed === count
         const { text, click } = taskAction(task, actions)
         const target = exams.length > 1 && exams.find(g => g.id === goalIds[0])
         return (
           <div className="day-task" key={id} data-done={done || undefined}>
-            {done ? <CheckCircle2 aria-label="已完成" size={20} /> : <span>{tasks.indexOf(task) + 1}</span>}
+            {done ? <CheckCircle2 aria-label="已完成" size={20} /> : <span>{ordered.indexOf(task) + 1}</span>}
             <div>
               <strong>{subject} · {topic}</strong>
               <small>{labels[category]} · {completed > 0 && completed + '/'}{count} 题 · 约 {minutes} 分钟
@@ -239,7 +243,7 @@ export function StudyPlan({ day, recall, openLessons, diagnose, returnGoal, ...a
           <button type="button" className="link" onClick={() => edit('')}><SlidersHorizontal />调整计划</button>
         </div>
       </div>
-      <div className="day-content">
+      {(tasks.length > 0 || exams.length > 0 || nodes.length > 0) && <div className="day-content">
         {!!exams.length && <aside>
           <h3 className="row"><Target size={17} />考试目标</h3>
           {exams.map(goal => <ExamGoal key={goal.id} goal={goal} nodes={nodes} edit={() => edit(goal.id)}
@@ -247,9 +251,8 @@ export function StudyPlan({ day, recall, openLessons, diagnose, returnGoal, ...a
         </aside>}
         {tasks.length ? <TaskList key={today} {...{ tasks, exams, ...actions }} /> :
           <p className="day-empty">{exams.length ? '考试范围内暂无可练考点，请检查考试范围和未学标记。'
-            : nodes.length ? '暂无可安排的练习，请检查学习地图中的未学标记。'
-              : '导入带知识点的资料或完成练习后，即可自动安排每日任务，也可以按考试范围备考。'}</p>}
-      </div>
+            : '暂无可安排的练习，请检查学习地图中的未学标记。'}</p>}
+      </div>}
       {lessons && <div className="day-cards row spread wrap">
         <div className="row wrap">
           <strong>AI 新课</strong>
@@ -264,7 +267,7 @@ export function StudyPlan({ day, recall, openLessons, diagnose, returnGoal, ...a
       </div>}
       {cards && <div className="day-cards row spread wrap">
         <div className="row wrap">
-          <strong>主动回忆</strong>
+          <strong>记忆卡片</strong>
           <small>到期 {cards.due} · 新卡 {cards.fresh} · 已自评 {cards.reviewed} 张</small>
           {cards.retryAt && <small>下次重试 {new Date(cards.retryAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}</small>}
         </div>

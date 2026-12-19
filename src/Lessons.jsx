@@ -19,12 +19,15 @@ function status(lesson) {
   return lessonSteps[lesson.stage]
 }
 
-function LessonList({ lessons, select, remove }) {
+function LessonList({ lessons, visit, select, remove }) {
   const [deleting, setDeleting] = useState()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const [filter, setFilter] = useState('')
-  const [limit, setLimit] = useState(10)
+  const [filter, setFilter] = useState(lessons.length > 5 ? visit.filter || '' : '')
+  const [limit, setLimit] = useState(visit.limit || 10)
+  useEffect(() => {
+    Object.assign(visit, { filter, limit })
+  }, [visit, filter, limit])
   const rows = lessons.filter(l => [l.subject, l.topic].join(' ').toLowerCase().includes(filter.trim().toLowerCase()))
     .sort((a, b) => Number(b.due) - Number(a.due))
   async function discard() {
@@ -158,7 +161,7 @@ function NewLesson({ initial, materials, lessons, path, spaceId, select, ready, 
   )
 }
 
-export default function Lessons({ spaceId, target, select, navigate, ...actions }) {
+export default function Lessons({ spaceId, visit, target, select, back, returnLabel, ...actions }) {
   const path = '/lessons/' + spaceId
   const [data, setData] = useState()
   const [error, setError] = useState('')
@@ -187,8 +190,8 @@ export default function Lessons({ spaceId, target, select, navigate, ...actions 
   return (
     <div className="lessons stack">
       <div className="row spread wrap">
-        <h1>AI 新课教学</h1>
-        <button className="link" onClick={() => navigate('dashboard')}><ArrowLeft />学习概览</button>
+        <h1>AI 新课</h1>
+        <button className="link" onClick={back}><ArrowLeft />返回{returnLabel}</button>
       </div>
       <p className="lesson-intro">先做一道诊断题，再跟着例题分步练习。独立作答后，明天的计划里会安排一道新题复测。</p>
       {error && <div role="alert" className="row wrap">
@@ -196,7 +199,7 @@ export default function Lessons({ spaceId, target, select, navigate, ...actions 
       </div>}
       {data ? <>
         <NewLesson initial={target} {...{ ...data, spaceId, path, reload, ...actions }} select={go} />
-        {!!data.lessons.length && <LessonList lessons={data.lessons} select={go} remove={remove} />}
+        {!!data.lessons.length && <LessonList visit={visit} lessons={data.lessons} select={go} remove={remove} />}
       </> : !error && <p className="muted">正在读取课程和教材…</p>}
     </div>
   )

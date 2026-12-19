@@ -6,14 +6,13 @@
 }
 .day-head {
   padding: 8px 20px;
-  border-bottom: 1px solid var(--line);
 }
 .day-head > .row { gap: 4px 18px; }
 .day-head h2 svg,
 .day-content h3 svg { color: var(--blue); }
 .day-head .link,
 .day-tasks .link { min-height: 40px; }
-.day-content { display: flex; }
+.day-content { display: flex; border-top: 1px solid var(--line); }
 .day-cards {
   border-top: 1px solid var(--line);
   padding: 6px 20px;

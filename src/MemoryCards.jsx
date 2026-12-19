@@ -263,10 +263,13 @@ function TopicFilter({ cards, initial, apply, close }) {
   )
 }
 
-function Library({ data, scope, setScope, navigate, start, manage }) {
-  const [query, setQuery] = useState('')
-  const [filter, setFilter] = useState('')
-  const [limit, setLimit] = useState(40)
+function Library({ data, visit, scope, setScope, navigate, start, manage }) {
+  const [query, setQuery] = useState(visit.query || '')
+  const [filter, setFilter] = useState(visit.filter || '')
+  const [limit, setLimit] = useState(visit.limit || 40)
+  useEffect(() => {
+    Object.assign(visit, { scope, query, filter, limit })
+  }, [visit, scope, query, filter, limit])
   const [picking, setPicking] = useState(false)
   const { subject, topics } = scope
   const subjects = [...new Set(data.cards.map(c => c.subject))].sort()
@@ -319,7 +322,7 @@ function Library({ data, scope, setScope, navigate, start, manage }) {
         <div>
           <div className="row spread wrap">
             <h2>近 7 天</h2>
-            <button className="link" onClick={() => navigate('trends')}><ChartNoAxesCombined />学习周报<ChevronRight /></button>
+            <button className="link" onClick={() => navigate('trends')}><ChartNoAxesCombined />趋势与周报<ChevronRight /></button>
           </div>
           {recent.length ? <>
             <Results rows={recent} />
@@ -368,10 +371,10 @@ function Library({ data, scope, setScope, navigate, start, manage }) {
   )
 }
 
-export default function MemoryCards({ spaceId, navigate, openSetup, startRecall, ready, configureAI, notify }) {
+export default function MemoryCards({ spaceId, visit, navigate, openSetup, startRecall, ready, configureAI, notify }) {
   const path = '/cards/' + spaceId
   const [data, setData] = useState()
-  const [scope, setScope] = useState({ subject: '', topics: [] })
+  const [scope, setScope] = useState(visit.scope || { subject: '', topics: [] })
   const { subject, topics } = scope
   const initial = { subject, ...cardTopicFields(topics) }
   const [error, setError] = useState('')
@@ -452,7 +455,7 @@ export default function MemoryCards({ spaceId, navigate, openSetup, startRecall,
         <button className="link" onClick={reload}><RefreshCw />重新加载</button>
       </div> : !data ? <p className="muted" role="status">正在读取卡片…</p> : null}
       {data && (data.cards.length ?
-        <Library {...{ data, scope, setScope, navigate }} start={(queue, free = false) => setSession({ queue, free })}
+        <Library {...{ data, visit, scope, setScope, navigate }} start={(queue, free = false) => setSession({ queue, free })}
           manage={setDetails} /> :
         <section className="card-empty stack">
           <Layers className="blue" size={34} />

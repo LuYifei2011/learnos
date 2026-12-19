@@ -304,7 +304,7 @@ export default function MistakeCauses({ spaceId, busy, places, placeKey, openEvi
   return (
     <div className="cause-page report" inert={busy}>
       <div className="row spread wrap">
-        <h1>错因分析与追踪</h1>
+        <h1>错因分析</h1>
         <div className="row wrap">
           {subjects.length > 0 && <select aria-label="错因学科" value={subject}
             onChange={e => choose('', null, e.target.value)}>
@@ -312,6 +312,7 @@ export default function MistakeCauses({ spaceId, busy, places, placeKey, openEvi
             {subjects.map(s => <option key={s}>{s}</option>)}
           </select>}
           <button className="link" onClick={() => setModal({ help: true })}><CircleHelp />统计说明</button>
+          <button className="btn" onClick={() => navigate('mistakes')}>错题列表</button>
         </div>
       </div>
       {error ? <div className="row wrap" role="alert">
@@ -345,7 +346,6 @@ export default function MistakeCauses({ spaceId, busy, places, placeKey, openEvi
             {...{ code, cell, openEvidence, place, mode, list }} change={key => choose(code, cell, subject, key)}
             clear={() => choose('')} edit={edit => setModal({ edit })} />
         </div>}
-      <button className="link" onClick={() => navigate('history')}>查看学习记录<ChevronRight /></button>
       {modal?.help && <Help close={close} />}
       {modal?.train && <Training group={modal.train} {...{ close, retry, openSetup }} />}
       {modal?.edit && <CauseEditor value={modal.edit.attribution} cause={modal.edit.cause} save={save} onClose={close}>

@@ -127,7 +127,7 @@ function outcome(item, submitted) {
 }
 
 export function Worksheet({
-  session, generation, state, events, position, unselected, open, close, submit, followup, original, report, children, busy, asking, error, grading,
+  session, generation, state, events, position, unselected, open, close, submit, followup, original, report, reportLabel, children, busy, asking, error, grading,
 }) {
   const [progress, setProgress] = useState(null)
   const selected = useRef()
@@ -247,7 +247,7 @@ export function Worksheet({
         {error && <p className="error" role="alert">{error}</p>}
         {done ? (
           <div className="row wrap">
-            <button className="btn" disabled={busy} onClick={report}>学习概览</button>
+            <button className="btn" disabled={busy} onClick={report}>返回{reportLabel}</button>
             {review > 0 && (
               <button className="btn primary ml" disabled={busy} onClick={followup}>补偿练习</button>
             )}

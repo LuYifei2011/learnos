@@ -1,4 +1,5 @@
 .roadmap {
+  scroll-margin-top: calc(var(--nav-height) + var(--header-inset, 0px) + 8px);
   min-width: 0;
   font-size: var(--type-14);
   border-top: 1px solid var(--line);

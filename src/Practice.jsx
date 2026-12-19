@@ -6,7 +6,7 @@ import {
   Timer,
   Pause,
   Play,
-  SlidersHorizontal,
+  Plus,
   ChevronRight,
   ChevronLeft,
   ChevronDown,
@@ -713,6 +713,7 @@ export function Practice({
   setup,
   resume,
   report,
+  reportLabel,
   followup,
   exam,
   showWorksheet,
@@ -1120,12 +1121,13 @@ export function Practice({
   function primaryLabel() {
     if (worksheet) return last || pendingGrade ? worksheetEnd : '下一题'
     if (!result) return failed ? '重试提交' : '提交答案'
-    if (nextIndex < 0) return session.diagnosticGoalId ? '查看考试进度' : '查看概览'
+    if (nextIndex < 0) return session.diagnosticGoalId ? '查看考试进度' : '返回' + reportLabel
     if (nextIndex !== position + 1) return '继续未答题'
     if (nextPhase === 'repair') return repairing ? '继续补练' : '开始补练'
     return nextPhase === 'return' ? '回主线验证' : '下一题'
   }
   const actionLabel = primaryLabel()
+  const topicTitle = (repairing && item.path.focus) || (worksheet && item.tags[0]) || config.topic || item.tags[0] || item.title
   const plainEnter = readOnly || q.mode === 'blanks'
   const showSuccess = (recentSuccess && status !== 'pending') || ['correct', 'opening', 'complete'].includes(operation)
   useAIOverlay({
@@ -1143,12 +1145,11 @@ export function Practice({
           : previousCorrect && '上一题回答正确，已进入第 ' + (position + 1) + ' 题'))}
       </span>
       <div className="practice-head" inert={busy}>
-        <button className={'topic' + (repairing ? ' repair-topic' : '')} onClick={setup} title={repairing ? item.path.focus : config.topic}>
+        <div className={'topic' + (repairing ? ' repair-topic' : '')} title={topicTitle}>
           <span>{repairing ? config.topic : item.subject || '综合'}</span>
           <ChevronRight size={16} />
-          <h1>{(repairing && item.path.focus) || (worksheet && item.tags[0]) || config.topic || item.tags[0] || item.title}</h1>
-          <ChevronDown size={17} />
-        </button>
+          <h1>{topicTitle}</h1>
+        </div>
         <div className="study-tools">
           <button
             className={'save ' + status}
@@ -1173,9 +1174,9 @@ export function Practice({
               <Pause size={15} fill="currentColor" />
             </button>
           )}
-          <button className="quiet settings" aria-label="练习设置" onClick={setup}>
-            <SlidersHorizontal />
-            <span>练习设置</span>
+          <button className="quiet settings" aria-label="新建练习" title="新建练习" onClick={setup}>
+            <Plus />
+            <span>新建练习</span>
           </button>
           <button
             className="quiet settings"
@@ -1460,7 +1461,7 @@ export function Practice({
         correction={item.correction} onClose={() => setModal('')}
         onSaved={message => {
           setModal('')
-          notify((message || '已保存记忆卡') + '，可从学习概览开始复习。')
+          notify((message || '已保存记忆卡') + '，可在「学习 → 记忆卡片」中复习。')
         }} />}
       {draft.recovery && (
         <Modal title="发现两份进度">
@@ -1494,7 +1495,7 @@ export function Practice({
               继续作答
             </button>
             <button className="btn" onClick={report}>
-              保存并返回学习概览
+              保存并返回{reportLabel}
             </button>
           </div>
         </Modal>
@@ -1547,7 +1548,7 @@ export function Practice({
       )}
       {modal === 'sheet' && worksheet && (
         <Worksheet
-          {...{ session, generation, state, events, position, busy, asking, report, unselected }}
+          {...{ session, generation, state, events, position, busy, asking, report, reportLabel, unselected }}
           close={() => setModal('')}
           open={i => i === position ? setModal('') : open(i)}
           grading={operation === 'worksheet'}

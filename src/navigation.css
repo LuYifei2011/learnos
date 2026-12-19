@@ -1,0 +1,47 @@
+.section-nav {
+  display: flex;
+  max-width: 1080px;
+  margin: 6px auto 0;
+  gap: clamp(12px, 2.4vw, 32px);
+  border-bottom: 1px solid var(--line);
+}
+.section-nav button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 46px;
+  padding: 6px 4px;
+  font-size: var(--type-15);
+  font-weight: 500;
+  color: var(--secondary);
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+}
+.section-nav button[aria-current] {
+  border-color: currentColor;
+  color: var(--blue);
+  font-weight: 650;
+}
+.section-nav + :is(.lessons, .memory-cards) {
+  max-width: 1080px;
+}
+@media (max-width: 36em) {
+  .section-nav {
+    margin-top: 0;
+    gap: 0;
+  }
+  .section-nav button {
+    flex: 1 1 0;
+    min-width: 0;
+    gap: 5px;
+    padding-inline: 0;
+    font-size: var(--type-14);
+  }
+  .section-nav + :is(.report, .lessons, .memory-cards, .study-trends) {
+    margin-top: 14px;
+  }
+}
+@media (max-width: 22em) {
+  .section-nav svg { display: none; }
+}

@@ -266,7 +266,7 @@ function Sources({ node, materials, sessions, resume, exam, material }) {
   )
 }
 
-function MapView({ day, openSetup, openLessons, exam, places, placeKey, ...actions }) {
+function MapView({ day, openSetup, openLessons, exam, places, placeKey, mapRef, ...actions }) {
   const data = day.map
   const place = places?.get(placeKey)
   const saved = place && data.nodes.some(n => (!place.subject || subjectLabel(n) === place.subject) &&
@@ -280,8 +280,8 @@ function MapView({ day, openSetup, openLessons, exam, places, placeKey, ...actio
   const book = overview ? '' : selectedBook
   const [groupKey, setGroupKey] = useState(saved?.groupKey || '')
   const [cursor, setCursor] = useState(saved?.cursor)
-  const [query, setQuery] = useState('')
-  const [status, setStatus] = useState('')
+  const [query, setQuery] = useState(saved?.query || '')
+  const [status, setStatus] = useState(saved?.status || '')
   const [selected, setSelected] = useState(saved?.selected || '')
   const [folds, setFolds] = useState(new Map())
   const toggleRef = useRef(null)
@@ -362,11 +362,11 @@ function MapView({ day, openSetup, openLessons, exam, places, placeKey, ...actio
   const chapterMaterials = inChapter && step.materials
   useEffect(() => {
     if (!data || !places || overview) return
-    if (onRoute) places.set(placeKey, {
-      subject, book, groupKey, selected: active?.id || selected, cursor: step && { key: step.key, id: step.node.id },
+    if (onRoute || subject || query || status || selected) places.set(placeKey, {
+      subject, book, groupKey, query, status, selected: active?.id || selected, cursor: step && { key: step.key, id: step.node.id },
     })
     else places.delete(placeKey)
-  }, [data, overview, onRoute, subject, book, groupKey, selected, active, step, places, placeKey])
+  }, [data, overview, onRoute, subject, book, groupKey, query, status, selected, active, step, places, placeKey])
   function searchIndex(value) {
     setGroupKey('')
     setQuery(value)
@@ -452,7 +452,7 @@ function MapView({ day, openSetup, openLessons, exam, places, placeKey, ...actio
   }
 
   return (
-    <section className="roadmap" data-fullscreen={fullscreen || undefined} aria-label="学习地图">
+    <section className="roadmap" ref={mapRef} tabIndex={-1} data-fullscreen={fullscreen || undefined} aria-label="学习地图">
       <div className="road-header">
         <h2>学习地图</h2>
         {nodes.length > 0 && (

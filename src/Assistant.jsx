@@ -152,7 +152,7 @@ function Turn({ pair, open, openSetup, children }) {
   )
 }
 
-export function Assistant({ space, materials, setMaterials, reference, provider, configureAI, openSetup, openStudyItem, examTarget, showMap }) {
+export function Assistant({ space, visit, materials, setMaterials, reference, provider, configureAI, openSetup, openStudyItem, examTarget, showMap }) {
   const path = '/assistant/' + space.id
   const [threads, setThreads] = useState([])
   const [thread, setThread] = useState()
@@ -169,13 +169,14 @@ export function Assistant({ space, materials, setMaterials, reference, provider,
   const [deleting, setDeleting] = useState()
   const [switching, setSwitching] = useState()
   const [error, setError] = useState('')
-  const [mode, setMode] = useState(examTarget?.new ? 'exam' : '')
+  const [mode, setMode] = useState(examTarget?.new ? 'exam' : visit.mode || '')
   const writable = space.role !== 'viewer'
   const analyzing = mode === 'exam'
   const organizing = mode === 'organize' && writable
   const target = useRef()
   const input = useRef()
   const conversation = useRef()
+  const restoreScroll = useRef(visit.scrollTop)
   const attempt = useRef()
   const busy = loading || !!pending || applying
   const files = useAttachments([], busy)
@@ -195,13 +196,22 @@ export function Assistant({ space, materials, setMaterials, reference, provider,
       .then(async list => {
         setThreads(list)
         if (examTarget?.threadId) await choose(examTarget.threadId, examTarget.requestId)
+        else if (visit.threadId && list.some(t => t.id === visit.threadId)) await choose(visit.threadId)
       })
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false))
   }, [path])
+  useEffect(() => {
+    if (!loading) Object.assign(visit, { threadId: thread?.id, mode })
+  }, [visit, thread?.id, mode, loading])
   useLayoutEffect(() => {
     const turns = conversation.current
     if (!turns) return
+    if (restoreScroll.current != null && thread?.id === visit.threadId) {
+      turns.parentElement.scrollTop = restoreScroll.current
+      restoreScroll.current = null
+      return
+    }
     const selected = target.current && [...turns.children].find(t => t.dataset.request === target.current)
     target.current = null
     const initial = selected?.querySelector('.exam-result') || turns.lastElementChild
@@ -414,7 +424,7 @@ export function Assistant({ space, materials, setMaterials, reference, provider,
               <h1>{analyzing ? '核对试卷与作答' : organizing ? '整理知识库' : '今天想学什么？'}</h1>
             </div>
           ) : (
-            <div className="assistant-scroll">
+            <div className="assistant-scroll" onScroll={e => { visit.scrollTop = e.currentTarget.scrollTop }}>
               <div className="assistant-turns" ref={conversation}>
                 {thread?.pairs.map((pair) => (
                   <Turn key={pair.requestId} {...{ pair, open, openSetup }}>

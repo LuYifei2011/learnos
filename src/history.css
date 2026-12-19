@@ -1,6 +1,13 @@
 .history { min-width: 0; container: history / inline-size; }
+.history-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px 16px;
+}
 .history-search {
   display: grid;
+  flex: 1;
+  min-width: 0;
   grid-template-columns: minmax(0, 1fr) minmax(9rem, 20%);
   gap: 10px;
 }
@@ -25,23 +32,30 @@
 .history-search .iconBtn { position: absolute; right: 4px; }
 .history-filters {
   display: flex;
+  align-items: center;
   flex-wrap: wrap;
   gap: 4px;
-  margin-top: 12px;
 }
-.history-filters button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  padding: 6px 12px;
+.history-filters > button {
+  padding: 6px 14px;
   min-height: 38px;
   font-size: var(--type-14);
   color: var(--secondary);
   border-radius: 8px;
 }
 .history-filters button:disabled { color: var(--muted); opacity: .6; }
-.history-filters button:enabled:hover { background: var(--hover); }
+.history-filters button:enabled:not([aria-pressed=true]):hover { background: var(--hover); }
+.history-condition {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 8px;
+  max-width: 100%;
+}
+.history-condition:has(button) select {
+  color: var(--blue);
+  border-color: var(--blue);
+}
 .history-tools, .history-selection {
   display: flex;
   align-items: center;
@@ -99,19 +113,15 @@
 .history-selection .link:disabled { color: var(--muted); }
 .history-selection .link[aria-pressed=true] svg { transform: rotate(90deg); }
 .history-more { display: flex; margin: 16px auto; }
-@media (pointer: coarse) {
-  .history button { min-height: 44px; }
+@media (any-pointer: coarse) {
+  .history :is(button, select, .history-pending) { min-height: 44px; }
 }
-@media (max-width: 56.25em) {
-  .history-filters button { flex: 1 0 auto; }
+@container history (width < 52em) {
+  .history-controls { flex-direction: column; align-items: stretch; }
+  .history-condition { margin-left: auto; }
 }
 @media (width < 46.25em) {
-  .history-filters {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 2px;
-  }
-  .history-filters button { padding-inline: 2px; gap: 5px; }
+  .history-filters > button { padding-inline: 8px; }
   .history-search { grid-template-columns: minmax(0, 1fr) minmax(0, 30%); gap: 6px; }
   .history-search select { padding-left: 8px; padding-right: 27px; background-position: right 6px center; }
   .history-tools .row { gap: 8px; }
@@ -122,11 +132,12 @@
 }
 @container history (width < 22em) {
   .history-search { grid-template-columns: minmax(0, 1fr); }
+  .history-condition { width: 100%; }
+  .history-condition select { flex: 1; }
   .history-verdict { max-width: 6rem; }
   .history-selection .btn { padding-inline: 10px; }
   .history-selection svg { display: none; }
 }
 @container history (width < 18em) {
-  .history-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .history-selection .link { padding-inline: 0; }
 }

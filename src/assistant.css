@@ -416,16 +416,6 @@
 .study-results li svg { flex-shrink: 0; color: var(--blue); }
 .study-results li button:hover { background: var(--hover); }
 .study-results summary { padding: 6px; color: var(--blue); }
-@media (min-width: 56.3125em) and (max-width: 64.375em) {
-  .pages button {
-    padding-inline: 8px;
-  }
-}
-@media (min-width: 46.25em) and (max-width: 51.375em), (max-width: 28.4375em) {
-  .pages svg {
-    display: none;
-  }
-}
 @media (max-width: 50em) {
   .assistant-page > aside {
     display: none;
