@@ -127,6 +127,7 @@ final class InkSurface: UIView, PKCanvasViewDelegate, PKToolPickerObserver {
     let toolbar = InkToolbar()
     var onChange: ((PKDrawing) -> Void)?
     var onScroll: ((CGFloat) -> Void)?
+    var onTap: ((CGPoint) -> Void)?
     var drawing: PKDrawing { canvas.drawing }
     // PencilKit's scrollable tile space starts at zero. Keep the previous
     // paper origin in the middle without moving any strokes while scrolling.
@@ -154,6 +155,9 @@ final class InkSurface: UIView, PKCanvasViewDelegate, PKToolPickerObserver {
     private var lastDrawing: PKDrawing
     private var viewport = CGSize.zero
     private let scroll = UIPanGestureRecognizer()
+    // A non-nil list means the normal answering view is still interactive.
+    private var questionExclusions: [CGRect]?
+    private let answerTap = UITapGestureRecognizer()
     let shapeButton = UIButton(type: .system)
     private let shapeDrag = ShapeDrag()
     private var shape: InkShape?
@@ -212,6 +216,12 @@ final class InkSurface: UIView, PKCanvasViewDelegate, PKToolPickerObserver {
             scroll.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
             scroll.addTarget(self, action: #selector(scrollQuestion))
             addGestureRecognizer(scroll)
+            if kind == "question" {
+                answerTap.isEnabled = false
+                answerTap.allowedTouchTypes = [UITouch.TouchType.direct, .indirectPointer].map { NSNumber(value: $0.rawValue) }
+                answerTap.addTarget(self, action: #selector(tapQuestion))
+                addGestureRecognizer(answerTap)
+            }
         }
         canvas.delegate = self
         let hover = UIHoverGestureRecognizer(target: self, action: #selector(hovered(_:)))
@@ -344,7 +354,25 @@ final class InkSurface: UIView, PKCanvasViewDelegate, PKToolPickerObserver {
         refreshCompass()
     }
 
+    func setQuestionExclusions(_ rects: [CGRect]?) {
+        guard kind == "question" else { return }
+        let changed = (questionExclusions == nil) != (rects == nil)
+        questionExclusions = rects
+        guard changed else { return }
+        answerTap.isEnabled = rects != nil
+        if rects != nil {
+            // Collapsing the drawing tools must always restore finger input.
+            if allowsFinger { toggleFinger() }
+            if shape != nil { selectShape(nil) }
+            if picker.isRulerActive { picker.isRulerActive = false }
+            if !(selectedTool is PKInkingTool) { select(.pen) }
+            canvas.tool = selectedTool
+            if canvas.isFirstResponder { canvas.resignFirstResponder() }
+        }
+    }
+
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        if questionExclusions?.contains(where: { $0.contains(point) }) == true { return nil }
         if kind != "draft", canvas.drawingPolicy == .pencilOnly {
             if event?.type == .scroll { return nil }
             if let touch = event?.allTouches?.first(where: { $0.phase == .began }), touch.type != .pencil {
@@ -354,8 +382,12 @@ final class InkSurface: UIView, PKCanvasViewDelegate, PKToolPickerObserver {
         return super.hitTest(point, with: event)
     }
 
-    // UIKit can hit-test before populating allTouches. Forward finger drags in
-    // that case without making a Pencil stroke compete with the web scroller.
+    // UIKit can hit-test before populating allTouches. Forward finger taps
+    // and drags only in that case. The recognizers never accept the Pencil.
+    @objc private func tapQuestion() {
+        onTap?(answerTap.location(in: canvas))
+    }
+
     @objc private func scrollQuestion() {
         let dy = scroll.translation(in: self).y
         scroll.setTranslation(.zero, in: self)
@@ -377,7 +409,8 @@ final class InkSurface: UIView, PKCanvasViewDelegate, PKToolPickerObserver {
             } else {
                 picker.setVisible(fullScreen, forFirstResponder: canvas)
             }
-            if kind != "blank" { activate() }
+            // A passive overlay mustn't steal keyboard focus from an answer.
+            if kind != "blank", questionExclusions == nil { activate() }
         } else {
             if shape != nil { selectShape(nil) }
             if #available(iOS 26.0, *) {
@@ -394,7 +427,7 @@ final class InkSurface: UIView, PKCanvasViewDelegate, PKToolPickerObserver {
     }
 
     @objc private func hovered(_ gesture: UIHoverGestureRecognizer) {
-        if gesture.state == .began { activate() }
+        if gesture.state == .began, questionExclusions == nil { activate() }
     }
 
     func activate() {

@@ -32,6 +32,7 @@ final class StudyController: UIViewController, UIScrollViewDelegate, WKNavigatio
     private lazy var browserBottom = browser.bottomAnchor.constraint(equalTo: view.bottomAnchor)
     private var compactInputVisible = false
     private let spinner = UIActivityIndicatorView(style: .large)
+    private var lastRestart: TimeInterval?
     private let handlers = ["learnOS", "learnOSInk", "learnOSNotice", "learnOSSketch"]
     private weak var sketch: SketchController?
     private let notice = StudyNotice()
@@ -53,6 +54,9 @@ final class StudyController: UIViewController, UIScrollViewDelegate, WKNavigatio
         for name in handlers {
             browser.configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: name)
         }
+        // The question surface supports direct Pencil input, reflow and floating panes.
+        browser.configuration.userContentController.addUserScript(WKUserScript(
+            source: "window.learnOSInstantInk = true", injectionTime: .atDocumentStart, forMainFrameOnly: true))
         NotificationCenter.default.addObserver(self, selector: #selector(backup),
             name: UIApplication.willResignActiveNotification, object: nil)
         browser.scrollView.delegate = self
@@ -209,7 +213,14 @@ final class StudyController: UIViewController, UIScrollViewDelegate, WKNavigatio
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         clearSurfaces()
         dismiss(animated: false)
-        site.failed("页面已停止运行。重新连接后，回到原题可继续未完成的手写。")
+        let now = ProcessInfo.processInfo.systemUptime
+        if let lastRestart, now - lastRestart < 30 {
+            site.failed("页面多次停止运行。请重新连接以恢复练习。")
+            return
+        }
+        lastRestart = now
+        spinner.startAnimating()
+        webView.load(URLRequest(url: site.server.url, cachePolicy: .reloadIgnoringLocalCacheData))
     }
 
     func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
@@ -319,6 +330,7 @@ final class StudyController: UIViewController, UIScrollViewDelegate, WKNavigatio
         case "flush": return try surface.flush(automatic: body["automatic"] as? Bool == true)
         case "ack": surface.acknowledge(body)
         case "remove":
+            if body["waitForLift"] as? Bool == true && surface.isDrawing { return ["drawing": true] }
             defer { surfaces.removeValue(forKey: token)?.remove() }
             return try surface.flush()
         default: throw InkSession.Failure.invalid

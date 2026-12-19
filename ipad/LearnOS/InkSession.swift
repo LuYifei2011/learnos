@@ -6,7 +6,24 @@ import WebKit
 // Clip a native surface to its visible DOM scrollport without moving the
 // drawing's origin or intercepting touches that belong to the web view.
 private final class InkClip: UIView {
+    // PencilKit and WKWebView are siblings. A CSS z-index alone cannot make
+    // the windows visible or pass taps through to the web content below.
+    private var windows = [CGRect]()
+
+    func uncover(_ frames: [CGRect]) {
+        windows = frames.filter { $0.intersects(frame) }.map { $0.offsetBy(dx: -frame.minX, dy: -frame.minY) }
+        guard !windows.isEmpty else { layer.mask = nil; return }
+        var path = CGPath(rect: bounds, transform: nil)
+        for window in windows {
+            path = path.subtracting(CGPath(roundedRect: window, cornerWidth: 14, cornerHeight: 14, transform: nil))
+        }
+        let mask = CAShapeLayer()
+        mask.path = path
+        layer.mask = mask
+    }
+
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        if windows.contains(where: { $0.contains(point) }) { return nil }
         let hit = super.hitTest(point, with: event)
         return hit === self ? nil : hit
     }
@@ -47,6 +64,7 @@ final class InkSession {
     private var export = InkExport.Page()
     private var outstanding: [String: Any]?
     private var timer: Task<Void, Never>?
+    var isDrawing: Bool { surface.isDrawing }
 
     init(token: String, body: [String: Any], server: ServerAddress, browser: WKWebView, pickers: InkPickers) throws {
         guard let host = browser.superview,
@@ -79,6 +97,15 @@ final class InkSession {
                   let data = Data(base64Encoded: encoded) else { throw Failure.missing }
             drawing = try PKDrawing(data: data)
         }
+        // An interrupted edit matches the current layout via its checkpoint
+        // base. Only the acknowledged archive is in the journal's old layout.
+        if layer == "question", let source = drawing, archive?.recovered != true,
+           let placements = body["placements"] as? [[CGFloat]] {
+            guard let moved = try? InkExport.reflow(source, placements: placements, width: width, height: height) else {
+                throw Failure.missing
+            }
+            drawing = moved
+        }
         surface = InkSurface(layer: layer, width: width, height: height, drawing: drawing ?? PKDrawing(), dark: dark,
                              position: layer == "draft" ? archive?.position : nil,
                              picker: pickers.picker(for: archive == nil ? "sketch" : layer))
@@ -91,6 +118,7 @@ final class InkSession {
             host.addSubview(clip)
         }
         surface.onScroll = { [weak self] distance in self?.signal(distance) }
+        surface.onTap = { [weak self] point in self?.signal(tap: point) }
         surface.onChange = { [weak self] _ in self?.schedule() }
         if archive?.recovered == true { schedule() }
     }
@@ -112,18 +140,28 @@ final class InkSession {
         guard let browser, let viewport = body["viewport"] as? CGFloat, viewport >= 1,
               let dark = body["dark"] as? Bool else { throw Failure.invalid }
         let scale = browser.bounds.width / viewport
-        func rect(_ field: String) throws -> CGRect {
-            guard let r = body[field] as? [CGFloat], r.count == 4,
+        func rect(_ values: Any?) throws -> CGRect {
+            guard let r = values as? [CGFloat], r.count == 4,
                   r.allSatisfy({ abs($0) < 1_000_000 }), r[2] >= 0, r[3] >= 0,
                   r[2] * scale < 32768, r[3] * scale < 32768 else { throw Failure.invalid }
             return CGRect(x: browser.frame.minX + r[0] * scale, y: browser.frame.minY + r[1] * scale,
                           width: r[2] * scale, height: r[3] * scale)
         }
-        let visible = try rect("clip").intersection(browser.frame)
+        let visible = try rect(body["clip"]).intersection(browser.frame)
+        let exclusions = try (body["exclusions"] as? [[CGFloat]])?.map { r in
+            guard r.count == 4, r.allSatisfy({ abs($0) < 1_000_000 }), r[2] >= 0, r[3] >= 0 else {
+                throw Failure.invalid
+            }
+            return CGRect(x: r[0] * scale, y: r[1] * scale, width: r[2] * scale, height: r[3] * scale)
+        }
+        surface.setQuestionExclusions(exclusions)
         surface.setDark(dark)
-        board.place(surface, frame: try rect("board"), within: visible)
+        board.place(surface, frame: try rect(body["board"]), within: visible)
+        let windows = try (body["windows"] as? [[CGFloat]] ?? []).prefix(2).map { try rect($0) }
+        board.uncover(windows)
         surface.setOnscreen(!board.isHidden)
-        tools.place(surface.toolbar, frame: try rect("tools"), within: try rect("toolClip").intersection(browser.frame))
+        tools.place(surface.toolbar, frame: try rect(body["tools"]), within: try rect(body["toolClip"]).intersection(browser.frame))
+        tools.uncover(windows)
     }
 
     func remove() {
@@ -134,9 +172,10 @@ final class InkSession {
         tools.removeFromSuperview()
     }
 
-    private func signal(_ scroll: CGFloat = 0) {
-        browser?.callAsyncJavaScript("window.learnOSInkChanged?.(token, scroll)",
-                                     arguments: ["token": token, "scroll": scroll],
+    private func signal(_ scroll: CGFloat = 0, tap: CGPoint? = nil) {
+        let point: Any = tap.map { [$0.x, $0.y] as Any } ?? NSNull()
+        browser?.callAsyncJavaScript("window.learnOSInkChanged?.(token, scroll, tap)",
+                                     arguments: ["token": token, "scroll": scroll, "tap": point],
                                      in: nil, in: .page, completionHandler: nil)
     }
 

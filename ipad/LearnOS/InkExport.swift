@@ -57,6 +57,41 @@ enum InkExport {
         return try page.export(drawing, width: width, height: height).strokes
     }
 
+    // Each placement projects a journal stroke from its saved question layout
+    // into the new one. Compose in page space, preserving the original nib,
+    // control points, lasso transform and stroke-local eraser mask.
+    static func reflow(_ drawing: PKDrawing, placements: [[CGFloat]], width: Double, height: Double) throws -> PKDrawing {
+        var source = drawing.strokes
+        guard (1...8192).contains(width), (1...8192).contains(height),
+              source.count <= 4096, placements.count <= source.count else { throw Failure.invalid }
+        if source.count != placements.count {
+            // A completely masked stroke may still exist in PKDrawing. Match
+            // convert's visibility test before indexing by journal position.
+            let page = CGRect(x: 0, y: 0, width: 8192, height: 8192)
+            var points = 180_000
+            var commands = 40_000
+            source = try source.filter { stroke in
+                guard stroke.mask != nil else { return true }
+                return try !convert([stroke], paper: page, remaining: &points, commands: &commands).isEmpty
+            }
+            guard source.count == placements.count else { throw Failure.invalid }
+        }
+        let moved = try zip(source, placements).map { stroke, placement in
+            guard placement.count == 3, (1.0 / 64...64).contains(placement[0]),
+                  abs(placement[1]) <= 8192 * 65, abs(placement[2]) <= 8192 * 65 else { throw Failure.invalid }
+            let projection = CGAffineTransform(a: placement[0], b: 0, c: 0, d: placement[0],
+                                               tx: placement[1], ty: placement[2])
+            var copy = stroke
+            copy.transform = stroke.transform.concatenating(projection)
+            return copy
+        }
+        let result = PKDrawing(strokes: moved)
+        // Reject a clipped-away mark or an unexportable enlargement before
+        // accepting any edits in this layout.
+        guard try strokes(result, width: width, height: height).count == placements.count else { throw Failure.invalid }
+        return result
+    }
+
     private static func convert(_ strokes: ArraySlice<PKStroke>, paper: CGRect,
                                 remaining: inout Int, commands: inout Int) throws -> [[String: Any]] {
         return try strokes.compactMap { stroke in

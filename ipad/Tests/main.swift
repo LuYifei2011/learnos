@@ -129,6 +129,29 @@ precondition(abs((clip["bounds"] as! [Double])[1] - 22) < 0.01)
 let erased = try maskedExport(NSBezierPath(rect: NSRect(x: 0, y: 7, width: 10, height: 5)))
 precondition(erased.isEmpty)
 
+// A line break moves two marks by different amounts. A fully erased stroke
+// in the archive must not shift which mark receives the next placement.
+var hidden = stroke
+hidden.mask = NSBezierPath(rect: NSRect(x: 0, y: 7, width: 10, height: 5))
+var partial = stroke
+partial.mask = mask
+let question = PKDrawing(strokes: [pencil, hidden, partial])
+let reflowed = try InkExport.reflow(question, placements: [[1, 10, 20], [0.5, 10, 40]], width: 60, height: 125)
+let reopened = try PKDrawing(data: reflowed.dataRepresentation())
+precondition(reopened.strokes.first?.ink.inkType == .pencil && reopened.strokes.last?.mask != nil)
+let relocated = try InkExport.strokes(reopened, width: 60, height: 125)
+precondition(relocated.count == 2)
+precondition((relocated[0]["points"] as! [[Double]]).last!.prefix(2) == [20, 20])
+precondition((relocated[1]["points"] as! [[Double]]).first!.prefix(2) == [35, 50])
+let movedClip = maskRegion(relocated[1]["clip"] as! [String: Any])
+precondition(movedClip.contains(CGPoint(x: 35, y: 52.5), using: rule))
+precondition(!movedClip.contains(CGPoint(x: 35, y: 55), using: rule))
+precondition(question.strokes.last?.transform == stroke.transform)
+for invalid: [[CGFloat]] in [[], [[0, 0, 0]], [[1, .nan, 0]], [[1, 120, 10]]] {
+    let discarded = try? InkExport.reflow(drawing, placements: invalid, width: 100, height: 100)
+    precondition(discarded == nil)
+}
+
 // The centered draft canvas allows writing either side of the initial page.
 // Its native offset must disappear from the journal, including a moved mask.
 var left = stroke
