@@ -4,7 +4,8 @@ import { calendar } from './studyPlan.js'
 import { scheduleFor } from './cardSchedule.js'
 import { recallHistory } from './recallHistory.js'
 import { shiftDate } from '../shared/studyDays.js'
-import { cardKinds, marker, ratings } from '../shared/cards.js'
+import { cardKey, cardKinds, marker, maxCardBatch, ratings } from '../shared/cards.js'
+import { generateCards } from './cardGeneration.js'
 
 function check(ok, message, status = 400) {
   if (!ok) throw Object.assign(new Error(message), { status })
@@ -39,7 +40,7 @@ function content(core, userId, input) {
   return card
 }
 
-export function initCards(app, db, core) {
+export function initCards(app, db, core, ai) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS memory_cards (
       id TEXT PRIMARY KEY, userId TEXT NOT NULL, spaceId TEXT NOT NULL, data TEXT NOT NULL,
@@ -57,6 +58,12 @@ export function initCards(app, db, core) {
   const columns = 'id,data,createdAt,revision,lastAt,rating,days'
   const read = db.prepare('SELECT ' + columns + ' FROM memory_cards WHERE userId=? AND spaceId=? AND id=?')
   const list = db.prepare('SELECT ' + columns + ' FROM memory_cards WHERE userId=? AND spaceId=? ORDER BY createdAt DESC')
+  const insert = db.prepare('INSERT INTO memory_cards (id,userId,spaceId,data,createdAt,revision) VALUES (?,?,?,?,?,1)')
+  function create(req, data) {
+    const id = randomUUID()
+    insert.run(id, req.user.id, req.params.spaceId, JSON.stringify(data), Date.now())
+    return id
+  }
   function find(req) {
     const row = read.get(req.user.id, req.params.spaceId, req.params.id)
     check(row, '卡片已删除或无法访问，请刷新卡片列表', 404)
@@ -82,11 +89,35 @@ export function initCards(app, db, core) {
     res.json({ cards, today, now, recent })
   })
   app.post(path, (req, res) => {
-    const data = content(core, req.user.id, req.body?.card)
-    const id = randomUUID()
-    db.prepare('INSERT INTO memory_cards (id,userId,spaceId,data,createdAt,revision) VALUES (?,?,?,?,?,1)')
-      .run(id, req.user.id, req.params.spaceId, JSON.stringify(data), Date.now())
+    const id = create(req, content(core, req.user.id, req.body?.card))
     res.status(201).json(card(read.get(req.user.id, req.params.spaceId, id)))
+  })
+  app.post(path + '/generate', async (req, res) => {
+    const cards = await generateCards(core, ai, req.user.id, req.params.spaceId, req.body,
+      input => content(core, req.user.id, input))
+    res.json({ cards })
+  })
+  app.post(path + '/batch', (req, res) => {
+    const { cards } = req.body || {}
+    check(Array.isArray(cards) && cards.length && cards.length <= maxCardBatch, '请选择 1–' + maxCardBatch + ' 张卡片')
+    // A second device or a lost response can make the preview stale. Check
+    // again in the same transaction, preserving the original review schedule.
+    const saved = core.transaction(() => {
+      const seen = new Set()
+      const rows = db.prepare('SELECT data FROM memory_cards WHERE userId=? AND spaceId=?')
+      for (const row of rows.iterate(req.user.id, req.params.spaceId)) seen.add(cardKey(JSON.parse(row.data)))
+      let count = 0
+      for (const input of cards) {
+        const data = content(core, req.user.id, input)
+        const key = cardKey(data)
+        if (seen.has(key)) continue
+        seen.add(key)
+        create(req, data)
+        count++
+      }
+      return count
+    })
+    res.json({ saved, skipped: cards.length - saved })
   })
   app.get(path + '/:id/reviews', (req, res) => {
     const row = find(req)

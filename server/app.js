@@ -39,7 +39,7 @@ export function createApp(dataDir, provider = initAI) {
   const ai = provider(app, db, dataDir, core)
   Object.assign(core, initPractice(app, db, core, ai))
   initAssistant(app, db, core, ai)
-  initCards(app, db, core)
+  initCards(app, db, core, ai)
   initRoadmap(app, db, core, ai)
   initStudyTrends(app, db, core, ai)
   initMistakeCauses(app, db, core)

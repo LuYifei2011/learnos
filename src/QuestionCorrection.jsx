@@ -12,7 +12,7 @@ const verdicts = { valid: '未发现问题', issue: '发现问题', uncertain: '
 const answerText = value => Array.isArray(value) ? value.join('、') : value
 const gradeText = correct => correct == null ? '待核对' : correct ? '正确' : '错误'
 
-function Sources({ item, spaceId }) {
+function Sources({ item, spaceId, ready }) {
   const refs = item.materialId ? [{ id: item.materialId, title: item.title }] : item.references || []
   const [source, setSource] = useState()
   const [error, setError] = useState('')
@@ -50,7 +50,7 @@ function Sources({ item, spaceId }) {
         ? <button className="link" key={id} disabled={loading} onClick={() => open(id)}>{title}<ChevronRight /></button>
         : <small key={id}>{title}</small>)}
       {error && <small role="alert" className="error">{error}</small>}
-      {source && <Preview item={source} onClose={() => setSource(null)} />}
+      {source && <Preview item={source} ready={ready} onClose={() => setSource(null)} />}
     </details>
   )
 }
@@ -156,7 +156,7 @@ export function QuestionCorrection({ item, spaceId, ready, configureAI, save, on
     <EditorModal title="题目纠错" hasChanges={dirty} onClose={pending ? undefined : onClose}>
       <fieldset disabled={!!pending} className="correction stack">
         <div className="row spread wrap">
-          <Sources {...{ item, spaceId }} />
+          <Sources {...{ item, spaceId, ready }} />
           {prior && <small className={item.excluded ? 'review' : 'muted'}>
             {open ? '待处理' : '已解决'} · {item.excluded ? '不计学情' : '计入学情'} · {studyDate.format(prior.at)}
           </small>}

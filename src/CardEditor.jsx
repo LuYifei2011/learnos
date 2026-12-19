@@ -1,5 +1,5 @@
-import { useRef, useState } from 'react'
-import { Eye, ImagePlus, SquareDashed } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { Eye, ImagePlus, Sparkles, SquareDashed } from 'lucide-react'
 import { api } from './api'
 import { EditorModal } from './ui'
 import { Rich } from './Rich'
@@ -7,7 +7,8 @@ import { SuggestInput } from './SuggestInput'
 import { TopicPicker } from './TopicPicker'
 import { CardPrompt } from './CardPrompt'
 import { CardPicture } from './CardPicture'
-import { cardKinds, marker } from '../shared/cards'
+import { cardKinds, cardText, marker } from '../shared/cards'
+import { AIActivity } from './AIActivity'
 import './cardEditor.css'
 
 export { CardPicture }
@@ -31,7 +32,28 @@ async function readImage(file) {
   return { name: file.name || '图片', dataUrl }
 }
 
-export function CardEditor({ spaceId, initial, onSave, onClose, hint, suggestions = [] }) {
+export function CardFields({ spaceId, subject, topic, suggestions = [], update, optional }) {
+  const subjects = [...suggestions.map(s => s.subject), '语文', '数学', '英语', '物理', '化学', '生物', '地理', '历史', '政治']
+  const topics = suggestions.filter(s => !subject.trim() || s.subject === subject.trim()).map(s => s.topic)
+  return (
+    <div className="pair card-fields">
+      <label className="field">学科
+        <SuggestInput required={!optional} maxLength={80} items={subjects} value={subject}
+          placeholder={optional ? '自动识别' : '选择或输入'} onValueChange={subject => update({ subject })} />
+      </label>
+      <div>
+        <label className="field">知识点
+          <SuggestInput maxLength={200} items={topics} value={topic} placeholder={optional ? '按需指定' : '选填'}
+            onValueChange={topic => update({ topic })} />
+        </label>
+        <TopicPicker spaceId={spaceId} subject={subject} value={topic}
+          onPick={(subject, topic) => update({ subject, topic })} />
+      </div>
+    </div>
+  )
+}
+
+export function CardEditor({ spaceId, initial, onSave, onClose, hint, suggestions, draft, ready }) {
   const [card, setCard] = useState(() => Object.fromEntries(
     Object.entries(empty).map(([key, value]) => [key, initial?.[key] ?? value])
   ))
@@ -42,16 +64,30 @@ export function CardEditor({ spaceId, initial, onSave, onClose, hint, suggestion
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
   const [preview, setPreview] = useState(false)
+  const [suggestion, setSuggestion] = useState()
+  const suggestionPanel = useRef()
   const { subject, topic, kind, front, back, imageId, masks } = card
   const formula = kind === 'formula'
   const picture = kind === 'image'
   const hasImage = image || imageId
-  const subjects = [...suggestions.map(s => s.subject), '语文', '数学', '英语', '物理', '化学', '生物', '地理', '历史', '政治']
-  const topics = suggestions.filter(s => !subject.trim() || s.subject === subject.trim()).map(s => s.topic)
+
+  useEffect(() => {
+    suggestionPanel.current?.scrollIntoView({ block: 'nearest' })
+  }, [suggestion])
 
   function update(patch) {
     setCard(current => ({ ...current, ...patch }))
+    setSuggestion(null)
     setError('')
+  }
+
+  function assist() {
+    run('AI 正在制卡', async () => {
+      const request = ['请补全并改进这张记忆卡，保留原意和重要条件。', '卡面：' + cardText(front), '答案：' + cardText(back)].join('\n')
+      const { cards } = await api('/cards/' + spaceId + '/generate', { subject, topic, request, kind, count: 1 })
+      setSuggestion(cards[0])
+      setPreview(false)
+    })
   }
 
   function insertBlank() {
@@ -89,6 +125,7 @@ export function CardEditor({ spaceId, initial, onSave, onClose, hint, suggestion
 
   function submit(e) {
     e.preventDefault()
+    if (suggestion) return
     run('正在保存…', async () => {
       const data = { ...card, subject: subject.trim(), topic: topic.trim(), front: front.trim(), back: back.trim() }
       if (!data.subject || !data.front || !data.back) throw Error('请填写学科、卡面和答案')
@@ -106,8 +143,8 @@ export function CardEditor({ spaceId, initial, onSave, onClose, hint, suggestion
   }
 
   return (
-    <EditorModal wide title={initial?.id ? '编辑记忆卡片' : '新建记忆卡片'}
-      hasChanges={() => !!image || JSON.stringify(card) !== JSON.stringify(original.current)}
+    <EditorModal wide title={draft ? '编辑草稿' : initial?.id ? '编辑记忆卡片' : '新建记忆卡片'}
+      hasChanges={() => !!image || !!suggestion || JSON.stringify(card) !== JSON.stringify(original.current)}
       onClose={busy ? undefined : onClose}>
       <form className="card-editor stack" onSubmit={submit} onPaste={e => {
         if (!picture || !e.clipboardData.files.length) return
@@ -121,20 +158,7 @@ export function CardEditor({ spaceId, initial, onSave, onClose, hint, suggestion
               <button key={key} type="button" aria-pressed={kind === key} className={kind === key ? 'current' : ''}
                 onClick={() => update({ kind: key })}>{label}</button>)}
           </div>
-          <div className="pair">
-            <label className="field">学科
-              <SuggestInput required maxLength={80} items={subjects} value={subject}
-                placeholder="选择或输入" onValueChange={subject => update({ subject })} />
-            </label>
-            <div>
-              <label className="field">知识点
-                <SuggestInput maxLength={200} items={topics} value={topic} placeholder="选填"
-                  onValueChange={topic => update({ topic })} />
-              </label>
-              <TopicPicker spaceId={spaceId} subject={subject} value={topic}
-                onPick={(subject, topic) => update({ subject, topic })} />
-            </div>
-          </div>
+          <CardFields {...{ spaceId, subject, topic, suggestions, update }} />
           <label className="field">卡面
             <textarea required rows={3} maxLength={2000} ref={prompt} value={front}
               placeholder={formula ? example.front : picture ? '图中遮挡的结构分别是什么？' : '例如，钠与水反应有什么现象？'}
@@ -175,13 +199,31 @@ export function CardEditor({ spaceId, initial, onSave, onClose, hint, suggestion
             <small>答案</small>
             <Rich text={back} />
           </section>}
+          {ready && !draft && !picture && <div className="card-assist row wrap">
+            <button type="button" className="link" disabled={!front.trim() && !back.trim() && !topic.trim()} onClick={assist}>
+              <Sparkles />{suggestion ? '重新生成建议' : 'AI 补全与优化'}
+            </button>
+            <small className="muted">仅将当前学科、知识点、卡面和答案文字发给 OpenAI。</small>
+          </div>}
+          {suggestion && <section ref={suggestionPanel} aria-label="AI 制卡建议" className="card-editor-preview">
+            <small>AI 建议 · {[suggestion.subject, suggestion.topic].filter(Boolean).join(' · ')}</small>
+            <CardPrompt card={suggestion} />
+            <small>建议答案</small>
+            <Rich text={suggestion.back} />
+            <div className="row wrap">
+              <button type="button" className="btn" onClick={() => update(suggestion)}>填入建议</button>
+              <button type="button" className="quiet" onClick={() => setSuggestion(null)}>保留原文</button>
+            </div>
+          </section>}
         </div>
         {initial?.lastAt != null && <small className="muted">
           更改类型、卡面、答案或挖空内容后，会按新卡重新安排复习，保留原复习记录。
         </small>}
         <div className="row wrap">
           {error && <small role="alert" className="error">{error}</small>}
-          <button type="submit" className="btn primary ml" disabled={!!busy}>{busy || '保存卡片'}</button>
+          <button type="submit" className="btn primary ml" disabled={!!busy || !!suggestion}>
+            {busy === 'AI 正在制卡' ? <AIActivity>{busy}</AIActivity> : busy || (draft ? '应用修改' : '保存卡片')}
+          </button>
         </div>
       </form>
     </EditorModal>

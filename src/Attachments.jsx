@@ -196,7 +196,7 @@ export function useAttachments(initial = [], disabled = false) {
     </>
   )
   return {
-    attachments, setAttachments, uploading, upload, full: attachments.length >= limit,
+    attachments, setAttachments, uploading, upload, problem, full: attachments.length >= limit,
     onPaste: receive, onDrop: receive, picker, previews,
   }
 }

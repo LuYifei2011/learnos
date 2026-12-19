@@ -1,11 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   ArrowRight, ChartNoAxesCombined, CheckCircle2, ChevronRight, Eye, History, Layers, MoreHorizontal,
-  Pencil, Plus, RefreshCw, Trash2,
+  Pencil, Plus, RefreshCw, Sparkles, Trash2,
 } from 'lucide-react'
 import { api } from './api'
 import { CardEditor, CardPicture } from './CardEditor'
 import { CardPrompt } from './CardPrompt'
+import { CardGenerator } from './MakeCard'
 import { RecallPad } from './RecallPad'
 import { Rich } from './Rich'
 import { Modal, studyDate } from './ui'
@@ -288,13 +289,14 @@ function Library({ data, subject, setSubject, navigate, start, manage }) {
   )
 }
 
-export default function MemoryCards({ spaceId, navigate, openSetup, startRecall }) {
+export default function MemoryCards({ spaceId, navigate, openSetup, startRecall, ready, configureAI, notify }) {
   const path = '/cards/' + spaceId
   const [data, setData] = useState()
   const [subject, setSubject] = useState('')
   const [error, setError] = useState('')
   const [session, setSession] = useState()
   const [editor, setEditor] = useState()
+  const [generator, setGenerator] = useState(false)
   const [details, setDetails] = useState()
   const serial = useRef(0)
   const autoStart = useRef(startRecall)
@@ -318,7 +320,7 @@ export default function MemoryCards({ spaceId, navigate, openSetup, startRecall 
   }
   useEffect(() => { reload() }, [path])
   useEffect(() => {
-    if (!data || session || editor || details) return
+    if (!data || session || editor || details || generator) return
     const date = new Date().toDateString()
     const dayChange = () => { if (date !== new Date().toDateString()) reload() }
     const resume = () => { if (!document.hidden) reload() }
@@ -332,11 +334,12 @@ export default function MemoryCards({ spaceId, navigate, openSetup, startRecall 
       clearTimeout(timer)
       document.removeEventListener('visibilitychange', resume)
     }
-  }, [data, session, editor, details])
+  }, [data, session, editor, details, generator])
   function close() {
     setDetails(null)
     setSession(null)
     setEditor(null)
+    setGenerator(false)
     reload()
   }
   async function save(card) {
@@ -357,7 +360,10 @@ export default function MemoryCards({ spaceId, navigate, openSetup, startRecall 
     <div className="memory-cards stack">
       <div className="row spread wrap">
         <h1>记忆卡片</h1>
-        <button className="btn primary" onClick={() => setEditor({ subject })}><Plus />新建卡片</button>
+        <div className="row">
+          <button className="btn" aria-haspopup="dialog" onClick={() => setGenerator(true)}><Sparkles />AI 制卡</button>
+          <button className="btn primary" onClick={() => setEditor({ subject })}><Plus />新建卡片</button>
+        </div>
       </div>
       {error ? <div role="alert" className="row wrap">
         <span className="error">{error}</span>
@@ -373,7 +379,9 @@ export default function MemoryCards({ spaceId, navigate, openSetup, startRecall 
           <p>也可以在知识库或练习批改页点「制成记忆卡」。卡片仅自己可见。</p>
           <button className="link" onClick={() => navigate('library')}>去知识库选资料<ArrowRight /></button>
         </section>)}
-      {editor && <CardEditor spaceId={spaceId} suggestions={data?.cards} initial={editor} onSave={save} onClose={close} />}
+      {editor && <CardEditor {...{ spaceId, ready }} suggestions={data?.cards} initial={editor} onSave={save} onClose={close} />}
+      {generator && <CardGenerator {...{ spaceId, ready, configureAI }} suggestions={data?.cards} initial={{ subject }}
+        onClose={close} onSaved={message => { close(); notify(message) }} />}
       {session && <RecallSession {...session} path={path} onClose={close} />}
       {details && <ManageCard {...{ path, remove, close, practice }} card={details} today={data.today}
         edit={() => { setDetails(null); setEditor(details) }} />}

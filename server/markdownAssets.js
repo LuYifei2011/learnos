@@ -12,7 +12,7 @@ function labels(nodes) {
   return nodes.flatMap(node => [node.text, ...labels(node.children)])
 }
 
-function fenceText({ lang, value }) {
+export function fenceText({ lang, value }) {
   try {
     if (lang === 'table') return parseTable(value).rows.flat().map(cell => cell.text)
     if (lang === 'classification') return labels(parseClassification(value))

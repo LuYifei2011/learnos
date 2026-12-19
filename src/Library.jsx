@@ -13,6 +13,7 @@ import {
   Pencil,
   Plus,
   Search,
+  Sparkles,
   Trash2,
   Upload,
   Users,
@@ -274,8 +275,9 @@ function MapDescription({ value }) {
   )
 }
 
-export function Preview({ item, onClose, practice, edit, remove, ask, onCardSaved }) {
+export function Preview({ item, onClose, practice, edit, remove, ask, onCardSaved, ready }) {
   const [card, setCard] = useState('')
+  const [notice, setNotice] = useState('')
   const q = item.question
   const meta = Object.entries(item.meta).filter(([key]) => key !== 'order')
   return (
@@ -323,6 +325,9 @@ export function Preview({ item, onClose, practice, edit, remove, ask, onCardSave
           <button type="button" className="btn" aria-haspopup="dialog" onClick={() => setCard('editing')}>
             <Layers size={16} />制成记忆卡
           </button>
+          {ready && <button type="button" className="btn" aria-haspopup="dialog" onClick={() => setCard('ai')}>
+            <Sparkles />AI 制卡
+          </button>}
           {edit && (
             <>
               <button className="btn" onClick={edit}>
@@ -336,15 +341,19 @@ export function Preview({ item, onClose, practice, edit, remove, ask, onCardSave
             </>
           )}
         </div>
-        {card === 'saved' && <small className="muted" role="status">已保存记忆卡，可从学习概览开始复习。</small>}
+        {notice && <small className="muted" role="status">{notice}，可从学习概览开始复习。</small>}
       </div>
-      {card === 'editing' && <MakeCard item={item} spaceId={item.spaceId}
-        onClose={() => setCard('')} onSaved={() => { setCard('saved'); onCardSaved?.() }} />}
+      {card && <MakeCard item={item} spaceId={item.spaceId} material ready={ready} generate={card === 'ai'}
+        onClose={() => setCard('')} onSaved={message => {
+          setCard('')
+          setNotice(message || '已保存记忆卡')
+          onCardSaved?.()
+        }} />}
     </Modal>
   )
 }
 
-export function Library({ space, spaces, user, places, refresh, practice, register, notify, ask }) {
+export function Library({ space, spaces, user, places, refresh, practice, register, notify, ask, ready }) {
   const placeKey = user.id + '/' + space.id
   const [place] = useState(() => places.get(placeKey) || {})
   const [entries, setEntries] = useState(null)
@@ -520,6 +529,7 @@ export function Library({ space, spaces, user, places, refresh, practice, regist
       {dialog === 'preview' && (
         <Preview
           item={selected}
+          ready={ready}
           practice={start}
           ask={ask}
           onClose={close}

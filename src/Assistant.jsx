@@ -590,7 +590,7 @@ export function Assistant({ space, materials, setMaterials, reference, provider,
           </div>
         </Modal>
       )}
-      {preview && <Preview item={preview} onClose={() => setPreview(null)} />}
+      {preview && <Preview item={preview} ready={provider.ready} onClose={() => setPreview(null)} />}
     </section>
   )
 }

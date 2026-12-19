@@ -124,5 +124,5 @@ export function useMaterialRefs(materials, initial = [], search, setSearch) {
       )}
     </>
   )
-  return { ids, selected, setIds, picker, tags }
+  return { ids, selected, setIds, picker, tags, openPicker: () => setPicking(true) }
 }

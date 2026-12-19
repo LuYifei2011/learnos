@@ -452,6 +452,7 @@ function App() {
           <Library
             key={user.id + spaceId}
             places={libraryPlaces.current}
+            ready={provider.ready}
             {...{ user, space, register, configureAI, notify }}
             ask={askMaterial}
             spaces={account.spaces}
@@ -476,7 +477,8 @@ function App() {
         )}
         {page === 'cards' && (
           <Suspense fallback={<p className="muted">正在打开记忆卡片…</p>}>
-            <MemoryCards key={user.id + spaceId} {...{ spaceId, navigate, openSetup, startRecall }} />
+            <MemoryCards key={user.id + spaceId} ready={provider.ready}
+              {...{ spaceId, navigate, openSetup, startRecall, configureAI, notify }} />
           </Suspense>
         )}
         {page === 'causes' && (
@@ -505,7 +507,7 @@ function App() {
       </main>
       {modal === 'weekPlan' && <WeekPlan spaceId={spaceId} onClose={() => setModal('')} />}
       {modal === 'material' && (
-        <Preview {...preview} onClose={() => setModal('')} ask={askMaterial} practice={practiceMaterial} />
+        <Preview {...preview} ready={provider.ready} onClose={() => setModal('')} ask={askMaterial} practice={practiceMaterial} />
       )}
       {['setup', 'setupAI'].includes(modal) && (
         <Setup

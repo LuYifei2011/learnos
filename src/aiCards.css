@@ -1,0 +1,35 @@
+.modal.wide:has(.ai-cards) {
+  width: min(740px, calc(100% - 24px));
+}
+.ai-cards {
+  overflow-wrap: anywhere;
+  gap: 12px;
+}
+.ai-cards .ai-card-options { gap: 12px; }
+.ai-card-options > small:not(.review), .ai-cards-review small,
+.ai-cards > footer small, .ai-cards .requirements .ml { color: var(--muted); }
+.ai-cards .field { min-width: 0; }
+.ai-cards .link { min-height: 38px; }
+.ai-cards .requirements textarea { font-size: var(--type-16); }
+.ai-cards .requirements { min-width: 0; }
+.ai-cards .requirements > .row { gap: 3px; }
+.ai-cards-review { gap: 2px 14px; }
+.ai-cards > footer {
+  margin-bottom: calc(-1 * var(--inset));
+  padding-block: 12px;
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+  gap: 8px;
+}
+.ai-cards > footer.keep-visible {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+}
+.ai-cards > footer .btn { min-height: 42px; }
+.modal:has(.ai-cards) { scroll-padding-bottom: 68px; }
+@media (max-width: 24em) {
+  .ai-cards > footer .btn { padding-inline: 10px; }
+  .ai-cards .requirements .ml { font-size: var(--type-12); }
+  .ai-cards .pair { gap: 8px; }
+}
