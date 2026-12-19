@@ -4,14 +4,14 @@ import { questionZoom } from './questionZoom'
 import { savePracticeLayout } from './practiceScene'
 
 export function usePracticeScene(scene, sheet, ready, {
-  session, tab, mobileSide, expanded, attach, floating, front, questionExpanded, questionFloating, questionFront,
+  session, tab, mobileSide, expanded, attach, floating, front, questionExpanded, questionFloating, questionFront, panes, stacked,
 }) {
   const { userId, spaceId } = session
   useLayoutEffect(() => {
-    const layout = { tab, expanded, floating, front, questionExpanded, questionFloating, questionFront }
+    const layout = { tab, expanded, floating, front, questionExpanded, questionFloating, questionFront, panes }
     savePracticeLayout({ userId, spaceId }, layout)
     scene?.save({ ...layout, mobileSide, attach })
-  }, [scene, userId, spaceId, tab, mobileSide, expanded, attach, floating, front, questionExpanded, questionFloating, questionFront])
+  }, [scene, userId, spaceId, tab, mobileSide, expanded, attach, floating, front, questionExpanded, questionFloating, questionFront, panes])
 
   useLayoutEffect(() => {
     if (!scene || !ready) return
@@ -20,18 +20,21 @@ export function usePracticeScene(scene, sheet, ready, {
     scene.save({ draftKey: sessionStorage.getItem('draft/' + scene.item) })
   }, [scene, ready])
 
-  // Keep a separate reading position for the two widths. A long question
+  // Keep a separate reading position for each split direction and fullscreen. A long question
   // can fit on one screen when expanded, clamping scrollTop to zero.
   const reading = useRef(null)
+  const previous = useRef(null)
   useLayoutEffect(() => {
     if (!ready || expanded || (mobileSide && !questionExpanded)) return
     const panel = sheet.current
     const plane = panel.querySelector('.question-zoom-plane')
-    const name = questionExpanded ? 'question' : 'split'
+    const name = questionExpanded ? 'question' : stacked ? 'stacked' : 'split'
     const positions = reading.current ??= { ...scene?.reading }
     // On the first visit to a layout, carry over the other view's progress.
     // Older iPad bookmarks only recorded an absolute scrollTop.
-    positions[name] ??= positions[questionExpanded ? 'split' : 'question'] ?? { top: scene?.scrollTop ?? 0 }
+    positions[name] ??= positions[previous.current] ?? positions.split ?? positions.stacked ??
+      positions.question ?? { top: scene?.scrollTop ?? 0 }
+    previous.current = name
     let width, range, applied
     const extent = () => Math.max(0, panel.scrollHeight - panel.clientHeight)
     const restore = () => {
@@ -70,7 +73,7 @@ export function usePracticeScene(scene, sheet, ready, {
       panel.removeEventListener('scroll', remember)
       panel.removeEventListener('question-zoom-change', unzoom)
     }
-  }, [scene, ready, sheet, expanded, mobileSide, questionExpanded])
+  }, [scene, ready, sheet, expanded, mobileSide, questionExpanded, stacked])
 }
 
 export function useTutorDraft(scene, sending) {

@@ -33,6 +33,7 @@ import {
   Maximize2,
   Minimize2,
   Columns2,
+  Rows2,
   PanelLeft,
   PanelRight,
   Download,
@@ -57,6 +58,7 @@ import { Attachments } from './Attachments'
 import { isCurrentSelection, RegionPreview, restoreSelection } from './DraftRegion'
 import { QuestionReading, measureChoices } from './QuestionReading'
 import { useQuestionZoom } from './useQuestionZoom'
+import { compactPractice, Divider, SplitSettings, useStacked } from './PracticeSplit'
 import { DraftWindow } from './DraftWindow'
 import { initialPracticeLayout } from './practiceScene'
 import { usePracticeScene, useTutorDraft } from './usePracticeScene'
@@ -66,7 +68,6 @@ import { usePracticeKeys, primaryShortcut, primaryModifier, primaryAriaShortcut 
 import './practiceFeedback.css'
 
 const Content = memo(Rich)
-const compactPractice = matchMedia('(width < 46.25em)')
 const modes = new Map()
 export function registerAnswer(mode, component) {
   modes.set(mode, component)
@@ -628,12 +629,12 @@ function Timeline({ item }) {
   )
 }
 
-function LayoutSwitch({ mode, change }) {
+function LayoutSwitch({ mode, change, stacked }) {
   return (
     <div className="layout-switch" role="group" aria-label="练习布局">
       {[
         ['question', PanelLeft, '题目全屏'],
-        ['split', Columns2, '左右分栏'],
+        stacked ? ['split', Rows2, '上下分栏'] : ['split', Columns2, '左右分栏'],
         ['draft', PanelRight, '草稿纸全屏'],
       ].map(([value, Icon, label]) => (
         <button key={value} type="button" title={label} aria-label={label} aria-pressed={mode === value}
@@ -641,65 +642,6 @@ function LayoutSwitch({ mode, change }) {
           <Icon /><span>{label}</span>
         </button>
       ))}
-    </div>
-  )
-}
-
-function Divider() {
-  const [ratio, setRatio] = useState(() => Number(localStorage.getItem('divider')) || 58)
-  const ref = useRef()
-  const drag = useRef()
-  useLayoutEffect(() => {
-    ref.current.parentElement.style.setProperty('--left', ratio + '%')
-  }, [ratio])
-  function resize(value) {
-    const next = Math.max(32, Math.min(68, Math.round(value)))
-    localStorage.setItem('divider', next)
-    setRatio(next)
-  }
-  function move(e) {
-    const start = drag.current
-    if (start?.id !== e.pointerId) return
-    if (start.last === e.clientX) return
-    start.last = e.clientX
-    resize(100 * (e.clientX - start.offset) / start.width)
-  }
-  function end(e) {
-    if (e.type === 'pointerup') move(e)
-    if (drag.current?.id === e.pointerId) drag.current = null
-  }
-  return (
-    <div
-      className="divider"
-      ref={ref}
-      role="separator"
-      tabIndex={0}
-      aria-label="调整题目与草稿纸宽度"
-      aria-valuenow={ratio}
-      aria-valuemin={32}
-      aria-valuemax={68}
-      aria-orientation="vertical"
-      title="拖动调整宽度，双击恢复"
-      onPointerDown={(e) => {
-        if (!e.isPrimary || e.button !== 0) return
-        e.preventDefault()
-        e.currentTarget.focus({ preventScroll: true })
-        e.currentTarget.setPointerCapture(e.pointerId)
-        const container = e.currentTarget.parentElement.getBoundingClientRect()
-        const grab = e.clientX - e.currentTarget.getBoundingClientRect().left
-        drag.current = { id: e.pointerId, last: e.clientX, offset: container.left + grab, width: container.width }
-      }}
-      onPointerMove={move}
-      onPointerUp={end}
-      onPointerCancel={end}
-      onLostPointerCapture={end}
-      onDoubleClick={() => resize(58)}
-      onKeyDown={(e) => {
-        if (e.key === 'ArrowLeft') resize(ratio - 2)
-        if (e.key === 'ArrowRight') resize(ratio + 2)
-      }}
-    >
-      <span aria-hidden="true" />
     </div>
   )
 }
@@ -776,6 +718,8 @@ export function Practice({
   const [submitError, setSubmitError] = useState(worksheetError)
   const [initial] = useState(() => initialPracticeLayout(session, scene))
   const [mode, setMode] = useState(initial.questionExpanded ? 'question' : initial.expanded ? initial.tab : 'split')
+  const [panes, setPanes] = useState(initial.panes)
+  const stacked = useStacked(panes.direction)
   const questionExpanded = mode === 'question'
   const expanded = mode === 'draft' || mode === 'chat'
   const [tab, setTab] = useState(initial.tab)
@@ -811,11 +755,16 @@ export function Practice({
     windows.setFront(name)
     windows.setState(previous => ({ ...previous, [name]: !previous[name] }))
   }
-  async function changeLayout(next) {
-    if (next === mode) return
+  async function changeLayout(next, direction) {
+    if (next === mode && !direction) return
     // Commit the last mark against the old question geometry before it moves.
     if (bridge) {
       try { await flushNativeInk() } catch (error) { return notify(error.message) }
+    }
+    if (direction) {
+      setPanes(previous => ({ ...previous, direction }))
+      setModal('')
+      return
     }
     setMode(next)
     const side = next === 'draft' || next === 'chat'
@@ -845,10 +794,10 @@ export function Practice({
   const handwritten = state.handwritten ?? []
   const sheet = useRef()
   const { visualZoom, setZoom, resetZoom } = useQuestionZoom(
-    sheet, item.id, mode, !!result, !bridge || !!window.learnOSQuestionZoom
+    sheet, item.id, mode === 'split' && stacked ? 'stacked' : mode, !!result, !bridge || !!window.learnOSQuestionZoom
   )
   usePracticeScene(scene, sheet, draft.ready, {
-    session, tab, mobileSide, expanded, attach, floating, front, questionExpanded, questionFloating, questionFront,
+    session, tab, mobileSide, expanded, attach, floating, front, questionExpanded, questionFloating, questionFront, panes, stacked,
   })
   const restored = useRef(false)
   useLayoutEffect(() => {
@@ -1257,7 +1206,7 @@ export function Practice({
         AI 助教{item.chat.length > 0 && <span className="dot" />}
       </button>
       {questionExpanded || mode === 'draft' ? (
-        <LayoutSwitch mode={mode} change={changeLayout} />
+        <LayoutSwitch mode={mode} change={changeLayout} stacked={stacked} />
       ) : (
         <button className="iconBtn ml"
           aria-label={expanded ? '收起面板' : '展开面板'}
@@ -1305,6 +1254,11 @@ export function Practice({
               <Pause size={15} fill="currentColor" />
             </button>
           )}
+          <button className="quiet settings split-settings" aria-label="分栏方向" aria-haspopup="dialog"
+            title="分栏方向" onClick={() => setModal('panes')}>
+            {stacked ? <Rows2 /> : <Columns2 />}
+            <span>分栏方向</span>
+          </button>
           <button className="quiet settings" aria-label="新建练习" title="新建练习" onClick={setup}>
             <Plus />
             <span>新建练习</span>
@@ -1321,7 +1275,7 @@ export function Practice({
         </div>
       </div>
       <div className={'workspace' + (questionExpanded ? ' question-expanded' : mobileSide ? ' mobile-side' : '')}
-        inert={busy || !draft.ready}>
+        data-stacked={stacked && !questionExpanded || undefined} inert={busy || !draft.ready}>
         <section className="exercise" inert={mobileSide || expanded}>
           <header className="progress-head">
             <button
@@ -1549,7 +1503,7 @@ export function Practice({
             </button>
           </footer>
         </section>
-        <Divider />
+        <Divider key={stacked} stacked={stacked} panes={panes} setPanes={setPanes} />
         <aside className={'side' + (expanded ? ' expanded' : '')}>
           {!questionExpanded && sideTabs}
           <div className={'side-panels' + (questionExpanded ? ' draft-desktop' : '')}>
@@ -1609,6 +1563,10 @@ export function Practice({
           )}
         </div>
       </div>
+      {modal === 'panes' && (
+        <SplitSettings direction={panes.direction} change={direction => changeLayout('split', direction)}
+          close={() => setModal('')} />
+      )}
       {modal === 'correction' && <QuestionCorrection {...{ item, configureAI }} spaceId={session.spaceId} ready={provider.ready}
         save={saveCorrection} onClose={() => setModal('')} />}
       {modal === 'cause' && <CauseEditor cause={item.result.cause} value={item.attribution}

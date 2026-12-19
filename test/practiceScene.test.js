@@ -73,7 +73,11 @@ test('the chosen layout follows a learner to new questions without carrying over
     questionFront: 'draft',
     floating: { question: false, chat: true, positions: { chat: { x: .2, y: .8 } } },
   }
-  const reading = { split: { top: 412, width: 560, range: 970 }, question: { top: 88, width: 960, range: 320 } }
+  const reading = {
+    split: { top: 412, width: 560, range: 970 },
+    stacked: { top: 212, width: 834, range: 780 },
+    question: { top: 88, width: 960, range: 320 },
+  }
   const scene = practiceScene(session, item)
   scene.save({ ...layout, reading, message: '请看这一步' })
   savePracticeLayout(session, scene)
@@ -82,6 +86,7 @@ test('the chosen layout follows a learner to new questions without carrying over
   assert.deepEqual(initialPracticeLayout(session, subsequent), layout)
   assert.equal(subsequent.message, '')
   assert.equal(subsequent.reading.split, undefined)
+  assert.equal(subsequent.reading.stacked, undefined)
   assert.equal(subsequent.reading.question, undefined)
   clearPracticeScene()
   assert.equal(readPracticeScene('me', 'home'), undefined)
@@ -93,6 +98,21 @@ test('the chosen layout follows a learner to new questions without carrying over
   savePracticeLayout(session, { ...layout, questionExpanded: false })
   assert.equal(initialPracticeLayout(session).expanded, false)
   assert.equal(initialPracticeLayout(session).questionExpanded, false)
+})
+
+test('split preferences migrate the old width and keep both directions scoped to one learner and space', t => {
+  deviceStorage(t)
+  localStorage.setItem('divider', '64')
+  const session = { userId: 'me', spaceId: 'home' }
+  const layout = initialPracticeLayout(session)
+  assert.equal(layout.panes.columns, 64)
+  const panes = { direction: 'rows', columns: 41, rows: 62 }
+  savePracticeLayout(session, { ...layout, panes })
+  assert.deepEqual(initialPracticeLayout(session).panes, panes)
+  assert.deepEqual(initialPracticeLayout({ ...session, userId: 'other' }).panes, layout.panes)
+  assert.deepEqual(initialPracticeLayout({ ...session, spaceId: 'class' }).panes, layout.panes)
+  const invalid = { panes: { direction: 'obsolete', columns: 41, rows: 102 } }
+  assert.deepEqual(initialPracticeLayout(session, invalid).panes, { direction: 'auto', columns: 41, rows: 50 })
 })
 
 test('an old bookmark opens its own panel without replacing the next exercise with a full-screen tutor', t => {

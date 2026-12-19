@@ -77,14 +77,28 @@ function layoutKey({ userId, spaceId }) {
   return userId && spaceId && 'practice/layout/' + JSON.stringify([userId, spaceId])
 }
 
+function splitPanes(saved) {
+  // The original divider preference was shared by all accounts.
+  let legacy
+  if (!saved) {
+    try { legacy = Number(localStorage.getItem('divider')) } catch { /* Use the default width. */ }
+  }
+  const ratio = (value, fallback) => Number.isInteger(value) && value >= 32 && value <= 68 ? value : fallback
+  return {
+    direction: ['columns', 'rows'].includes(saved?.direction) ? saved.direction : 'auto',
+    columns: ratio(saved?.columns ?? legacy, 58),
+    rows: ratio(saved?.rows, 50),
+  }
+}
+
 export function savePracticeLayout(session, layout) {
   const id = layoutKey(session)
-  const { expanded, questionExpanded, tab, floating, front, questionFloating, questionFront } = layout
+  const { expanded, questionExpanded, tab, floating, front, questionFloating, questionFront, panes } = layout
   // Expanding the tutor is temporary. A cold launch can still restore it
   // from the active scene, but the next exercise uses the last study layout.
   if (!id || (expanded && tab === 'chat')) return
   try {
-    localStorage.setItem(id, JSON.stringify({ expanded, questionExpanded, floating, front, questionFloating, questionFront }))
+    localStorage.setItem(id, JSON.stringify({ expanded, questionExpanded, floating, front, questionFloating, questionFront, panes }))
   } catch { /* Switching layouts also works without device storage. */ }
 }
 
@@ -96,6 +110,7 @@ export function initialPracticeLayout(session, scene) {
   }
   const questionExpanded = saved?.questionExpanded === true
   return {
+    panes: splitPanes(saved?.panes),
     tab: saved?.tab === 'chat' ? 'chat' : 'draft',
     expanded: !questionExpanded && saved?.expanded === true,
     mobileSide: !questionExpanded && saved?.mobileSide === true,
@@ -131,7 +146,11 @@ export function practiceScene(session, item) {
     chat: typeof saved.chat?.latest === 'string' && Number.isFinite(saved.chat.top)
       ? { latest: saved.chat.latest, top: Math.max(0, saved.chat.top) } : undefined,
     scrollTop: Number.isFinite(saved.scrollTop) ? Math.max(0, saved.scrollTop) : 0,
-    reading: { split: readingPosition(saved.reading?.split), question: readingPosition(saved.reading?.question) },
+    reading: {
+      split: readingPosition(saved.reading?.split),
+      question: readingPosition(saved.reading?.question),
+      ...(saved.reading?.stacked && { stacked: readingPosition(saved.reading.stacked) }),
+    },
     message: !sent && typeof saved.message === 'string' ? saved.message.slice(0, 8000) : '',
     attachments, request: sent ? undefined : saved.request, selection: sent ? undefined : saved.selection,
     draftKey: saved.draftKey,

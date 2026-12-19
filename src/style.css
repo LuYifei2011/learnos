@@ -831,6 +831,19 @@ body:has(.exercise-footer, .history-selection) .toast {
   display: grid;
   grid-template-columns: clamp(320px, var(--left, 58%), calc(100% - 300px)) 1px minmax(0, 1fr);
 }
+.split-options button {
+  display: grid;
+  place-items: center;
+  gap: 8px;
+  min-height: 80px;
+}
+.workspace[data-stacked] {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: clamp(200px, var(--top, 50%), calc(100% - 221px)) 1px minmax(0, 1fr);
+}
+.workspace[data-stacked] .exercise {
+  --pane-bottom: 0px;
+}
 .divider {
   position: relative;
   z-index: 2;
@@ -864,6 +877,20 @@ body:has(.exercise-footer, .history-selection) .toast {
 }
 .divider:is(:hover, :active, :focus-visible):after {
   background: var(--blue);
+}
+[data-stacked] .divider {
+  cursor: row-resize;
+}
+[data-stacked] .divider:before {
+  inset: -6px 0;
+}
+[data-stacked] .divider > span {
+  width: 72px;
+  height: 32px;
+}
+[data-stacked] .divider:after {
+  width: 34px;
+  height: 3px;
 }
 .mobile-switch {
   display: none;
@@ -1795,6 +1822,7 @@ div.blank-answer:focus-visible > .ink {
   .question-scroll {
     padding-block: 13px;
   }
+  .split-settings,
   .side,
   .divider,
   .side-tabs {
