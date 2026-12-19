@@ -67,14 +67,14 @@ function handwriting(strokes, fit, width, origin, dark) {
 
 // Older lessons may only contain “+2” or an unlabeled arrow. Keep both
 // endpoints legible in the separate explanation even without model text.
-function Excerpt({ ink, box }) {
+function Excerpt({ ink, box, width, path, visible }) {
   const ref = useRef()
   const [x, y, r, b] = box
-  const scale = Math.min(72 / (r - x), 32 / (b - y), 1.5)
+  const scale = Math.min(width / (r - x), 340 / (b - y), 1.5)
   const w = Math.ceil((r - x) * scale),
     h = Math.ceil((b - y) * scale)
   useLayoutEffect(() => {
-    if (!ink.canvas) return
+    if (!ink.canvas || !visible) return
     const ctx = ref.current.getContext('2d')
     ctx.clearRect(0, 0, w * 2, h * 2)
     ctx.drawImage(
@@ -88,8 +88,42 @@ function Excerpt({ ink, box }) {
       w * 2,
       h * 2
     )
-  }, [ink, x, y, r, b, w, h])
-  return <canvas ref={ref} width={w * 2} height={h * 2} style={{ width: w, height: h }} aria-label="原稿片段" />
+  }, [ink, x, y, r, b, w, h, visible])
+  return (
+    <div className="teacher-copy" style={{ width: w, height: h }}>
+      {visible && <canvas ref={ref} width={w * 2} height={h * 2} style={{ width: w, height: h }} aria-label="原稿片段" />}
+      {path && (
+        <Marks item={{
+          box: [0, 0, w, h],
+          lines: [{ ...path, points: path.points.map(([u, v]) => [u * w, v * h]) }],
+        }} />
+      )}
+    </div>
+  )
+}
+
+function Redraw({ ink, item, width }) {
+  const { entry, a, b, detached } = item
+  if (entry.reaction) return <Redox reaction={entry.reaction} />
+  const block = entry.redraw ?? entry.block
+  const copy = !block && (b || entry.type === 'path' || !entry.standalone)
+  const space = Math.max(1, b ? (width - 78) / 2 : width - 44)
+  return (
+    <>
+      {copy && (
+        <div className="teacher-pair">
+          <Excerpt ink={ink} box={a} width={space} visible={detached} path={entry.type === 'path' && entry} />
+          {b && (
+            <>
+              <ArrowRight size={18} aria-label="指向" />
+              <Excerpt ink={ink} box={b} width={space} visible={detached} />
+            </>
+          )}
+        </div>
+      )}
+      <Rich text={entry.standalone ?? entry.text} blocks={block ? [block] : undefined} />
+    </>
+  )
 }
 
 function Marks({ item }) {
@@ -136,7 +170,7 @@ export function TeacherBoard({ entries: steps, strokes, fit, width, left, top: p
     () => handwriting(strokes, fit, width, { left, top: paperTop }, dark),
     [strokes, fit, width, left, paperTop, dark]
   )
-  const { items, top, bottom, gaps, extra } = useMemo(
+  const { items, top, bottom, gaps, extra, localWidths } = useMemo(
     () => layoutBoard(entries, sizes, fit, width, ink, left, paperTop),
     [entries, sizes, fit, width, ink, left, paperTop]
   )
@@ -146,9 +180,17 @@ export function TeacherBoard({ entries: steps, strokes, fit, width, left, top: p
     const nodes = [...root.current.children].map((el) => [
       el.querySelector('.teacher-text'),
       el.querySelector('.teacher-separate'),
+      el.querySelector('.teacher-local'),
     ])
     function measure() {
-      const next = nodes.map((pair) => pair.flatMap((el) => [el?.offsetWidth || 0, el?.offsetHeight || 0]))
+      const next = nodes.map(([inline, separate, local]) => {
+        const size = (el) => [el?.offsetWidth || 0, el?.offsetHeight || 0]
+        const overflows = (el) => el && [el, ...el.querySelectorAll('.katex-display')]
+          .some((n) => n.scrollWidth > n.clientWidth + 1)
+        // A horizontally scrolling formula hasn't actually fit beside the ink.
+        const normal = separate && overflows(inline) ? [width + 1, inline.offsetHeight] : size(inline)
+        return [...normal, ...size(separate), ...(overflows(local) ? [0, 0] : size(local))]
+      })
       setSizes((prev) =>
         next.length === prev.length && next.every((size, i) => size.every((v, j) => prev[i][j] === v))
           ? prev
@@ -159,7 +201,7 @@ export function TeacherBoard({ entries: steps, strokes, fit, width, left, top: p
     const observer = new ResizeObserver(measure)
     for (const node of nodes.flat()) if (node) observer.observe(node)
     return () => observer.disconnect()
-  }, [entries, width])
+  }, [entries, width, localWidths.join()])
   useLayoutEffect(() => {
     onBounds({ top, bottom, gaps, extra })
   }, [top, bottom, gaps, extra, onBounds])
@@ -169,7 +211,9 @@ export function TeacherBoard({ entries: steps, strokes, fit, width, left, top: p
       {entries.map((e, i) => {
         const item = items[i]
         const [x, y, right, bottom] = item.box
-        const separate = e.type === 'connect' || (e.anchor && e.text && !e.block && e.type !== 'write')
+        const separate = e.type === 'connect' || !!(e.anchor && (e.redraw || (e.block ? e.standalone : e.text)))
+        const compact = item.compact && !item.detached
+        const body = <Rich text={e.text} blocks={e.block ? [e.block] : undefined} />
         const position = item.text ? { left: item.text[0] - x, top: item.text[1] - y } : {}
         return (
           <div
@@ -187,31 +231,23 @@ export function TeacherBoard({ entries: steps, strokes, fit, width, left, top: p
               <div
                 className="teacher-text"
                 style={position}
-                data-measure={(item.detached && separate) || undefined}
+                data-measure={compact || (item.detached && separate) || undefined}
               >
-                <Rich text={e.text} blocks={e.block ? [e.block] : undefined} />
+                {body}
+              </div>
+            )}
+            {localWidths[i] && (
+              <div
+                className="teacher-text teacher-local"
+                style={{ ...position, maxWidth: localWidths[i] }}
+                data-measure={!compact || undefined}
+              >
+                {body}
               </div>
             )}
             {separate && (!e.reaction || e.side === 'above') && (
               <div className="teacher-separate" style={position} data-measure={!item.detached || undefined}>
-                {e.reaction ? (
-                  <Redox reaction={e.reaction} />
-                ) : e.standalone ? (
-                  <Rich text={e.standalone} />
-                ) : (
-                  <>
-                    <div className="teacher-pair">
-                      <Excerpt ink={ink} box={item.a} />
-                      {item.b && (
-                        <>
-                          <ArrowRight size={18} aria-label="指向" />
-                          <Excerpt ink={ink} box={item.b} />
-                        </>
-                      )}
-                    </div>
-                    <Rich text={e.text} />
-                  </>
-                )}
+                <Redraw ink={ink} item={item} width={width} />
               </div>
             )}
           </div>

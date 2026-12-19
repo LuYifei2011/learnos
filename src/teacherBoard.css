@@ -1,6 +1,7 @@
 .teacher-board,
 .teacher-item,
 .teacher-item > svg,
+.teacher-copy > svg,
 .teacher-text {
   position: absolute;
   top: 0;
@@ -20,7 +21,8 @@
 .teacher-item[data-tone='red'] {
   color: var(--red);
 }
-.teacher-item > svg {
+.teacher-item > svg,
+.teacher-copy > svg {
   fill: none;
   stroke: currentColor;
   stroke-linecap: round;
@@ -45,11 +47,12 @@
   width: min(380px, var(--teacher-width) - 24px);
   max-width: none;
 }
-.teacher-text .rich > :is(img, .rich-graph) {
+.teacher-item .rich > :is(img, .rich-graph) {
   margin: 0 auto;
 }
-.teacher-text .rich > img {
+.teacher-item .rich > img {
   max-height: 340px;
+  object-fit: contain;
 }
 .teacher-item[data-role='consequence'] {
   color: color-mix(in srgb, var(--red) 72%, var(--text));
@@ -70,10 +73,18 @@
   pointer-events: auto;
   overflow-x: auto;
 }
+.teacher-separate:has(.rich-graph, .rich > img) {
+  width: min(400px, var(--teacher-width) - 24px);
+}
+.teacher-copy {
+  position: relative;
+  flex: none;
+}
 .teacher-pair {
   display: flex;
   align-items: center;
   gap: 8px;
+  padding: 4px;
 }
 .teacher-item [data-measure] {
   position: fixed;

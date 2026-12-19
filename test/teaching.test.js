@@ -34,6 +34,36 @@ test('auxiliary lines stay within the referenced drawing', () => {
   assert.deepEqual(board[0].points, altitude.points)
 })
 
+test('a valid complete construction survives missing anchors but untrusted replacement content does not', () => {
+  const targets = {
+    page: 1, counts: new Map([[1, 9]]), maps: new Map([[1, new Map([['R1', [20, 40, 260, 260]]])]]),
+  }
+  const construction = {
+    type: 'path', anchor: 'R1', points: [[0.5, 0], [0.5, 1]], text: '作高',
+    standalone: '从顶点 A 向底边 BC 作高 AD。',
+    redraw: {
+      type: 'diagram', alt: '三角形及高 AD',
+      svg: '<svg viewBox="0 0 100 80"><path d="M50 5L5 75H95Z M50 5V75" fill="none" stroke="black"/></svg>',
+    },
+  }
+  const board = boardActions([
+    construction,
+    { ...construction, anchor: 'R99' },
+    { ...construction, redraw: { type: 'diagram', svg: '<svg onload="alert(1)"/>' } },
+    { type: 'connect', anchor: 'R1', to: 'R99', standalone: '$2x=6 \\Rightarrow x=3$' },
+    { type: 'label', anchor: 'R99', standalone: '![image](https://example.org)' },
+  ], targets)
+  assert.equal(board.length, 4)
+  assert.equal(board[0].redraw.svg, construction.redraw.svg)
+  assert.equal(board[0].standalone, construction.standalone)
+  assert.equal(board[1].anchor, undefined)
+  assert.equal(board[1].block.svg, construction.redraw.svg)
+  assert.equal(board[1].text, construction.standalone)
+  assert.equal(board[2].redraw, undefined)
+  assert.equal(board[3].type, 'write')
+  assert.equal(board[3].text, '$2x=6 \\Rightarrow x=3$')
+})
+
 test('a board follows the shared ink version from a hint through grading and private follow-up', async (t) => {
   const steps = [{ type: 'write', text: '先比较两式。' }]
   const label = { type: 'label', anchor: { region: 'R1', span: [0.2, 0.6] }, text: '分母' }

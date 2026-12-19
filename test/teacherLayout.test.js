@@ -135,6 +135,49 @@ function paper(boxes) {
   }
 }
 
+test('notes, formulas and plots open space in their own column even without a connector', () => {
+  const ink = paper([
+    [15, 28, 270, 54],
+    [15, 61, 270, 84],
+    [15, 91, 270, 132],
+    [305, 28, 424, 132],
+  ])
+  for (const [entry, size] of [
+    [{ type: 'label', text: '主谓一致' }, [74, 22, 158, 54]],
+    [{ type: 'write', text: '$3(x+1)=3x+3$' }, [160, 33, 240, 58]],
+    [{ type: 'graph', block: { expression: 'x^2' } }, [380, 310, 0, 0, 271, 225]],
+  ]) {
+    const { items: [note, next, aside], gaps } = layoutBoard([
+      { ...entry, anchor: [197, 61, 252, 84], side: 'below' },
+      { type: 'strike', anchor: ink.boxes[2] },
+      { type: 'strike', anchor: ink.boxes[3] },
+    ], [size], 1, 450, ink)
+    assert.ok(!note.detached && note.text[1] > 84 && note.text[2] < 305)
+    assert.equal(gaps.length, 1)
+    assert.ok(gaps[0].right < 305 && gaps[0].at > 84 && gaps[0].at < 91)
+    assert.ok(note.text[3] < 91 + gaps[0].height)
+    assert.equal(next.lines[0].points[0][1], 111.5 + gaps[0].height)
+    assert.equal(aside.lines[0].points[0][1], 80)
+  }
+})
+
+test('a blocked construction moves with its caption and reserves the entire replacement figure', () => {
+  const ink = paper([[0, 28, 320, 132]])
+  const line = { type: 'path', anchor: [105, 62, 200, 96], points: [[0, 0], [1, 1]] }
+  const { items: [figure, next], gaps } = layoutBoard(
+    [line, { type: 'write' }], [[120, 25, 272, 180], [100, 22]], 1, 320, ink
+  )
+  assert.equal(gaps.length, 0)
+  assert.equal(figure.lines.length, 0)
+  assert.ok(figure.detached && figure.text[1] > 132)
+  assert.ok(next.text[1] > figure.text[1] + 180)
+  assert.equal(layoutBoard([line], [[0, 0]], 1, 320, ink).items[0].lines.length, 1)
+  const tiny = { ...line, anchor: [7, 60, 10, 63], redraw: { type: 'svg' } }
+  const [replacement] = layoutBoard([tiny], [[0, 0, 272, 180]], 1, 320, ink).items
+  assert.ok(replacement.detached && replacement.text[1] > 132)
+  assert.equal(replacement.lines.length, 0)
+})
+
 test('a side calculation stays still when space for both bridges is inserted locally', () => {
   const ink = paper([
     [22, 28, 307, 50],

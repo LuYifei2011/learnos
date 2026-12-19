@@ -29,12 +29,12 @@ export function expandBridges(entries) {
 }
 
 // Place a measured label outside the requested edge of a rectangle.
-function beside(r, [w, h], side, width, distance, shift = 0) {
+function beside(r, [w, h], side, width, distance, shift = 0, column) {
   const pos = [center(r, 0) - w / 2, center(r, 1) - h / 2]
   const i = axis(side)
   pos[i] = r[edge(side)] + (sign(side) < 0 ? -distance - [w, h][i] : distance)
   pos[1 - i] += shift
-  if (i === 1) pos[0] = clamp(pos[0], 8, width - w - 8)
+  if (i === 1) pos[0] = clamp(pos[0], (column?.left ?? 0) + 8, (column?.right ?? width) - w - 8)
   return [pos[0], pos[1], pos[0] + w, pos[1] + h]
 }
 
@@ -83,6 +83,13 @@ export function layoutBoard(entries, sizes, fit, width, ink, left = 0, top = 0) 
   }))
   // A reaction is indivisible. Both bridges must bind to the same row.
   for (const item of items) {
+    if (item.type === 'path' && item.a && item.entry.redraw) {
+      // A fitted page can make even a correctly anchored arrow unreadable.
+      const [x, y, r, b] = item.a
+      const [u, v] = item.entry.points[0]
+      const visible = item.entry.points.some(([p, q]) => Math.hypot((p - u) * (r - x), (q - v) * (b - y)) >= 8)
+      if (!visible || x < 0 || r > width) item.a = undefined
+    }
     if (item.a) item.span = item.b ? union(item.a, item.b) : item.a
     if (item.a && item.entry.reaction && ink.boxes) {
       // Keep nearby superscripts attached when the local gutter is thin.
@@ -99,21 +106,28 @@ export function layoutBoard(entries, sizes, fit, width, ink, left = 0, top = 0) 
       } else upper.span = item.span = union(upper.span, item.span)
     }
   }
-  const { gaps, top: start, bottom, placed, extra } = packRows(rowsFor(items, ink), ink, width)
+  const localWidths = []
+  const { gaps, top: start, bottom, placed, extra } = packRows(rowsFor(items, ink), ink, width, localWidths)
   for (const item of placed) items[item.index] = item
   let end = bottom
   for (const item of items) {
     // The alternate may include the original symbols or a longer formula.
     // Its dimensions must not influence whether the inline version fits.
-    if (!item.text && (item.type !== 'connect' || !item.lines.length)) {
+    const missingLine = (item.type === 'connect' || item.type === 'path') && !item.lines.length
+    if (!item.text && (missingLine || (item.type !== 'connect' && item.size[0]))) {
       if (item.entry.reaction && item.side === 'below') {
         item.detached = true
         item.box = [0, 0, 0, 0]
         continue
       }
       const [, , w, h] = item.size
-      const [tw, th] = w && h ? [w, h] : item.size
-      item.detached = item.type === 'connect' || (!!item.a && tw > 0)
+      const [tw, th] = w && h ? [w, h] : sizes[item.index] ?? item.size
+      item.detached = missingLine || (!!item.a && tw > 0)
+      if (item.detached && item.type === 'path') {
+        // The auxiliary line and its caption belong to the same drawing.
+        item.lines = []
+        item.box = undefined
+      }
       if (tw && th) {
         end += 9
         item.text = [12, end, 12 + tw, end + th]
@@ -123,7 +137,7 @@ export function layoutBoard(entries, sizes, fit, width, ink, left = 0, top = 0) 
     }
     item.box ??= item.text ?? [0, 0, 0, 0]
   }
-  return { items, gaps, extra, top: Math.floor(start), bottom: Math.ceil(end) }
+  return { items, gaps, extra, localWidths, top: Math.floor(start), bottom: Math.ceil(end) }
 }
 
 function sameEquation(upper, lower) {
@@ -143,7 +157,7 @@ function better(candidate, current) {
   )
 }
 
-function packRows(rows, ink, width, column) {
+function packRows(rows, ink, width, localWidths, column) {
   const gaps = [],
     placed = []
   let shift = 0,
@@ -160,8 +174,8 @@ function packRows(rows, ink, width, column) {
       const expanded = placeRow(row, ink, width, -Infinity, Infinity, column)
       if (better(expanded, layout)) layout = expanded
     }
-    if (!column && ink.boxes && layout.unrouted) {
-      const local = splitColumns(row, ink, width)
+    if (!column && ink.boxes && layout.missing) {
+      const local = splitColumns(row, ink, width, localWidths)
       if (local && better(local, layout)) layout = local
     }
     const add = Math.ceil(above - layout.top)
@@ -188,7 +202,7 @@ function packRows(rows, ink, width, column) {
 // An unrelated calculation to the right may fill the entire horizontal
 // gutter. Look for vertical seams through this row only. No seam may cut
 // through a stroke, a diagram or the span of a pair of linked elements.
-function splitColumns(row, ink, width) {
+function splitColumns(row, ink, width, localWidths) {
   const boxes = ink.boxes.filter((b) => b[1] <= row.bottom && b[3] >= row.top)
   const spans = boxes.concat(row.items.map((item) => item.span)).sort((a, b) => a[0] - b[0])
   const edges = [0]
@@ -203,12 +217,21 @@ function splitColumns(row, ink, width) {
     const left = edges[i - 1],
       right = edges[i]
     const inside = (box) => center(box, 0) >= left && center(box, 0) < right
-    const items = row.items.filter((item) => inside(item.span))
+    // Measure wrapping and responsive images at the actual column width.
+    // Never shrink a diagram to a thumbnail or clip a long math expression.
+    const available = Math.floor(right - left - 16)
+    const items = row.items.filter((item) => inside(item.span)).map((item) => {
+      if (item.size[0] <= available || available < (item.entry.block ? 220 : 100)) return item
+      localWidths[item.index] = available
+      const [, , w, h, cw, ch] = item.size
+      if (!cw || !ch || cw > available) return item
+      return { ...item, size: [cw, ch, w, h], compact: true }
+    })
     if (!items.length) continue
     const ranges = boxes.filter(inside).map((b) => [b[1], b[3]])
     const local = { ...ink, ranges, top: row.top, bottom: row.bottom }
-    const rows = rowsFor(items, local, items.some((item) => item.type === 'connect') ? 4 : 12)
-    const packed = packRows(rows, local, width, { left, right, until: row.bottom + 1 })
+    const rows = rowsFor(items, local, 4)
+    const packed = packRows(rows, local, width, localWidths, { left, right, until: row.bottom + 1 })
     result.extra = Math.max(result.extra, packed.extra)
     result.top = Math.min(result.top, packed.top)
     result.bottom = Math.max(result.bottom, packed.bottom)
@@ -312,7 +335,7 @@ function placeRow(row, ink, width, above, below, column) {
         for (const shift of [0, -16, 16, -32, 32, -56, 56]) {
           const score = d + Math.abs(shift) + (s === side ? 0 : 36)
           if (best && score >= best.score) continue
-          const r = beside(bounds, size, s, width, d, shift)
+          const r = beside(bounds, size, s, width, d, shift, column)
           if (!clear(expand(r, 2))) continue
           const p = [center(bounds, 0), center(bounds, 1)]
           p[axis(s)] = bounds[edge(s)] + sign(s) * 2
@@ -393,7 +416,7 @@ function placeRow(row, ink, width, above, below, column) {
             u[i] = v[i] = rail
             const bar = segment(u, v)
             if (!clear(expand(bar, padding))) continue
-            const text = size[0] ? beside(bar, size, s, width, 3) : null
+            const text = size[0] ? beside(bar, size, s, width, 3, 0, column) : null
             if (text && !clear(expand(text, 2))) continue
             if (!clear(expand(segment(p, u), padding)) || !clear(expand(segment(v, q), padding))) continue
             return { points: [p, u, v, q], text }

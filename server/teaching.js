@@ -5,14 +5,16 @@ import { draftMaps } from './draftAnnotations.js'
 export const boardTask =
   '请像老师一样直接在学生草稿上讲解。需要示范或纠正时附加 board 数组，按教学顺序列动作。' +
   '只标在本次 imageOrder 中 layer=draft 且 final=true 的图上。page 为草稿页码，默认 draftPage。draftPages 列出带编号的页。' +
-  '动作格式 {page,type,anchor?,to?,side?,role?,tone?,text?,block?,standalone?}。anchor 如 "R3" 指当前页青框中的笔迹。' +
+  '动作格式 {page,type,anchor?,to?,side?,role?,tone?,text?,block?,standalone?,redraw?}。anchor 如 "R3" 指当前页青框中的笔迹。' +
   '若框内有多字或多符号，要精确截取目标部分，如 {"region":"R3","span":[0.36,0.64],"yRange":[0,0.8]}。span 是该框从左至右的比例范围，yRange 是从上至下，省略表示整段。' +
   'type=label 在 anchor 旁写 text。circle 圈出、underline 划线、strike 划去原内容，可带短标签。先标重点，再用 connect 从 anchor 连箭头至 to（目标格式同 anchor），text 写变化、理由或数量。' +
   '要在学生画的图形内部补辅助线、方向或角标，使用 path。例 {type:"path",anchor:"R3",points:[[0.5,0],[0.5,1]],dashed:true,arrow:false}。points 为 2–24 个相对 anchor 的点，左上角 [0,0]，右下角 [1,1]，按顺序连线。' +
   'side=above/below/left/right，tone=red 订正、blue 讲解、green 肯定。标签通常 4–14 字，公式用 $...$。' +
   '每个动作标注 role。root 只圈出最早且能确定的关键错误，圈旁用短语直接订正或提示自查，同一错因只圈一次。若学生在别处用对了同一规则，优先提示对照那一步，别凭空推断原因。' +
   'consequence 是由此引起的后续错误，只选必要处用 strike 加简短订正，避免逐项涂改。correct 只用 label 标一个小勾肯定可对照的正确步骤。reasoning 用于必要的推导。conclusion 仅用于必要的新结论。' +
-  '普通 connect 另给 standalone，写一条含两端对象和变化的独立推导，连线放不下时才展示。氧化还原的双线桥使用专用 redox 动作。' +
+  '各学科都优先贴着原稿批注、连线或在原图上补画。空间由系统安排，定位可靠时即使拥挤也要给 anchor。氧化还原的双线桥使用专用 redox 动作。' +
+  '仅在原处放不下或定位失败时，系统才在下方完整重绘。为依赖原稿的短批注和公式提供 standalone，写清原句或完整算式、订正与理由。普通 connect 的 standalone 必须包含两端对象和变化，公式用箭头串起完整步骤。独立可读的 write 无需重复。' +
+  '涉及图形的 path、连线和图注同时给 redraw，格式为 {type:"diagram",svg,alt} 或 {type:"graph",expression,x,y,points,alt}，按下述 block 规则重画完整原图和所需辅助线、方向、关键标注，如几何作图、受力分析、电路等。每幅图用一个完整示范，不能只给孤立线段或文字。graph 和 diagram 的 block 本身必须是完整图，无需另给 redraw。' +
   '没有可定位的笔迹时也可在纸上写讲解。用 write 的 text 写一个清晰的推理或运算步骤（Markdown 和公式），通常 1–4 步。' +
   'graph 用 block:{expression:"x^2",x:[-3,3],y:[-1,9],points:[{x:0,y:0,label:"顶点"}],alt}，也可用 expressions 数组画多条曲线。alt 只描述图上给定的信息，不透露待求结论。' +
   'diagram 用 block:{svg:"带 viewBox 的简短 SVG，仅基本图形、线和文字",alt:"图意、标注及其关系"}。' +
@@ -97,7 +99,14 @@ function boardText(value, limit, format) {
     return format(value.trim())
 }
 
-export function boardActions(raw, { maps, counts, page: current }, format) {
+function validPath(points) {
+  const unit = (n) => Number.isFinite(n) && n >= 0 && n <= 1
+  return Array.isArray(points) && points.length >= 2 && points.length <= 24 &&
+    points.every((p) => Array.isArray(p) && p.length === 2 && p.every(unit)) &&
+    points.some(([x, y]) => x !== points[0][0] || y !== points[0][1])
+}
+
+export function boardActions(raw, { maps, counts, page: current }, format = (text) => text) {
   const board = []
   if (!Array.isArray(raw)) return board
   let pictures = 0
@@ -117,8 +126,9 @@ export function boardActions(raw, { maps, counts, page: current }, format) {
     }
     const source = anchor(v.anchor ?? v, boxes)
     const to = type === 'connect' ? anchor(v.to, boxes) : undefined
-    if (!source && !['write', 'diagram', 'graph'].includes(type)) continue
-    if (type === 'connect' && (!to || to.every((n, i) => n === source[i]))) continue
+    const picture = type === 'graph' || type === 'diagram'
+    const standalone = boardText(v.standalone, 1200, format)
+    const redraw = !picture && pictures < 4 && visual(v.redraw?.type, v.redraw)
     const action = {
       page,
       count: counts.get(page),
@@ -130,34 +140,38 @@ export function boardActions(raw, { maps, counts, page: current }, format) {
       action.role = v.role
       action.tone = tones.get(v.role)
     }
-    if (source) action.anchor = source
-    if (to) action.to = to
-    if (type === 'path') {
-      const unit = (n) => Number.isFinite(n) && n >= 0 && n <= 1
-      if (
-        !Array.isArray(v.points) ||
-        v.points.length < 2 ||
-        v.points.length > 24 ||
-        !v.points.every((p) => Array.isArray(p) && p.length === 2 && p.every(unit))
-      )
-        continue
-      action.points = v.points
-      action.dashed = v.dashed === true
-      action.arrow = v.arrow === true
-    }
     const text = type === 'label' && action.role === 'correct'
       ? '✓'
       : boardText(v.text, type === 'write' ? 1200 : 160, format)
     if (text) action.text = text
-    if (type === 'connect') {
-      const standalone = boardText(v.standalone, 360, format)
+    const unbound = !source ||
+      (type === 'connect' && (!to || to.every((n, i) => n === source[i]))) ||
+      (type === 'path' && !validPath(v.points)) ||
+      (type === 'label' && !text)
+    if (unbound && !picture) {
+      // A partial reference must never leave a dangling arrow or a short
+      // caption floating in space. Keep only the self-contained version.
+      if (!standalone && !redraw && type !== 'write') continue
+      action.type = redraw ? v.redraw.type : 'write'
+      action.text = standalone || text
+      if (redraw) action.block = redraw
+    } else if (source) {
+      action.anchor = source
+      if (to) action.to = to
+      if (type === 'path') {
+        action.points = v.points
+        action.dashed = v.dashed === true
+        action.arrow = v.arrow === true
+      }
       if (standalone) action.standalone = standalone
-    }
-    if ((type === 'label' || type === 'write') && !action.text) continue
-    if (type === 'graph' || type === 'diagram') {
+      if (redraw) action.redraw = redraw
+    } else if (standalone) action.text = standalone
+    if ((action.type === 'label' || action.type === 'write') && !action.text) continue
+    if (picture) {
       action.block = visual(type, v.block ?? v)
-      if (!action.block || ++pictures > 4) continue
+      if (!action.block) continue
     }
+    if ((action.block || action.redraw) && ++pictures > 4) continue
     board.push(action)
     if (board.length === 24) break
   }
@@ -213,7 +227,8 @@ export function teachingContext(item, current, data, { grade = false, includeDra
           side: e.side,
           tone: e.tone,
           role: e.role,
-          standalone: e.standalone,
+          standalone: e.standalone?.slice(0, 500),
+          ...(e.redraw && { redraw: content({ block: e.redraw }) }),
           text: content(e),
           anchor: reference(e.anchor, boxes),
           to: reference(e.to, boxes),
