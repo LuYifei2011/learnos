@@ -1,7 +1,7 @@
 import { toCanvas } from 'html-to-image'
 import { questionZoom } from './questionZoom'
 import { questionPlacement } from './questionInk'
-import { historyAt } from '../shared/ink.js'
+import { draftBook, historyAt } from '../shared/ink.js'
 import { placeMark } from '../shared/draftMarks.js'
 import { inkRegions, labelRegions, regionTarget } from './inkRegions'
 import { captureBounds, pageBounds } from './draftViewport'
@@ -192,8 +192,10 @@ export function lockedInk({ backdrop, left, top, request: { width, height } }, d
 
 export async function captureFinalPages(events, content, dark) {
   const pages = new Map()
+  const { order } = draftBook(events)
   for (const event of events) {
-    if (event.type === 'page') continue
+    if (event.type === 'page' || (event.layer === 'draft' && !order.includes(event.page))) continue
+    if (event.type === 'clear' && event.reset) pages.delete(event.page)
     if (event.type === 'stroke' || pages.has(event.page)) pages.set(event.page, event)
   }
   if (!pages.size) return []
@@ -211,7 +213,9 @@ export async function captureFinalPages(events, content, dark) {
     for (const e of events) if (e.type === 'stroke') placement(e)
   }
   const captures = []
-  for (const { page, at, layer } of pages.values()) {
+  const ordered = [...pages.values()]
+  if (ordered[0]?.layer === 'draft') ordered.sort((a,b) => order.indexOf(a.page) - order.indexOf(b.page))
+  for (const { page, at, layer } of ordered) {
     const { strokes } = historyAt(events, page)
     const extent = layout ?? captureBounds(strokes, page)
     const { width, height } = extent
@@ -245,7 +249,7 @@ export async function captureFinalPages(events, content, dark) {
     ctx.shadowColor = 'transparent'
     ctx.fillStyle = text
     ctx.font = '18px sans-serif'
-    const title = content ? '题面圈画' : '草稿纸 第 ' + page + ' 页'
+    const title = content ? '题面圈画' : '草稿纸 第 ' + (order.indexOf(page) + 1) + ' 页'
     ctx.fillText(layer === 'blank' ? '第 ' + page + ' 空' : title, 8, 25)
     const frame = { url: image.toDataURL('image/jpeg', 0.9), at, page, final: true }
     if (numbered) frame.count = events.filter((e) => e.page === page && e.type !== 'page').length

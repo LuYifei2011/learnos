@@ -1,3 +1,4 @@
+import { validOrder } from '../shared/ink.js'
 import { createHash, randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { pickQuestion, generateWorksheet, grade, hint, validInkPage, worksheetFrames, questionKey } from './tutor.js'
@@ -160,6 +161,10 @@ function validateEvent(event, question) {
       !('message' in event),
     '无效的手写记录'
   )
+  if (event.order !== undefined)
+    expect(event.layer === 'draft' && event.type === 'page' && validOrder(event.order) && event.order.includes(event.page), '无效的草稿顺序')
+  if (event.reset !== undefined)
+    expect(event.layer === 'draft' && event.type === 'clear' && event.reset === true, '无效的草稿重置')
   if (event.type !== 'stroke') {
     expect(['undo', 'redo', 'clear', 'page'].includes(event.type) && !('points' in event), '无效的手写操作')
     return
@@ -940,14 +945,16 @@ export function initPractice(app, db, core, ai) {
   })
   function updateWorksheetInk(row, state, events) {
     const prior = readState(row.state)
-    const last = events.findLast((e) => e.type !== 'page')
+    const last = events.findLast((e) => e.type !== 'page' || e.order)
     if (last || !isDeepStrictEqual(state.handwritten, prior.handwritten)) {
       // Appending a visible stroke is enough. Only reconstruct the page history
       // on erasure, undo or an input-mode change instead of on every pen lift.
       const ink = last?.type === 'stroke' && hasInk(state, [last])
         ? [last]
-        : sql(`SELECT entry ->> 'type' type, entry ->> 'layer' layer, entry ->> 'page' page, entry ->> 'tool' tool
+        : sql(`SELECT entry ->> 'type' type, entry ->> 'layer' layer, entry ->> 'page' page, entry ->> 'tool' tool,
+                  entry ->> 'order' pageOrder, entry ->> 'reset' reset
                FROM journal WHERE itemId=? AND kind='events' ORDER BY seq`).all(row.id)
+      for (const e of ink) if (e.pageOrder) e.order = decode(e.pageOrder)
       const visible = hasInk(state, ink)
       if (visible || ink.some((e) => e.layer !== 'blank' && e.type === 'stroke'))
         sql('INSERT OR REPLACE INTO worksheet_ink(itemId,visible) VALUES(?,?)').run(row.id, Number(visible))

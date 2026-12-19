@@ -1,6 +1,6 @@
 import { useAIOverlay } from './AIOverlay'
 import { AIActivity } from './AIActivity'
-import { useState, useRef, useEffect, useLayoutEffect, memo } from 'react'
+import { useState, useRef, useEffect, useLayoutEffect, useMemo, memo } from 'react'
 import { flushSync } from 'react-dom'
 import {
   Timer,
@@ -46,6 +46,7 @@ import { Ink } from './Ink'
 import { Blanks } from './Blanks'
 import { OptionNote } from './OptionNote'
 import { QuestionCorrection } from './QuestionCorrection'
+import { draftBook, pageLabel } from '../shared/ink'
 import { MakeCard } from './MakeCard'
 import { CauseEditor, CauseSummary } from './CauseFields'
 import { Modal, time, sourceName, masteryLabels, adaptiveEndLabel, phaseLabels } from './ui'
@@ -222,7 +223,7 @@ function QuestionSources({ item }) {
   )
 }
 
-function BoardLinks({ board, open }) {
+function BoardLinks({ order, board, open }) {
   if (!board?.length) return null
   const pages = [...new Set(board.map((mark) => mark.page))].sort((a, b) => a - b)
   return (
@@ -230,7 +231,7 @@ function BoardLinks({ board, open }) {
       {pages.map((page) => (
         <button className="link" key={page} onClick={() => open(page)}>
           <NotebookPen size={15} />
-          查看第 {page} 页板书
+          查看{pageLabel(order, page)}板书
         </button>
       ))}
     </div>
@@ -290,7 +291,7 @@ function DraftToggle({ attach, setAttach, disabled }) {
   )
 }
 
-function Tutor({ item, scene, active, send, sending, busy, attach, setAttach, inputRef, openBoard, composer, region, clearRegion }) {
+function Tutor({ order, item, scene, active, send, sending, busy, attach, setAttach, inputRef, openBoard, composer, region, clearRegion }) {
   const { message, setMessage, files } = composer
   const locked = busy || sending || files.uploading
   const bottom = useRef()
@@ -353,12 +354,12 @@ function Tutor({ item, scene, active, send, sending, busy, attach, setAttach, in
         {item.chat.map((pair) => (
           <div className="message-pair" key={pair.requestId}>
             <div className="message">
-              {pair.draftSelection && <small className="message-region">草稿第 {pair.draftSelection.page} 页选区</small>}
+              {pair.draftSelection && <small className="message-region">{pageLabel(order, pair.draftSelection.page)}选区</small>}
               {pair.message}
               <Attachments attachments={pair.attachments} />
             </div>
             <Content text={pair.reply} />
-            <BoardLinks board={pair.board} open={(page) => openBoard(pair.requestId, page)} />
+            <BoardLinks order={order} board={pair.board} open={(page) => openBoard(pair.requestId, page)} />
           </div>
         ))}
         {sending && (
@@ -381,7 +382,7 @@ function Tutor({ item, scene, active, send, sending, busy, attach, setAttach, in
           ask()
         }}
       >
-        {region && <RegionPreview region={region} onRemove={sending ? undefined : clearRegion} />}
+        {region && <RegionPreview order={order} region={region} onRemove={sending ? undefined : clearRegion} />}
         {!sending && files.previews}
         <textarea
           ref={inputRef}
@@ -486,6 +487,7 @@ function CauseFeedback({ item, edit }) {
 
 function Feedback({ item, session, summary, review, self, retry, correct, editCause, makeCard, ready, openBoard, openAnnotations }) {
   const { question: q, result: r } = item
+  const { order } = draftBook(item.events)
   const pages = [...new Set(r.annotations?.map((a) => a.page))].sort((a, b) => a - b)
   return (
     <section className="feedback">
@@ -516,7 +518,7 @@ function Feedback({ item, session, summary, review, self, retry, correct, editCa
       <Content text={r.feedback} />
       {isMistake(item) && <CauseFeedback item={item} edit={editCause} />}
       {session.progress && !item.excluded && <PathFeedback item={item} session={session} />}
-      <BoardLinks board={r.board} open={(page) => openBoard('grade', page)} />
+      <BoardLinks order={order} board={r.board} open={(page) => openBoard('grade', page)} />
       {!r.board?.length && (pages.length > 0 || !!r.work?.length) && (
         <div className="row wrap">
           {!!r.work?.length && (
@@ -526,7 +528,7 @@ function Feedback({ item, session, summary, review, self, retry, correct, editCa
           )}
           {pages.map((page) => (
             <button className="link" key={page} onClick={() => openAnnotations(page)}>
-              第 {page} 页 · {r.annotations.filter((a) => a.page === page).length} 条批注
+              {pageLabel(order, page)} · {r.annotations.filter((a) => a.page === page).length} 条批注
             </button>
           ))}
         </div>
@@ -593,6 +595,7 @@ function Timeline({ item }) {
     clear: '清空',
     page: '换页',
   }
+  const { order } = draftBook(item.events)
   const list = [...item.timeline, ...item.chat, ...item.events].sort((a, b) => a.at - b.at)
   const [limit, setLimit] = useState(120)
   return (
@@ -601,7 +604,7 @@ function Timeline({ item }) {
         <div key={i}>
           <time>{new Date(entry.at).toLocaleString('zh-CN', { hour12: false })}</time>
           {entry.layer === 'question' && '题面 · '}
-          {entry.layer === 'draft' && '草稿第 ' + entry.page + ' 页 · '}
+          {entry.layer === 'draft' && pageLabel(order, entry.page) + ' · '}
           {entry.layer === 'blank' && '第 ' + entry.page + ' 空 · '}
           {entry.message ? '助教提问' : names[entry.type]} {entry.result && masteryLabels[entry.result.mastery]}
           {entry.type === 'correction' && <small>
@@ -795,6 +798,7 @@ export function Practice({
   const [recoveryError, setRecoveryError] = useState('')
   const draft = useDraft(item, blocking || !!modal, submitted)
   const { state, status, events, update } = draft
+  const { order } = useMemo(() => draftBook(events), [events])
   const draftRef = useRef()
   const questionRef = useRef()
   const boards = useRef([])
@@ -1535,7 +1539,7 @@ export function Practice({
                 </DraftWindow>
               )}
               <DraftWindow {...windows} name="chat" label="AI 助教" hidden={!chatVisible}>
-                <Tutor
+                <Tutor order={order}
                   {...{ item, scene, send, busy, attach, setAttach, openBoard, composer, region }}
                   clearRegion={() => chooseRegion(null)}
                   active={chatVisible}
@@ -1548,6 +1552,7 @@ export function Practice({
             <DraftWindow {...windows} name="draft" label="草稿纸" floating={questionExpanded && canFloat} hidden={!draftVisible}>
               <Ink
                 layer="draft"
+                drawings={draft.drawings}
                 annotations={result?.annotations}
                 work={result?.work}
                 result={result}

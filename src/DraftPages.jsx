@@ -1,14 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Check, LayoutGrid, MessageSquareText } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Check, GripVertical, LayoutGrid, MessageSquareText } from 'lucide-react'
 import { paperBackground, usePaperStyle } from './DraftPaper'
 import { draftRevision, thumbnailView } from './draftThumbnails'
 import { drawStroke, historyAt, visibleInk } from './inkHistory'
+import { maxDraftPages } from '../shared/ink'
 import { useDark } from './theme'
 import { Modal } from './ui'
 import './draftPages.css'
 
-function Thumbnail({ page, current, log, turns, annotations, selection, paperStyle, onSelect }) {
+function Thumbnail({ page, number, current, log, turns, annotations, selection, paperStyle, onSelect }) {
   const canvas = useRef(null)
   const dark = useDark()
   const [empty, setEmpty] = useState(false)
@@ -54,7 +55,7 @@ function Thumbnail({ page, current, log, turns, annotations, selection, paperSty
   }, [strokes, dark])
 
   return (
-    <button type="button" aria-label={'跳至第 ' + page + ' 页'} aria-current={current ? 'page' : undefined}
+    <button type="button" aria-label={'跳至第 ' + number + ' 页'} aria-current={current ? 'page' : undefined}
       aria-description={[historical && '历史笔迹', empty && '空白', marked && '有批注'].filter(Boolean).join('，')}
       onClick={() => onSelect(page)}>
       <span className="draft-thumbnail" style={paperBackground(paperStyle, 0.5)}>
@@ -62,7 +63,7 @@ function Thumbnail({ page, current, log, turns, annotations, selection, paperSty
         {empty && <span>空白</span>}
       </span>
       <span className="draft-page-label">
-        第 {page} 页
+        第 {number} 页
         {historical && <small>历史</small>}
         {marked && <MessageSquareText size={16} aria-label="有批注" />}
         {current && <Check size={16} aria-hidden="true" />}
@@ -71,42 +72,86 @@ function Thumbnail({ page, current, log, turns, annotations, selection, paperSty
   )
 }
 
-function PageGrid({ page, pages, ...props }) {
+function PageGrid({ page, book, manage, ...props }) {
   const grid = useRef(null)
+  const drag = useRef()
+  const [target, setTarget] = useState(null)
+  const [remove, setRemove] = useState(null)
   const [paperStyle] = usePaperStyle()
+  const { order, removed } = book
+  const full = order.length >= maxDraftPages
   useEffect(() => {
-    // Modal attaches the dialog to the top layer after mounting its children.
-    const frame = requestAnimationFrame(() => {
-      const el = grid.current
-      const target = el.querySelector('[aria-current]') ?? el.firstElementChild
-      target.focus()
-    })
+    const frame = requestAnimationFrame(() => grid.current?.querySelector('[aria-current]')?.focus())
     return () => cancelAnimationFrame(frame)
   }, [])
   function navigate(event) {
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
-    const buttons = [...grid.current.children]
+    const buttons = [...grid.current.querySelectorAll('.draft-tile > button')]
     const index = buttons.indexOf(event.target)
-    const columns = buttons.filter(button => button.offsetTop === buttons[0].offsetTop).length
+    if (index < 0) return
+    const columns = buttons.filter(button => button.parentElement.offsetTop === buttons[0].parentElement.offsetTop).length
     const next = {
       ArrowLeft: index - 1, ArrowRight: index + 1,
       ArrowUp: index - columns, ArrowDown: index + columns,
-      Home: 0, End: pages - 1,
+      Home: 0, End: order.length - 1,
     }[event.key]
     if (next === undefined) return
     event.preventDefault()
     buttons[next]?.focus()
   }
-  return (
+  function move(e) {
+    if (drag.current?.id !== e.pointerId) return
+    const tile = document.elementFromPoint(e.clientX, e.clientY)?.closest('.draft-tile')
+    const i = tile && [...grid.current.children].indexOf(tile)
+    drag.current.index = i
+    setTarget(i)
+  }
+  function end(e) {
+    if (drag.current?.id !== e.pointerId) return
+    const { index, source } = drag.current
+    drag.current = null
+    setTarget(null)
+    if (e.type === 'pointerup' && index != null) manage('move', source, index)
+  }
+  return <>
+    {manage && <div className="page-commands">
+      <button type="button" className="btn" disabled={full} onClick={() => manage('insert', page, order.indexOf(page) + 1)}>在当前页后插入</button>
+      <button type="button" className="btn" disabled={full} onClick={() => manage('duplicate', page, order.indexOf(page) + 1)}>复制当前页</button>
+      {removed.length > 0 && <button type="button" className="link" onClick={() => manage('restore')}>撤销删除</button>}
+    </div>}
     <div className="draft-pages" ref={grid} onKeyDown={navigate}>
-      {Array.from({ length: pages }, (_, i) => (
-        <Thumbnail key={i} page={i + 1} current={page === i + 1} paperStyle={paperStyle} {...props} />
+      {order.map((id, i) => (
+        <div className="draft-tile" key={id} data-target={i === target || undefined}>
+          <Thumbnail page={id} number={i+1} current={page === id} paperStyle={paperStyle} {...props} />
+          {manage && <div className="page-row">
+            <button type="button" className="page-drag" aria-label={'拖动第 ' + (i+1) + ' 页排序'}
+              onPointerDown={e => {
+                if (!e.isPrimary) return
+                e.currentTarget.setPointerCapture(e.pointerId)
+                drag.current = { id: e.pointerId, source: id }
+                setTarget(i)
+              }} onPointerMove={move} onPointerUp={end} onLostPointerCapture={end}><GripVertical size={17}/></button>
+            <button type="button" aria-label={'前移第 ' + (i+1) + ' 页'} disabled={!i}
+              onClick={() => manage('move', id, i-1)}><ArrowLeft size={16}/></button>
+            <button type="button" aria-label={'后移第 ' + (i+1) + ' 页'} disabled={i === order.length-1}
+              onClick={() => manage('move', id, i+1)}><ArrowRight size={16}/></button>
+            <button type="button" className="remove-page" disabled={order.length === 1}
+              aria-label={'删除第 ' + (i+1) + ' 页'} onClick={() => {
+                if (remove === id) { manage('delete', id); setRemove(null) }
+                else setRemove(id)
+              }}>{remove === id ? '确认' : '删除'}</button>
+          </div>}
+        </div>
       ))}
     </div>
-  )
+    {manage && <small className="muted">拖动手柄排序，也可以点箭头。{full ? '已达 8 页上限。' : removed.length
+      ? '重新利用已删除页的空间后，该页将无法恢复。' : '复制页保留笔迹，不复制助教批注。'}</small>}
+  </>
 }
 
-export function DraftPages({ page, pages, disabled, prepare, onSelect, ...props }) {
+export function DraftPages({ page, book, disabled, prepare, onSelect, ...props }) {
+  const pages = book.order.length
+  const position = book.order.indexOf(page) + 1
   const trigger = useRef(null)
   const [open, setOpen] = useState(false)
   useEffect(() => {
@@ -119,14 +164,14 @@ export function DraftPages({ page, pages, disabled, prepare, onSelect, ...props 
   return (
     <>
       <button ref={trigger} type="button" className="draft-pages-trigger" disabled={disabled} aria-label="草稿纸缩略图"
-        aria-description={'第 ' + page + ' 页，共 ' + pages + ' 页'} aria-haspopup="dialog" aria-expanded={open}
+        aria-description={'第 ' + position + ' 页，共 ' + pages + ' 页'} aria-haspopup="dialog" aria-expanded={open}
         title="查看草稿纸缩略图" onClick={() => prepare(() => setOpen(true))}>
         <LayoutGrid size={15} />
-        <span>{page} / {pages} 页</span>
+        <span>{position || "历史"} / {pages} 页</span>
       </button>
       {open && !disabled && createPortal(
         <Modal title="草稿纸缩略图" wide={pages > 2} onClose={() => setOpen(false)}>
-          <PageGrid page={page} pages={pages} onSelect={choose} {...props} />
+          <PageGrid page={page} book={book} onSelect={choose} {...props} />
         </Modal>,
         document.body
       )}

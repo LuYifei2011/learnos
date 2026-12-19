@@ -43,7 +43,7 @@ export function pageBounds(events, page) {
   return { left, top, width: Math.max(1, right - left), height: Math.max(1, bottom - top) }
 }
 
-export const maxDraftPages = 8
+export { maxDraftPages } from '../shared/ink.js'
 export const homeView = { left: 0, top: 0, scale: 1 }
 export const minZoom = 0.125
 export const maxZoom = 8

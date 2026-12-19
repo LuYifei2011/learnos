@@ -4,6 +4,7 @@ import { Focus, Hand, Minus, Plus, Scan, X } from 'lucide-react'
 import { captureBounds, fitPage, maxDraftPages, selectRegion, strokeBounds } from './draftViewport'
 import { buffer, drawStroke, historyAt, visibleInk } from './inkHistory'
 import { useDraftViewport } from './useDraftViewport'
+import { draftBook, pageLabel } from '../shared/ink'
 import { Modal } from './ui'
 import { useDark } from './theme'
 import './draftRegion.css'
@@ -14,7 +15,7 @@ function revision(page, events) {
 }
 
 export function isCurrentSelection(region, events) {
-  if (!region) return false
+  if (!region || !draftBook(events).order.includes(region.page)) return false
   const { count, at } = revision(region.page, events)
   return !!count && count === region.count && at === region.at
 }
@@ -74,7 +75,7 @@ function snapshot(strokes, region) {
   }
 }
 
-function DraftRegion({ page, log, strokes, close, onAsk }) {
+function DraftRegion({ book, page, log, strokes, close, onAsk }) {
   const canvas = useRef(null)
   const drag = useRef(null)
   const dark = useDark()
@@ -156,7 +157,7 @@ function DraftRegion({ page, log, strokes, close, onAsk }) {
   }
 
   return (
-    <Modal wide title={'框选追问 · 草稿第 ' + page + ' 页'} onClose={close}>
+    <Modal wide title={'框选追问 · ' + pageLabel(book.order, page)} onClose={close}>
       <div className="draft-region">
         <div className="region-tools">
           <small role="status" className={error ? 'error' : 'muted'}>
@@ -212,9 +213,9 @@ export function DraftRegionButton({ prepare, ...props }) {
   )
 }
 
-export function RegionPreview({ region, onRemove }) {
+export function RegionPreview({ order, region, onRemove }) {
   const [open, setOpen] = useState(false)
-  const label = '草稿第 ' + region.page + ' 页选区'
+  const label = pageLabel(order, region.page) + '选区'
   return (
     <div className="region-preview">
       <button type="button" onClick={() => setOpen(true)} aria-label={'查看' + label}>

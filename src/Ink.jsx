@@ -27,6 +27,8 @@ import { questionZoom } from './questionZoom'
 import { anchorStroke, questionPlacement } from './questionInk'
 import { Annotations, Working } from './DraftReview'
 import { Brushes, Tool, toolNames, shapes, touchMode, useBrushes } from './InkBrushes'
+import { draftBook } from '../shared/ink'
+import { pageChange } from './draftBook'
 import { DraftPages } from './DraftPages'
 import { draftRevision } from './draftThumbnails'
 import { DraftPaperButton, usePaperStyle, paperBackground } from './DraftPaper'
@@ -115,6 +117,7 @@ export function Ink({
   work,
   onAsk,
   onAskRegion,
+  drawings,
   onReplay,
   ref,
 }) {
@@ -146,10 +149,11 @@ export function Ink({
   const turns = useMemo(() => boardTurns(result, chat), [result, chat])
   const hasReview = draft && !!(turns.length || annotations?.length || work?.length)
   const firstMarked = turns.at(-1)?.board[0]?.page ?? annotations?.[0]?.page
+  const book = useMemo(() => draftBook(log, count), [log, count])
   const page =
     blank ??
     next?.page ??
-    ((readOnly || selection) && !replay ? (reviewPage ?? firstMarked) : null) ??
+    ((readOnly || selection) && !replay ? (reviewPage ?? (book.order.includes(firstMarked) ? firstMarked : undefined)) : null) ??
     step?.page ??
     1
   const showReview = hasReview && !replay && annotated && (readOnly || !!selection)
@@ -182,7 +186,12 @@ export function Ink({
     return currentPage.length ? resolveLegacyMarks(currentPage, log, page) : []
   }, [annotations, log, page, lesson])
   const reviewing = showReview && !!(lesson || work?.length || savedMarks.length)
-  const pages = log.reduce((max, e) => Math.max(max, e.page), 1)
+  const pages = book.order.length
+  const position = book.order.indexOf(page)
+  function manage(command, source, index) {
+    const operation = pageChange(log, book, page, command, source, index, drawings)
+    if (operation) onEvent(operation.changes, operation.edit)
+  }
   const history = useMemo(
     () => (lesson ? historyAt(lesson.ink, page) : historyAt(log, page, count)),
     [log, page, count, lesson]
@@ -905,12 +914,13 @@ export function Ink({
               <Tool
                 label="上一页"
                 icon={ChevronLeft}
-                disabled={replay || page === 1}
-                onClick={() => record('page', page - 1)}
+                disabled={replay || position <= 0}
+                onClick={() => record('page', book.order[position - 1])}
               />
               <DraftPages
                 page={page}
-                pages={pages}
+                book={book}
+                manage={drawable ? manage : undefined}
                 log={log}
                 annotations={annotations}
                 turns={turns}
@@ -925,22 +935,22 @@ export function Ink({
               <Tool
                 label="下一页"
                 icon={ChevronRight}
-                disabled={replay || page === pages}
-                onClick={() => record('page', page + 1)}
+                disabled={replay || position < 0 || position === pages - 1}
+                onClick={() => record('page', book.order[position + 1])}
               />
               {!readOnly && (
                 <Tool
                   label={pages < maxDraftPages ? '添加草稿纸' : '最多 ' + maxDraftPages + ' 页'}
                   icon={Plus}
                   disabled={!drawable || pages >= maxDraftPages}
-                  onClick={() => record('page', pages + 1)}
+                  onClick={() => switchView(() => manage('insert', page, pages))}
                 />
               )}
               {(!inline.active || window.learnOSPaperStyle) && (
                 <DraftPaperButton value={paperStyle} onChange={setPaperStyle} />
               )}
               {onAskRegion && !replay && !lesson?.historical && (
-                <DraftRegionButton
+                <DraftRegionButton book={book}
                   page={page}
                   log={log}
                   strokes={history.strokes}

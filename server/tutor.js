@@ -5,7 +5,7 @@ import { formatReactions } from './chemistry.js'
 import { projectAnnotations } from './draftAnnotations.js'
 import { boardTask, redoxTask, boardActions, teachingContext, workBlocks } from './teaching.js'
 import { optionTask, optionNotes } from './optionNotes.js'
-import { historyAt } from '../shared/ink.js'
+import { draftBook, historyAt } from '../shared/ink.js'
 import { topicsOf, practiceTopics, bankScope } from '../shared/topics.js'
 import { parentTask } from './parents.js'
 import { worksheetStream } from './worksheetStream.js'
@@ -499,12 +499,15 @@ export function submission(item, captures) {
   ) {
     throw Object.assign(new Error('无效的手写快照'), { status: 400 })
   }
+  const book = draftBook(item.events)
   const handwritten = item.state.handwritten ?? []
   const blanks = new Map(handwritten.map((page) => [page, []]))
   const pages = new Map(),
     counts = new Map([[1, 0]])
   for (const event of item.events) {
+    if (event.layer === 'draft' && !book.order.includes(event.page)) continue
     if (event.type === 'page') continue
+    if (event.type === 'clear' && event.reset) pages.delete('draft/' + event.page)
     if (event.layer === 'blank') {
       blanks.get(event.page)?.push(event)
       continue
@@ -513,11 +516,16 @@ export function submission(item, captures) {
     if (event.type === 'stroke' || pages.has(key)) pages.set(key, event.at)
     if (event.layer === 'draft') counts.set(event.page, (counts.get(event.page) ?? 0) + 1)
   }
+  if (book.arranged) {
+    if (!book.order.includes(1)) counts.delete(1)
+    for (const p of book.order) if (!counts.has(p)) counts.set(p, 0)
+  }
   const finals = new Map()
   for (const c of captures) {
     if (c.layer === 'blank' || c.final === false) continue
     const page = c.page ?? 1
     const key = c.layer + '/' + page
+    if (c.layer === 'draft' && !book.order.includes(page)) continue
     if (c.layer === 'draft' && c.count !== undefined && c.count !== counts.get(page)) continue
     if (c.at !== undefined && c.at !== pages.get(key)) continue
     // A legacy single snapshot may omit the final flag.
@@ -531,7 +539,7 @@ export function submission(item, captures) {
     else missing.push(page)
   }
   const answer = blanks.size ? item.state.answer.map((text, i) => (blanks.has(i + 1) ? null : text)) : item.state.answer
-  return { answer, handwritten, missing, captures: frames, pages, counts }
+  return { answer, handwritten, missing, captures: frames, pages, counts, ...(book.arranged && { order: book.order }) }
 }
 
 export function missingFrames({ pages, captures }) {

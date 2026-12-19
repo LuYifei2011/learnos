@@ -1,8 +1,10 @@
-import { historyAt } from './ink.js'
+import { draftBook, historyAt } from './ink.js'
 
 export function hasInk(state, events) {
   const pages = new Map()
+  const { order } = draftBook(events)
   for (const event of events) {
+    if (event.layer === 'draft' && !order.includes(event.page)) continue
     if (event.layer === 'blank' && !state.handwritten?.includes(event.page)) continue
     const key = event.layer + '/' + event.page
     if (!pages.has(key)) pages.set(key, [])

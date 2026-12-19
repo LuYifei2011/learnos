@@ -4,6 +4,7 @@ import { draftMaps } from './draftAnnotations.js'
 
 export const boardTask =
   '请像老师一样直接在学生草稿上讲解。需要示范或纠正时附加 board 数组，按教学顺序列动作。' +
+  '如果提供 draftPageOrder，它按显示顺序列出各页的 page 标识。board 始终用标识，文字中用该标识在列表中的位置（从 1 开始）称呼页码。' +
   '只标在本次 imageOrder 中 layer=draft 且 final=true 的图上。page 为草稿页码，默认 draftPage。draftPages 列出带编号的页。' +
   '动作格式 {page,type,anchor?,to?,side?,role?,tone?,text?,block?,standalone?,redraw?}。anchor 如 "R3" 指当前页青框中的笔迹。' +
   '若框内有多字或多符号，要精确截取目标部分，如 {"region":"R3","span":[0.36,0.64],"yRange":[0,0.8]}。span 是该框从左至右的比例范围，yRange 是从上至下，省略表示整段。' +
@@ -207,6 +208,7 @@ export function teachingContext(item, current, data, { grade = false, includeDra
   const chat = data.chat
   const visible = new Set()
   if (includeDraft) {
+    if (current.order) data.draftPageOrder = current.order
     data.draftPages = [...maps.keys()]
     data.draftPage = draftPage
     if (!counts.has(draftPage)) throw Object.assign(new Error('草稿页尚未同步，请稍后重试'), { status: 409 })

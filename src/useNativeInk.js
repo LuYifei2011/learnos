@@ -1,3 +1,4 @@
+import { draftBook, pageLabel } from '../shared/ink'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { requestId } from './api'
@@ -177,8 +178,9 @@ export function useNativeInk({ native, enabled, board, content, layer, page, log
         // Alert once per threshold, not on every subsequent pen lift.
         const level = result.capacity >= .95 ? 95 : result.capacity >= .8 ? 80 : 0
         if (level > (capacityWarnings.current.get(page) ?? 0)) {
-          const hint = current.current.log.some(e => e.page >= maxDraftPages) ? '请切换到有余量的页面。' : '建议另起一页继续书写。'
-          native.notify('第 ' + page + ' 页笔迹容量已用 ' + Math.floor(result.capacity * 100) + '%，' + hint)
+          const { order } = draftBook(current.current.log)
+          const hint = order.length >= maxDraftPages ? '请切换到有余量的页面。' : '建议另起一页继续书写。'
+          native.notify(pageLabel(order, page) + '笔迹容量已用 ' + Math.floor(result.capacity * 100) + '%，' + hint)
         }
         capacityWarnings.current.set(page, level)
       }

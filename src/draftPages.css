@@ -20,7 +20,8 @@
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 168px), 1fr));
   gap: 14px;
 }
-.draft-pages button {
+.draft-tile > button {
+  width:100%;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   border: 1px solid var(--stroke);
@@ -29,10 +30,10 @@
   font-size: var(--type-14);
   color: var(--secondary);
 }
-.draft-pages button:only-child {
+.draft-tile:only-child {
   grid-column: 1 / -1;
 }
-.draft-pages button[aria-current] {
+.draft-tile > button[aria-current] {
   border-color: var(--blue);
   box-shadow: 0 0 0 1px var(--blue);
   color: var(--blue);
@@ -66,10 +67,10 @@
   background: var(--bar);
   font-variant-numeric: tabular-nums;
 }
-.draft-pages button:is([aria-current], :focus-visible) .draft-page-label {
+.draft-tile > button:is([aria-current], :focus-visible) .draft-page-label {
   background: var(--tint);
 }
-.draft-pages button[aria-current]:focus-visible {
+.draft-tile > button[aria-current]:focus-visible {
   outline-offset: 1px;
 }
 @media (width < 450px) {
@@ -78,3 +79,13 @@
     gap: 10px;
   }
 }
+.draft-tile { min-width:0 }
+.draft-tile[data-target] { outline: 2px dashed var(--blue); outline-offset: 4px; border-radius: 10px }
+.page-commands, .page-row { display:flex; align-items:center; gap:8px; flex-wrap:wrap }
+.page-commands { margin-bottom:16px }
+.page-row { justify-content:space-between; gap:0; margin-top:4px }
+.page-row button { display:grid; place-items:center; min-width:30px; height:38px; color:var(--secondary); font-size:var(--type-13) }
+.page-row .page-drag { touch-action:none; cursor:grab; color:var(--muted) }
+.page-row .remove-page { color:var(--red, #c14340) }
+.page-row button:disabled { opacity:.3 }
+.draft-pages + small { display:block; margin-top:10px }
