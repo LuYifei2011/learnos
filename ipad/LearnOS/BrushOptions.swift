@@ -5,7 +5,7 @@ import UIKit
 /// keyboard and the system's movable drawing palette.
 @MainActor
 final class BrushOptions: UIViewController, UIPopoverPresentationControllerDelegate {
-    init?(tool: PKTool, style: UIUserInterfaceStyle, select: @escaping (PKTool) -> Void) {
+    init?(palette: InkPalette, style: UIUserInterfaceStyle, select: @escaping (PKTool) -> Void) {
         super.init(nibName: nil, bundle: nil)
         overrideUserInterfaceStyle = style
         modalPresentationStyle = .popover
@@ -43,7 +43,18 @@ final class BrushOptions: UIViewController, UIPopoverPresentationControllerDeleg
             rows.addArrangedSubview(group)
         }
 
+        let tool = palette.tool
         if let ink = tool as? PKInkingTool {
+            let snapshot = InkStyle(ink)
+            if ink.inkType != .marker {
+                let types: [PKInkingTool.InkType] = [.pen, .pencil, .fountainPen, .monoline]
+                row(types.map { type in
+                    let range = type.validWidthRange
+                    let width = min(range.upperBound, max(range.lowerBound, ink.width))
+                    return choice(type.label, PKInkingTool(type, color: ink.color, width: width),
+                                  selected: type == ink.inkType)
+                })
+            }
             let colors: [(String, UIColor)] = [
                 ("墨黑", .black), ("蓝色", UIColor(red: 49/255, green: 92/255, blue: 245/255, alpha: 1)),
                 ("红色", UIColor(red: 225/255, green: 67/255, blue: 71/255, alpha: 1)),
@@ -53,7 +64,7 @@ final class BrushOptions: UIViewController, UIPopoverPresentationControllerDeleg
             row(colors.map { name, color in
                 var changed = ink
                 changed.color = color.withAlphaComponent(ink.color.cgColor.alpha)
-                return choice(name, changed, selected: changed.color.isEqual(ink.color), color: color)
+                return choice(name, changed, selected: InkStyle(changed) == snapshot, color: color)
             })
             let range = ink.inkType.validWidthRange
             let widths: [CGFloat] = ink.inkType == .marker ? [10, 16, 22] : [1.5, 2.5, 4]
@@ -62,6 +73,14 @@ final class BrushOptions: UIViewController, UIPopoverPresentationControllerDeleg
                 changed.width = min(range.upperBound, max(range.lowerBound, value))
                 return choice(label, changed, selected: abs(changed.width - ink.width) < 0.01)
             })
+            let pinned = palette.layout.favorites.values.contains(snapshot)
+            let pin = UIButton(type: .system)
+            pin.setTitle(pinned ? "取消固定常用笔" : "固定为常用笔", for: .normal)
+            pin.setImage(UIImage(systemName: pinned ? "pin.slash" : "pin"), for: .normal)
+            pin.addAction(UIAction { [weak self] _ in
+                self?.dismiss(animated: true) { palette.layout.toggle(snapshot) }
+            }, for: .touchUpInside)
+            row([pin])
         } else if let eraser = tool as? PKEraserTool {
             let type = PKEraserTool.EraserType.fixedWidthBitmap
             let range = type.validWidthRange
@@ -73,7 +92,7 @@ final class BrushOptions: UIViewController, UIPopoverPresentationControllerDeleg
         } else {
             return nil
         }
-        preferredContentSize = CGSize(width: 308, height: 118)
+        preferredContentSize = CGSize(width: 308, height: 18 + 50 * CGFloat(rows.arrangedSubviews.count))
         rows.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(rows)
         let safe = view.safeAreaLayoutGuide

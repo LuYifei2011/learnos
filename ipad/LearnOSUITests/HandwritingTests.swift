@@ -145,6 +145,7 @@ final class HandwritingTests: XCTestCase {
                   withVelocity: .slow, thenHoldForDuration: 2)
         XCTAssertEqual(header.frame.minY, before.minY, accuracy: 1)
         let pen = app.buttons["ink.draft.pen"]
+        if !pen.isSelected { pen.tap() }
         pen.tap()
         let thick = app.buttons["粗"].firstMatch
         XCTAssertTrue(thick.waitForExistence(timeout: 5))
@@ -275,10 +276,14 @@ final class HandwritingTests: XCTestCase {
         XCTAssertTrue(touch.waitForNonExistence(timeout: 10))
     }
 
-    private func markQuestion(in app: XCUIApplication) {
+    private func markQuestion(in app: XCUIApplication, color: String? = nil) {
         let web = app.webViews.firstMatch
         web.descendants(matching: .any)["圈画"].firstMatch.tap()
         XCTAssertTrue(app.buttons["ink.question.finger"].waitForExistence(timeout: 8))
+        if let color {
+            app.buttons["ink.question.color"].tap()
+            app.buttons[color].firstMatch.tap()
+        }
         app.buttons["ink.question.finger"].tap()
         let mark = app.coordinate(withNormalizedOffset: CGVector(dx: 0.18, dy: 0.34))
         mark.press(forDuration: 0.15, thenDragTo: mark.withOffset(CGVector(dx: 90, dy: 15)))
@@ -288,13 +293,17 @@ final class HandwritingTests: XCTestCase {
         XCTAssertTrue(app.buttons["ink.question.finger"].waitForNonExistence(timeout: 8))
     }
 
-    // WebKit exposes the answer buttons with aria-pressed as switches.
+    // WebKit exposes buttons with aria-pressed as switches.
+    private func checkSelected(_ choice: XCUIElement) {
+        let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == '1' OR value == 1"), object: choice)
+        wait(for: [selected], timeout: 5)
+    }
+
     private func checkOption(_ code: String, in web: XCUIElement, tap: Bool) {
         let choice = web.switches.matching(NSPredicate(format: "label BEGINSWITH %@", code + " ")).firstMatch
         XCTAssertTrue(choice.waitForExistence(timeout: 5))
         if tap { choice.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
-        let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == '1' OR value == 1"), object: choice)
-        wait(for: [selected], timeout: 5)
+        checkSelected(choice)
     }
 
     private func checkReadingSize(in web: XCUIElement, surface: XCUIElement) {
@@ -328,6 +337,91 @@ final class HandwritingTests: XCTestCase {
         XCTAssertTrue(surface.waitForExistence(timeout: 8))
     }
 
+    private func customizeDraft(in app: XCUIApplication) {
+        let pen = app.buttons["ink.draft.pen"]
+        if !pen.isSelected { pen.tap() }
+        let color = app.buttons["ink.draft.color"]
+        for setting in ["单线笔", "蓝色", "粗"] {
+            color.tap()
+            app.buttons[setting].firstMatch.tap()
+        }
+        color.tap()
+        // The simulator can retain a pin from an interrupted run.
+        let unpin = app.buttons["取消固定常用笔"]
+        if unpin.exists {
+            unpin.tap()
+            color.tap()
+        }
+        app.buttons["固定为常用笔"].tap()
+        XCTAssertTrue(app.buttons["ink.draft.favorite1"].waitForExistence(timeout: 5))
+        app.buttons["ink.draft.more"].tap()
+        app.buttons["自定义工具栏"].tap()
+        let marker = app.buttons["ink.toolbar.toggle.marker"]
+        XCTAssertTrue(marker.waitForExistence(timeout: 5))
+        if marker.label.hasPrefix("隐藏") { marker.tap() }
+        app.buttons["ink.toolbar.done"].tap()
+        let web = app.webViews.firstMatch
+        web.descendants(matching: .any)["草稿纸背景"].firstMatch.tap()
+        web.switches["方格"].tap()
+        XCTAssertTrue(pen.waitForExistence(timeout: 5))
+    }
+
+    private func checkRestoredDraft(in app: XCUIApplication) {
+        let favorite = app.buttons["ink.draft.favorite1"]
+        XCTAssertTrue(favorite.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["ink.draft.marker"].exists)
+        // The red question pen must not overwrite the draft preferences.
+        let color = app.buttons["ink.draft.color"]
+        color.tap()
+        for setting in ["单线笔", "蓝色", "粗"] {
+            XCTAssertTrue(app.buttons[setting].firstMatch.isSelected, setting)
+        }
+        app.buttons["绿色"].firstMatch.tap()
+        favorite.tap()
+        color.tap()
+        XCTAssertTrue(app.buttons["蓝色"].firstMatch.isSelected)
+        app.buttons["取消固定常用笔"].tap()
+        color.tap()
+        app.buttons["签字笔"].firstMatch.tap()
+        app.buttons["ink.draft.more"].tap()
+        app.buttons["自定义工具栏"].tap()
+        app.buttons["恢复默认"].tap()
+        app.buttons["ink.toolbar.done"].tap()
+        XCTAssertTrue(app.buttons["ink.draft.marker"].waitForExistence(timeout: 5))
+        let web = app.webViews.firstMatch
+        snapshot("Restored grid paper")
+        web.descendants(matching: .any)["草稿纸背景"].firstMatch.tap()
+        checkSelected(web.switches["方格"])
+        web.switches["点阵"].tap()
+        XCTAssertTrue(color.waitForExistence(timeout: 5))
+    }
+
+    private func checkDraftPages(in app: XCUIApplication) {
+        let web = app.webViews.firstMatch
+        let previous = web.buttons["上一页"]
+        web.buttons["添加草稿纸"].tap()
+        XCTAssertTrue(previous.wait(for: \.isEnabled, toEqual: true, timeout: 8))
+        web.descendants(matching: .any)["草稿纸缩略图"].firstMatch.tap()
+        let first = web.descendants(matching: .any)["跳至第 1 页"].firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: 5))
+        snapshot("Draft thumbnails")
+        first.tap()
+        XCTAssertTrue(previous.wait(for: \.isEnabled, toEqual: false, timeout: 8))
+        // Returning via a thumbnail must restore an editable native drawing.
+        clearAndUndo(in: app, layer: "draft")
+    }
+
+    private func clearAndUndo(in app: XCUIApplication, layer: String) {
+        let more = app.buttons["ink.\(layer).more"]
+        XCTAssertTrue(more.waitForExistence(timeout: 8))
+        more.tap()
+        app.buttons["清空笔迹"].firstMatch.tap()
+        app.buttons["确认清空"].firstMatch.tap()
+        let undo = app.buttons["ink.\(layer).undo"]
+        XCTAssertTrue(undo.wait(for: \.isEnabled, toEqual: true, timeout: 6))
+        undo.tap()
+    }
+
     func testStudyScene() throws {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .landscapeLeft
@@ -342,7 +436,8 @@ final class HandwritingTests: XCTestCase {
         entry.tap()
         let touch = app.buttons["ink.draft.finger"]
         XCTAssertTrue(touch.waitForExistence(timeout: 12))
-        markQuestion(in: app)
+        customizeDraft(in: app)
+        markQuestion(in: app, color: "红色")
         let surface = app.descendants(matching: .any)["ink.question.surface"].firstMatch
         XCTAssertTrue(surface.waitForExistence(timeout: 8))
         let splitWidth = surface.frame.width
@@ -364,6 +459,7 @@ final class HandwritingTests: XCTestCase {
         XCTAssertTrue(chatWindow.waitForNonExistence(timeout: 5))
         questionWindow.tap()
         XCTAssertTrue(questionWindow.waitForNonExistence(timeout: 5))
+        checkRestoredDraft(in: app)
 
         // Switch directly between the two full-screen layouts. The full
         // question must be interactive, unlike the draft's reference panel.
@@ -400,6 +496,7 @@ final class HandwritingTests: XCTestCase {
         controls["草稿纸全屏"].firstMatch.tap()
         XCTAssertTrue(draftWindow.waitForNonExistence(timeout: 5))
         XCTAssertTrue(web.buttons["回放草稿纸"].wait(for: \.isEnabled, toEqual: true, timeout: 8))
+        checkDraftPages(in: app)
         controls["左右分栏"].firstMatch.tap()
         XCTAssertTrue(web.buttons["展开面板"].waitForExistence(timeout: 8))
         XCTAssertTrue(surface.waitForExistence(timeout: 8))
@@ -408,23 +505,27 @@ final class HandwritingTests: XCTestCase {
 
         XCUIDevice.shared.orientation = .portrait
         XCTAssertTrue(surface.waitForExistence(timeout: 10))
+        let submit = web.buttons["提交答案"].firstMatch
+        XCTAssertGreaterThan(paper.frame.minY, submit.frame.maxY)
+        let direction = controls["分栏方向"].firstMatch
+        direction.tap()
+        controls["左右分栏"].firstMatch.tap()
+        XCTAssertTrue(paper.waitForExistence(timeout: 8))
+        XCTAssertGreaterThan(paper.frame.minX, submit.frame.maxX)
+        direction.tap()
+        controls["自动"].firstMatch.tap()
+        XCTAssertTrue(paper.waitForExistence(timeout: 8))
         // In portrait the compact layout switch must still be reachable.
         web.buttons["题目全屏"].firstMatch.tap()
-        let returnToSplit = controls["左右分栏"].firstMatch
+        let returnToSplit = controls["上下分栏"].firstMatch
         XCTAssertTrue(returnToSplit.waitForExistence(timeout: 8))
         XCTAssertTrue(returnToSplit.isHittable)
         returnToSplit.tap()
         XCTAssertTrue(web.buttons["展开面板"].waitForExistence(timeout: 8))
         XCTAssertTrue(surface.waitForExistence(timeout: 8))
+        XCTAssertGreaterThan(paper.frame.minY, submit.frame.maxY)
         web.descendants(matching: .any)["圈画"].firstMatch.tap()
-        let more = app.buttons["ink.question.more"]
-        XCTAssertTrue(more.waitForExistence(timeout: 8))
-        more.tap()
-        app.buttons["清空笔迹"].firstMatch.tap()
-        app.buttons["确认清空"].firstMatch.tap()
-        let undo = app.buttons["ink.question.undo"]
-        XCTAssertTrue(undo.wait(for: \.isEnabled, toEqual: true, timeout: 6))
-        undo.tap()
+        clearAndUndo(in: app, layer: "question")
         snapshot("Editable after rotation")
         web.descendants(matching: .any)["完成圈画"].firstMatch.tap()
         XCTAssertTrue(surface.waitForExistence(timeout: 8))

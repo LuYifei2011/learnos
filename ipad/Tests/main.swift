@@ -1,5 +1,11 @@
-// Run on macOS with the system PencilKit framework. See docs/ipad.md.
+// Run on macOS or an iPad simulator with the system PencilKit framework.
+#if os(macOS)
 import AppKit
+typealias TestPath = NSBezierPath
+#else
+import UIKit
+typealias TestPath = UIBezierPath
+#endif
 import PencilKit
 
 let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
@@ -58,7 +64,7 @@ for x in [15.0, 155.0] {
 
 // A crash during handoff must not destroy the previous editable version.
 let initial = try sheet("empty")
-try initial.checkpoint(drawing, id: "A")
+try initial.checkpoint(data: drawing.dataRepresentation(), id: "A")
 let lostReply = try sheet("empty")
 precondition(lostReply.recovered && lostReply.drawing?.strokes.count == 1)
 let acknowledged = try sheet("one", id: "A")
@@ -96,15 +102,23 @@ precondition(!undone.append && undone.strokes.count == 1)
 
 // Erase the middle and trim the start, then rotate and enlarge with the lasso.
 // Test the serialized mask as the web canvas would see it, after an archive round trip.
-@MainActor func maskedExport(_ mask: NSBezierPath) throws -> [[String: Any]] {
+@MainActor func maskedExport(_ mask: TestPath) throws -> [[String: Any]] {
     var edited = stroke
     edited.mask = mask
     let saved = try PKDrawing(data: PKDrawing(strokes: [edited]).dataRepresentation())
     return try InkExport.strokes(saved, width: 100, height: 100)
 }
-let mask = NSBezierPath(rect: NSRect(x: 1, y: -4, width: 10, height: 8))
-mask.appendRect(NSRect(x: 4, y: -3, width: 2, height: 6))
-mask.windingRule = .evenOdd
+@MainActor func nestedMask(evenOdd: Bool) -> TestPath {
+    let mask = TestPath(rect: CGRect(x: 1, y: -4, width: 10, height: 8))
+    mask.append(TestPath(rect: CGRect(x: 4, y: -3, width: 2, height: 6)))
+    #if os(macOS)
+    mask.windingRule = evenOdd ? .evenOdd : .nonZero
+    #else
+    mask.usesEvenOddFillRule = evenOdd
+    #endif
+    return mask
+}
+let mask = nestedMask(evenOdd: true)
 let clipped = try maskedExport(mask)
 precondition(JSONSerialization.isValidJSONObject(clipped))
 let clip = clipped[0]["clip"] as! [String: Any]
@@ -126,15 +140,57 @@ precondition(region.contains(CGPoint(x: 50, y: 25), using: rule))
 precondition(!region.contains(CGPoint(x: 50, y: 30), using: rule))
 precondition(region.contains(CGPoint(x: 50, y: 35), using: rule))
 precondition(abs((clip["bounds"] as! [Double])[1] - 22) < 0.01)
-let erased = try maskedExport(NSBezierPath(rect: NSRect(x: 0, y: 7, width: 10, height: 5)))
+let eraseAll = TestPath(rect: CGRect(x: 0, y: 7, width: 10, height: 5))
+let erased = try maskedExport(eraseAll)
 precondition(erased.isEmpty)
 
 // A line break moves two marks by different amounts. A fully erased stroke
 // in the archive must not shift which mark receives the next placement.
 var hidden = stroke
-hidden.mask = NSBezierPath(rect: NSRect(x: 0, y: 7, width: 10, height: 5))
+hidden.mask = eraseAll
 var partial = stroke
 partial.mask = mask
+
+// Merge the same deltas as the web journal and compare with a fresh export.
+// A completely hidden stroke counts against the page budget but never against
+// the number of visible entries retained across an erase, undo or redo.
+var revisions = InkExport.Page()
+var journal = [InkExport.Event]()
+@discardableResult
+@MainActor func edit(_ value: PKDrawing, supportsKeep: Bool = true) throws -> InkExport.Batch {
+    let batch = try revisions.export(value, width: 100, height: 100, supportsKeep: supportsKeep)
+    let keep = batch.append ? journal.count : (batch.keep ?? 0)
+    precondition(keep <= journal.count && (!batch.append || batch.keep == nil))
+    journal = Array(journal.prefix(keep)) + batch.strokes
+    var fresh = InkExport.Page()
+    let full = try fresh.export(value, width: 100, height: 100)
+    precondition(batch.capacity == full.capacity)
+    precondition((journal as NSArray).isEqual(to: full.strokes))
+    return batch
+}
+let head = PKDrawing(strokes: [pencil, hidden])
+let whole = head.appending(drawing)
+let erasedTail = head.appending(PKDrawing(strokes: [partial]))
+let fullBudget = try edit(whole).capacity
+let delta = try edit(erasedTail)
+precondition(delta.keep == nil || delta.keep == 1)
+let undo = try edit(head)
+precondition(undo.capacity < fullBudget && journal.count == 1)
+try edit(erasedTail)
+var filled = partial
+filled.mask = nestedMask(evenOdd: false)
+try edit(head.appending(PKDrawing(strokes: [filled])))
+var translated = partial
+translated.transform.tx += 8
+try edit(head.appending(PKDrawing(strokes: [translated])))
+var red = stroke
+red.ink = PKInk(.pen, color: .red)
+try edit(head.appending(PKDrawing(strokes: [red])))
+let legacy = try edit(whole, supportsKeep: false)
+precondition(!legacy.append && legacy.keep == nil && legacy.strokes.count == 2)
+let clear = try edit(PKDrawing())
+precondition(clear.capacity == 0 && journal.isEmpty)
+
 let question = PKDrawing(strokes: [pencil, hidden, partial])
 let reflowed = try InkExport.reflow(question, placements: [[1, 10, 20], [0.5, 10, 40]], width: 60, height: 125)
 let reopened = try PKDrawing(data: reflowed.dataRepresentation())

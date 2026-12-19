@@ -2,7 +2,6 @@ import CoreGraphics
 import Foundation
 import PencilKit
 
-@MainActor
 enum InkExport {
     private enum Failure: LocalizedError {
         case invalid, outsidePaper, tooLarge
@@ -19,36 +18,83 @@ enum InkExport {
         }
     }
 
-    // PencilKit can share immutable stroke objects between successive drawings.
-    // Only skip an acknowledged prefix if every object is still identical.
-    // Undo, erasing, lasso changes and copies fall back to a complete export.
-    @MainActor
-    struct Page {
+    private static let maxStrokes = 4096
+    private static let maxPoints = 180_000
+    private static let maxCommands = 40_000
+    typealias Event = [String: any Sendable]
+
+    struct Batch: Sendable {
+        let append: Bool
+        let keep: Int?
+        let strokes: [Event]
+        let capacity: Double
+    }
+
+    struct Page: Sendable {
+        // A fully masked PKStroke uses export budget, but has no journal entry.
+        // Store both offsets at every boundary so an erase or undo can rewind.
+        private struct Prefix: Sendable {
+            var visible = 0
+            var points = maxPoints
+            var commands = maxCommands
+        }
         private var prior: [PKStroke] = []
         private var priorPaper: CGRect?
-        private var pointsLeft = 180_000
-        private var commandsLeft = 40_000
+        private var offsets: [Prefix] = []
 
-        mutating func export(_ drawing: PKDrawing, width: Double, height: Double, horizontalInset: Double = 0) throws
-            -> (append: Bool, strokes: [[String: Any]]) {
+        // Rebuilding PKDrawing may copy the stroke wrapper while sharing the
+        // immutable path and ink. An ID alone survives lasso and mask edits.
+        private func matches(_ a: PKStroke, _ b: PKStroke) -> Bool {
+            if (a as AnyObject) === (b as AnyObject) { return true }
+            guard (a.path as AnyObject) === (b.path as AnyObject),
+                  (a.ink as AnyObject) === (b.ink as AnyObject),
+                  a.transform == b.transform else { return false }
+            switch (a.mask, b.mask) {
+            case (nil, nil): return true
+            case let (left?, right?):
+                #if os(macOS)
+                let sameRule = left.windingRule == right.windingRule
+                #else
+                let sameRule = left.usesEvenOddFillRule == right.usesEvenOddFillRule
+                #endif
+                return sameRule && left.cgPath == right.cgPath
+            default: return false
+            }
+        }
+
+        mutating func export(_ drawing: PKDrawing, width: Double, height: Double, horizontalInset: Double = 0,
+                             supportsKeep: Bool = false) throws -> Batch {
             let span = width + 2 * horizontalInset
             guard width > 0, height.isFinite, height > 0, horizontalInset >= 0, span.isFinite else {
                 throw Failure.invalid
             }
             let paper = CGRect(x: -horizontalInset, y: 0, width: span, height: height)
             let strokes = drawing.strokes
-            guard strokes.count <= 4096 else { throw Failure.tooLarge }
-            let append = priorPaper == paper && !prior.isEmpty && strokes.count > prior.count &&
-                zip(prior, strokes).allSatisfy { ($0 as AnyObject) === ($1 as AnyObject) }
-            var points = append ? pointsLeft : 180_000
-            var commands = append ? commandsLeft : 40_000
-            let tail = strokes.dropFirst(append ? prior.count : 0)
-            let result = try convert(tail, paper: paper, remaining: &points, commands: &commands)
+            guard strokes.count <= maxStrokes else { throw Failure.tooLarge }
+            var shared = 0
+            if priorPaper == paper && (supportsKeep || strokes.count > prior.count) {
+                while shared < min(prior.count, strokes.count), matches(prior[shared], strokes[shared]) {
+                    shared += 1
+                }
+            }
+            let append = shared > 0 && shared == prior.count && strokes.count > prior.count
+            if !append && !supportsKeep { shared = 0 }
+            var boundaries = Array(offsets.prefix(shared))
+            var prefix = boundaries.last ?? Prefix()
+            let keep = !append && prefix.visible > 0 ? prefix.visible : nil
+            let tail = try strokes.dropFirst(shared).compactMap { stroke in
+                let event = try convert(stroke, paper: paper, remaining: &prefix.points, commands: &prefix.commands)
+                if event != nil { prefix.visible += 1 }
+                boundaries.append(prefix)
+                return event
+            }
             prior = strokes
             priorPaper = paper
-            pointsLeft = points
-            commandsLeft = commands
-            return (append, result)
+            offsets = boundaries
+            let capacity = max(Double(strokes.count) / Double(maxStrokes),
+                               Double(maxPoints - prefix.points) / Double(maxPoints),
+                               Double(maxCommands - prefix.commands) / Double(maxCommands))
+            return Batch(append: append, keep: keep, strokes: tail, capacity: capacity)
         }
     }
 
@@ -63,16 +109,16 @@ enum InkExport {
     static func reflow(_ drawing: PKDrawing, placements: [[CGFloat]], width: Double, height: Double) throws -> PKDrawing {
         var source = drawing.strokes
         guard (1...8192).contains(width), (1...8192).contains(height),
-              source.count <= 4096, placements.count <= source.count else { throw Failure.invalid }
+              source.count <= maxStrokes, placements.count <= source.count else { throw Failure.invalid }
         if source.count != placements.count {
             // A completely masked stroke may still exist in PKDrawing. Match
             // convert's visibility test before indexing by journal position.
             let page = CGRect(x: 0, y: 0, width: 8192, height: 8192)
-            var points = 180_000
-            var commands = 40_000
+            var points = maxPoints
+            var commands = maxCommands
             source = try source.filter { stroke in
                 guard stroke.mask != nil else { return true }
-                return try !convert([stroke], paper: page, remaining: &points, commands: &commands).isEmpty
+                return try convert(stroke, paper: page, remaining: &points, commands: &commands) != nil
             }
             guard source.count == placements.count else { throw Failure.invalid }
         }
@@ -92,89 +138,87 @@ enum InkExport {
         return result
     }
 
-    private static func convert(_ strokes: ArraySlice<PKStroke>, paper: CGRect,
-                                remaining: inout Int, commands: inout Int) throws -> [[String: Any]] {
-        return try strokes.compactMap { stroke in
-            let type = stroke.ink.inkType
-            // Preserve native ink in PKDrawing. The journal represents textured
-            // nibs as pressure-sensitive pens and keeps highlighters translucent.
-            let path = stroke.path
-            // Remove the canvas inset in paper space, after any lasso rotation
-            // or scaling. Apply the same translation to the eraser mask below.
-            var transform = stroke.transform
-            transform.tx += paper.minX
-            let scale = sqrt(abs(transform.a * transform.d - transform.b * transform.c))
-            guard let first = path.first, scale.isFinite, scale > 0 else { throw Failure.invalid }
-            let mask = stroke.mask
-            guard mask != nil || stroke.renderBounds.offsetBy(dx: paper.minX, dy: 0).intersects(paper) else {
-                throw Failure.outsidePaper
-            }
-
-            var points = [[Double]]()
-            var totalWidth = 0.0
-            // Control points aren't on the rendered curve. Sample in paper units
-            // after accounting for selection resizing, retaining taps and endpoints.
-            for sample in path.interpolatedPoints(by: .distance(1.5 / scale)) {
-                guard remaining > 0 else { throw Failure.tooLarge }
-                remaining -= 1
-                let location = sample.location.applying(transform)
-                let x = (Double(location.x) * 10).rounded() / 10
-                let y = (Double(location.y) * 10).rounded() / 10
-                let time = ((sample.timeOffset - first.timeOffset) * 1000).rounded()
-                let force = Double(sample.force)
-                let diameter = Double(sample.size.width * scale)
-                guard x.isFinite, y.isFinite, time.isFinite, force.isFinite, diameter.isFinite else {
-                    throw Failure.invalid
-                }
-                let pressure = (min(1, max(0, force)) * 100).rounded() / 100
-                let previousTime = points.last?[3] ?? 0
-                points.append([x, y, pressure, max(previousTime, time)])
-                totalWidth += diameter
-            }
-            guard !points.isEmpty, totalWidth.isFinite else { throw Failure.invalid }
-            // The web renderer uses one nominal diameter and varies it with pressure.
-            let size = max(0.5, (totalWidth / Double(points.count) * 10).rounded() / 10)
-            var event: [String: Any] = [
-                "tool": type == .marker ? "marker" : "pen",
-                "color": try color(stroke.ink.color.cgColor),
-                "size": size,
-                "points": points,
-            ]
-            if let mask {
-                // PencilKit stores the mask before the lasso transform. The web
-                // canvas draws both the stroke and its clipping path in paper units.
-                var matrix = transform
-                guard let clip = mask.cgPath.copy(using: &matrix) else { throw Failure.invalid }
-                #if os(macOS)
-                let evenOdd = mask.windingRule == .evenOdd
-                #else
-                let evenOdd = mask.usesEvenOddFillRule
-                #endif
-                let path = try encode(clip, remaining: &commands)
-                // A bitmap eraser can leave only part of the stroke's thickness.
-                // Looking at visible centerline ranges alone would lose that edge.
-                let line = CGMutablePath()
-                line.move(to: CGPoint(x: points[0][0], y: points[0][1]))
-                line.addLine(to: CGPoint(x: points[0][0] + 0.01, y: points[0][1]))
-                for p in points.dropFirst() { line.addLine(to: CGPoint(x: p[0], y: p[1])) }
-                let outline = line.copy(strokingWithWidth: type == .marker ? size : size * 1.35,
-                                        lineCap: .round, lineJoin: .round, miterLimit: 1)
-                let region = evenOdd ? clip.normalized(using: .evenOdd) : clip
-                let visible = region.intersection(outline).boundingBoxOfPath
-                if visible.isEmpty { return nil }
-                let bounds = visible.intersection(paper)
-                guard !bounds.isEmpty else { throw Failure.outsidePaper }
-                event["clip"] = [
-                    "path": path, "rule": evenOdd ? "evenodd" : "nonzero",
-                    "bounds": [bounds.minX, bounds.minY, bounds.maxX, bounds.maxY].map { Double($0) },
-                ] as [String: Any]
-            }
-            return event
+    private static func convert(_ stroke: PKStroke, paper: CGRect,
+                                remaining: inout Int, commands: inout Int) throws -> Event? {
+        let type = stroke.ink.inkType
+        // Preserve native ink in PKDrawing. The journal represents textured
+        // nibs as pressure-sensitive pens and keeps highlighters translucent.
+        let path = stroke.path
+        // Remove the canvas inset in paper space, after any lasso rotation
+        // or scaling. Apply the same translation to the eraser mask below.
+        var transform = stroke.transform
+        transform.tx += paper.minX
+        let scale = sqrt(abs(transform.a * transform.d - transform.b * transform.c))
+        guard let first = path.first, scale.isFinite, scale > 0 else { throw Failure.invalid }
+        let mask = stroke.mask
+        guard mask != nil || stroke.renderBounds.offsetBy(dx: paper.minX, dy: 0).intersects(paper) else {
+            throw Failure.outsidePaper
         }
+
+        var points = [[Double]]()
+        var totalWidth = 0.0
+        // Control points aren't on the rendered curve. Sample in paper units
+        // after accounting for selection resizing, retaining taps and endpoints.
+        for sample in path.interpolatedPoints(by: .distance(1.5 / scale)) {
+            guard remaining > 0 else { throw Failure.tooLarge }
+            remaining -= 1
+            let location = sample.location.applying(transform)
+            let x = (Double(location.x) * 10).rounded() / 10
+            let y = (Double(location.y) * 10).rounded() / 10
+            let time = ((sample.timeOffset - first.timeOffset) * 1000).rounded()
+            let force = Double(sample.force)
+            let diameter = Double(sample.size.width * scale)
+            guard x.isFinite, y.isFinite, time.isFinite, force.isFinite, diameter.isFinite else {
+                throw Failure.invalid
+            }
+            let pressure = (min(1, max(0, force)) * 100).rounded() / 100
+            let previousTime = points.last?[3] ?? 0
+            points.append([x, y, pressure, max(previousTime, time)])
+            totalWidth += diameter
+        }
+        guard !points.isEmpty, totalWidth.isFinite else { throw Failure.invalid }
+        // The web renderer uses one nominal diameter and varies it with pressure.
+        let size = max(0.5, (totalWidth / Double(points.count) * 10).rounded() / 10)
+        var event: Event = [
+            "tool": type == .marker ? "marker" : "pen",
+            "color": try color(stroke.ink.color.cgColor),
+            "size": size,
+            "points": points,
+        ]
+        if let mask {
+            // PencilKit stores the mask before the lasso transform. The web
+            // canvas draws both the stroke and its clipping path in paper units.
+            var matrix = transform
+            guard let clip = mask.cgPath.copy(using: &matrix) else { throw Failure.invalid }
+            #if os(macOS)
+            let evenOdd = mask.windingRule == .evenOdd
+            #else
+            let evenOdd = mask.usesEvenOddFillRule
+            #endif
+            let path = try encode(clip, remaining: &commands)
+            // A bitmap eraser can leave only part of the stroke's thickness.
+            // Looking at visible centerline ranges alone would lose that edge.
+            let line = CGMutablePath()
+            line.move(to: CGPoint(x: points[0][0], y: points[0][1]))
+            line.addLine(to: CGPoint(x: points[0][0] + 0.01, y: points[0][1]))
+            for p in points.dropFirst() { line.addLine(to: CGPoint(x: p[0], y: p[1])) }
+            let outline = line.copy(strokingWithWidth: type == .marker ? size : size * 1.35,
+                                    lineCap: .round, lineJoin: .round, miterLimit: 1)
+            let region = evenOdd ? clip.normalized(using: .evenOdd) : clip
+            let visible = region.intersection(outline).boundingBoxOfPath
+            if visible.isEmpty { return nil }
+            let bounds = visible.intersection(paper)
+            guard !bounds.isEmpty else { throw Failure.outsidePaper }
+            event["clip"] = [
+                "path": path, "rule": evenOdd ? "evenodd" : "nonzero",
+                "bounds": [bounds.minX, bounds.minY, bounds.maxX, bounds.maxY].map { Double($0) },
+            ] as Event
+        }
+        return event
     }
 
-    private static func encode(_ path: CGPath, remaining: inout Int) throws -> [[Any]] {
-        var commands = [[Any]]()
+    private static func encode(_ path: CGPath, remaining: inout Int) throws -> [[any Sendable]] {
+        var commands = [[any Sendable]]()
         var failure: Failure?
         path.applyWithBlock { pointer in
             guard failure == nil else { return }
@@ -190,7 +234,7 @@ enum InkExport {
             case .closeSubpath: (name, count) = ("Z", 0)
             @unknown default: failure = .invalid; return
             }
-            var command: [Any] = [name]
+            var command: [any Sendable] = [name]
             for i in 0..<count {
                 let point = element.points[i]
                 guard point.x.isFinite, point.y.isFinite else { failure = .invalid; return }

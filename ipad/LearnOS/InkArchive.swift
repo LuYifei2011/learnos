@@ -74,8 +74,12 @@ struct InkArchive {
     @discardableResult
     func checkpoint(_ drawing: PKDrawing, id: String? = nil, base: String? = nil) throws -> Data {
         let data = drawing.dataRepresentation()
-        try Entry(base: base ?? self.base, id: id, data: data).write(pending)
+        try checkpoint(data: data, id: id, base: base)
         return data
+    }
+
+    func checkpoint(data: Data, id: String? = nil, base: String? = nil) throws {
+        try Entry(base: base ?? self.base, id: id, data: data).write(pending)
     }
 
     func discard() throws {

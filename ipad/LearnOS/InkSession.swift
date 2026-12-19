@@ -68,12 +68,14 @@ final class InkSession {
     private let width: Double
     private let height: Double
     private let archive: InkArchive?
+    private let supportsKeep: Bool
     private var base: String
     private var changed = false
     private var sequence = 0
     private var export = InkExport.Page()
     private var outstanding: [String: Any]?
     private var timer: Task<Void, Never>?
+    private var prepared: Prepared?
     private var raiseOnTouch = false
     private var viewportScale: CGFloat = 1
     var isDrawing: Bool { surface.isDrawing }
@@ -91,6 +93,7 @@ final class InkSession {
         self.browser = browser
         self.width = width
         self.height = height
+        supportsKeep = body["supportsKeep"] as? Bool == true
         let id = body["id"] as? String
         base = [version, id ?? "", String(width), String(height)].joined(separator: "/")
         if body["action"] as? String == "mountSketch" {
@@ -178,6 +181,7 @@ final class InkSession {
         }
         surface.setQuestionExclusions(exclusions)
         surface.setDark(dark)
+        if let style = body["paperStyle"] as? String { surface.setPaperStyle(style) }
         board.place(surface, frame: try rect(body["board"]), within: visible)
         let windows = try (body["windows"] as? [[CGFloat]] ?? []).prefix(2).map { try rect($0) }
         raiseOnTouch = body["raiseOnTouch"] as? Bool == true
@@ -221,13 +225,61 @@ final class InkSession {
                                      in: nil, in: .page, completionHandler: nil)
     }
 
+    // Work from a value snapshot. PencilKit's drawing and stroke types are
+    // Sendable. No view, file or sequence number is touched by the worker.
+    private struct Prepared: Sendable {
+        static let maxBytes = 6 * 1024 * 1024
+        let data: Data?
+        let encoded: String?
+        let page: InkExport.Page
+        let batch: Result<InkExport.Batch, Error>
+    }
+
+    private struct Snapshot: Sendable {
+        let drawing: PKDrawing
+        let width, height, inset: Double
+        let persist, supportsKeep: Bool
+        let prior: InkExport.Page
+
+        func prepare() -> Prepared {
+            var page = prior
+            var data: Data?
+            if persist {
+                let origin = CGAffineTransform(translationX: -inset, y: 0)
+                let normal = inset == 0 ? drawing : drawing.transformed(using: origin)
+                data = normal.dataRepresentation()
+            }
+            if let data, data.count > Prepared.maxBytes {
+                return Prepared(data: data, encoded: nil, page: page, batch: .failure(Failure.tooLarge))
+            }
+            let batch = Result {
+                try page.export(drawing, width: width, height: height, horizontalInset: inset, supportsKeep: supportsKeep)
+            }
+            return Prepared(data: data, encoded: data?.base64EncodedString(), page: page, batch: batch)
+        }
+    }
+
+    private func snapshot() -> Snapshot {
+        // An outstanding reply may be accepted or lost during encoding.
+        // Only reuse a prefix the web journal has already acknowledged.
+        Snapshot(drawing: surface.drawing, width: width, height: height, inset: surface.horizontalInset,
+                 persist: archive != nil, supportsKeep: supportsKeep,
+                 prior: outstanding == nil ? export : InkExport.Page())
+    }
+
     private func schedule() {
         changed = true
         timer?.cancel()
+        prepared = nil
         timer = Task { [weak self] in
             repeat {
                 do { try await Task.sleep(for: .milliseconds(90)) } catch { return }
             } while self?.surface.isDrawing == true
+            guard !Task.isCancelled, let work = self?.snapshot() else { return }
+            let value = await Task.detached(priority: .userInitiated) { work.prepare() }.value
+            // A new edit, explicit flush or teardown always takes priority.
+            guard !Task.isCancelled else { return }
+            self?.prepared = value
             self?.signal()
         }
     }
@@ -235,7 +287,13 @@ final class InkSession {
     func backup() {
         guard let archive else { return }
         if let position = surface.position { archive.remember(position) }
-        if changed { _ = try? archive.checkpoint(surface.archiveDrawing, base: base) }
+        if changed {
+            if let data = prepared?.data, !surface.isDrawing {
+                try? archive.checkpoint(data: data, base: base)
+            } else {
+                _ = try? archive.checkpoint(surface.archiveDrawing, base: base)
+            }
+        }
     }
 
     // The web view may request a flush at the same time as the pen-up signal.
@@ -249,16 +307,23 @@ final class InkSession {
             return nil
         }
         guard changed else { return outstanding }
+        // A late signal may arrive after the next stroke invalidated its
+        // snapshot. That stroke already has its own save scheduled.
+        if automatic && prepared == nil { return nil }
         timer?.cancel()
+        let value = prepared ?? snapshot().prepare()
+        prepared = nil
         let id = UUID().uuidString
-        let data = try archive?.checkpoint(surface.archiveDrawing, id: id, base: base)
-        if let data, data.count > 6 * 1024 * 1024 { throw Failure.tooLarge }
-        if outstanding != nil { export = InkExport.Page() }
-        let (append, strokes) = try export.export(surface.drawing, width: width, height: height,
-                                                  horizontalInset: surface.horizontalInset)
+        // Publish the recovery checkpoint atomically before handing the
+        // sequence to WebKit, even when export fails a page limit.
+        if let data = value.data { try archive?.checkpoint(data: data, id: id, base: base) }
+        let batch = try value.batch.get()
+        export = value.page
         sequence += 1
-        outstanding = ["seq": sequence, "id": id, "append": append, "strokes": strokes]
-        if let data { outstanding?["data"] = data.base64EncodedString() }
+        let capacity = max(batch.capacity, Double(value.data?.count ?? 0) / Double(Prepared.maxBytes))
+        outstanding = ["seq": sequence, "id": id, "append": batch.append, "strokes": batch.strokes, "capacity": capacity]
+        if let keep = batch.keep { outstanding?["keep"] = keep }
+        if let encoded = value.encoded { outstanding?["data"] = encoded }
         changed = false
         return outstanding
     }

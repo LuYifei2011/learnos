@@ -12,7 +12,7 @@ final class InkPickers: NSObject, PKToolPickerObserver {
     private var inset: CGFloat = 0
 
     func toolPickerVisibilityDidChange(_ toolPicker: PKToolPicker) {
-        let visible = pickers.values.contains { $0.isVisible }
+        let visible = pickers.values.contains { $0.picker.isVisible }
         guard visible != (monitor != nil) else { return }
         if visible {
             // Movable iPad palettes can change docks without a frame callback.
@@ -49,7 +49,7 @@ final class InkPickers: NSObject, PKToolPickerObserver {
             needsMeasurement = false
             measureSubmit?()
         }
-        guard let host, let picker = pickers.values.first(where: { $0.isVisible }),
+        guard let host, let picker = pickers.values.first(where: { $0.picker.isVisible })?.picker,
               !submitFrame.isEmpty, let window = host.window else { return setInset(0) }
         let bottom = host.bounds.maxY
         let frame = picker.frameObscured(in: host)
@@ -81,44 +81,18 @@ final class InkPickers: NSObject, PKToolPickerObserver {
 
     // A worksheet can mount dozens of blanks. Share their tool state, but
     // keep the question's red pen separate from the answer and scratch paper.
-    private var pickers: [String: PKToolPicker] = [:]
+    private var pickers: [String: InkPalette] = [:]
 
-    func picker(for layer: String) -> PKToolPicker {
+    func picker(for layer: String) -> InkPalette {
         if let existing = pickers[layer] { return existing }
-        let picker = Self.makePicker(for: layer)
-        picker.addObserver(self)
-        pickers[layer] = picker
-        return picker
+        let palette = Self.makePicker(for: layer)
+        palette.picker.addObserver(self)
+        pickers[layer] = palette
+        return palette
     }
 
-    static func makePicker(for layer: String) -> PKToolPicker {
-        let color: UIColor = layer == "question" ? UIColor(red: 225/255, green: 67/255, blue: 71/255, alpha: 1) : .black
-        let width = UserDefaults.standard.object(forKey: "penWidth") as? Double ?? 2.5
-        let picker: PKToolPicker
-        if #available(iOS 18.0, *) {
-            let yellow = UIColor(red: 1, green: 196/255, blue: 18/255, alpha: 1)
-            let pen = PKToolPickerInkingItem(type: .pen, color: color, width: width)
-            picker = PKToolPicker(toolItems: [
-                pen,
-                PKToolPickerInkingItem(type: .marker, color: yellow, width: 16),
-                PKToolPickerEraserItem(type: .fixedWidthBitmap),
-                PKToolPickerLassoItem(),
-                PKToolPickerInkingItem(type: .pencil),
-                PKToolPickerInkingItem(type: .fountainPen),
-                PKToolPickerInkingItem(type: .monoline),
-                PKToolPickerRulerItem()
-            ])
-            picker.stateAutosaveName = "LearnOS.ink.\(layer)"
-            picker.selectedToolItem = pen
-        } else {
-            picker = PKToolPicker()
-            picker.stateAutosaveName = "LearnOS.ink.\(layer)"
-            picker.selectedTool = PKEraserTool(.fixedWidthBitmap)
-            picker.selectedTool = PKInkingTool(.pen, color: color, width: width)
-        }
-        // Finger writing is local to each pane, independent of system settings.
-        picker.showsDrawingPolicyControls = false
-        return picker
+    static func makePicker(for layer: String) -> InkPalette {
+        InkPalette(layer: layer)
     }
 }
 
@@ -155,7 +129,7 @@ final class InkSurface: UIView, PKCanvasViewDelegate, PKToolPickerObserver, UIGe
     private let kind: String
     private let page: CGSize
     private let canvas = PKCanvasView()
-    private let paper = DottedPaper()
+    private let paper = DraftPaperView()
     private let backdrop = UIImageView()
     private let history = UndoManager()
     override var undoManager: UndoManager? { history }
@@ -175,16 +149,16 @@ final class InkSurface: UIView, PKCanvasViewDelegate, PKToolPickerObserver, UIGe
     private let compassGuide = CompassGuide()
     private var compass: Compass?
     private var turn: CompassTurn?
-    private let picker: PKToolPicker
+    private let palette: InkPalette
+    private var picker: PKToolPicker { palette.picker }
     private let fullScreen: Bool
     private var isOnscreen = false
     private var buttons = [String: UIButton]()
-    private var previousTools: [Brush: PKTool] = [:]
 
     init(layer: String, width: Double, height: Double, drawing: PKDrawing, dark: Bool,
-         position: InkArchive.Position?, picker: PKToolPicker, fullScreen: Bool = false) {
+         position: InkArchive.Position?, picker: InkPalette, fullScreen: Bool = false) {
         self.fullScreen = fullScreen
-        self.picker = picker
+        self.palette = picker
         kind = layer
         page = CGSize(width: width, height: height)
         horizontalInset = layer == "draft" ? 32_768 : 0
@@ -209,7 +183,9 @@ final class InkSurface: UIView, PKCanvasViewDelegate, PKToolPickerObserver, UIGe
         canvas.drawing = lastDrawing
         if layer == "draft" {
             backgroundColor = .systemGroupedBackground
+            accessibilityValue = paper.style.label
             paper.backgroundColor = .systemBackground
+            paper.contentMode = .redraw
             paper.clipsToBounds = true
             addSubview(paper)
             paper.addSubview(backdrop)
@@ -278,6 +254,12 @@ final class InkSurface: UIView, PKCanvasViewDelegate, PKToolPickerObserver, UIGe
         picker.overrideUserInterfaceStyle = overrideUserInterfaceStyle
         picker.colorUserInterfaceStyle = overrideUserInterfaceStyle
         if isOnscreen { updateTools() }
+    }
+
+    func setPaperStyle(_ name: String) {
+        guard kind == "draft", let style = DraftPaperView.Style(rawValue: name), paper.style != style else { return }
+        paper.style = style
+        accessibilityValue = style.label
     }
 
     func setBackdrop(_ image: UIImage?) {
@@ -526,12 +508,7 @@ final class InkSurface: UIView, PKCanvasViewDelegate, PKToolPickerObserver, UIGe
     func toolPickerSelectedToolItemDidChange(_ toolPicker: PKToolPicker) { changedTool() }
     func toolPickerSelectedToolDidChange(_ toolPicker: PKToolPicker) { changedTool() }
 
-    private var selectedTool: PKTool {
-        if #available(iOS 18.0, *), let item = picker.selectedToolItem as? PKToolPickerInkingItem {
-            return item.inkingTool
-        }
-        return picker.selectedTool
-    }
+    private var selectedTool: PKTool { palette.tool }
 
     private func changedTool() {
         if shape != nil, !(selectedTool is PKInkingTool) { selectShape(nil) }
@@ -567,7 +544,7 @@ final class InkSurface: UIView, PKCanvasViewDelegate, PKToolPickerObserver, UIGe
                 self?.selectShape(nil)
             })
         }
-        shapeButton.menu = UIMenu(children: actions)
+        shapeButton.menu = UIMenu(title: "作图工具", image: shapeButton.currentImage, children: actions)
     }
 
     private func selectShape(_ option: InkShape?) {
@@ -745,25 +722,11 @@ final class InkSurface: UIView, PKCanvasViewDelegate, PKToolPickerObserver, UIGe
     private func select(_ brush: Brush) {
         if shape != nil, brush == .eraser || brush == .lasso { selectShape(nil) }
         activate()
-        if #available(iOS 18.0, *) {
-            let item = picker.toolItems.first { item in
-                switch brush {
-                case .pen: (item as? PKToolPickerInkingItem)?.inkingTool.inkType == .pen
-                case .marker: (item as? PKToolPickerInkingItem)?.inkingTool.inkType == .marker
-                case .eraser: item is PKToolPickerEraserItem
-                case .lasso: item is PKToolPickerLassoItem
-                }
-            }
-            if let item { picker.selectedToolItem = item }
-        } else if let last = previousTools[brush] {
-            picker.selectedTool = last
-        } else {
-            switch brush {
-            case .pen: picker.selectedTool = PKInkingTool(.pen, color: kind == "question" ? .systemRed : .black, width: 2.5)
-            case .marker: picker.selectedTool = PKInkingTool(.marker, color: .systemYellow, width: 16)
-            case .eraser: picker.selectedTool = PKEraserTool(.fixedWidthBitmap)
-            case .lasso: picker.selectedTool = PKLassoTool()
-            }
+        switch brush {
+        case .pen: picker.selectedTool = palette.pen
+        case .marker: picker.selectedTool = palette.marker
+        case .eraser: picker.selectedTool = palette.eraser
+        case .lasso: picker.selectedTool = PKLassoTool()
         }
     }
 
@@ -772,60 +735,114 @@ final class InkSurface: UIView, PKCanvasViewDelegate, PKToolPickerObserver, UIGe
         let expanded = canvas.isFirstResponder && picker.isVisible
         let tool = selectedTool
         let selected = Brush(tool)
-        if #unavailable(iOS 18.0) { previousTools[selected] = tool }
+        let ink = tool as? PKInkingTool
+        let current = ink.map(InkStyle.init)
+        func highlight(_ button: UIButton?, _ active: Bool, tint: UIColor? = nil) {
+            button?.backgroundColor = active ? tintColor.withAlphaComponent(0.14) : .clear
+            button?.tintColor = tint ?? (active ? tintColor : .secondaryLabel)
+            button?.accessibilityTraits = active ? [.button, .selected] : .button
+        }
         for brush in Brush.allCases {
-            guard let button = buttons[brush.rawValue] else { continue }
-            let current = brush == selected
-            button.backgroundColor = current ? tintColor.withAlphaComponent(0.14) : .clear
-            button.tintColor = current ? tintColor : .secondaryLabel
-            button.accessibilityTraits = current ? [.button, .selected] : .button
-            button.isHidden = expanded
+            highlight(buttons[brush.rawValue], brush == selected)
         }
-        if let ink = tool as? PKInkingTool {
-            let color = PKInkingTool.convertColor(ink.color, from: .light, to: overrideUserInterfaceStyle)
-            buttons["color"]?.tintColor = color
+        let layout = palette.layout
+        for (id, style) in layout.favorites {
+            guard let pen = style.pen else { continue }
+            let color = PKInkingTool.convertColor(pen.color, from: .light, to: overrideUserInterfaceStyle)
+            highlight(buttons[id], style == current, tint: color)
         }
-        buttons["color"]?.isHidden = expanded
-        buttons["color"]?.isEnabled = tool is PKInkingTool
+        if let ink {
+            buttons["color"]?.tintColor = PKInkingTool.convertColor(ink.color, from: .light, to: overrideUserInterfaceStyle)
+            buttons["pen"]?.accessibilityValue = palette.pen.inkType.label
+        }
+        buttons["color"]?.isEnabled = ink != nil
         buttons["picker"]?.isHidden = !expanded
-        buttons["undo"]?.isHidden = expanded
-        buttons["redo"]?.isHidden = expanded
+        for id in layout.tools(for: kind) {
+            buttons[id]?.isHidden = layout.hidden.contains(id) || (expanded && id != "shape" && id != "finger")
+        }
         buttons["more"]?.menu = toolMenu()
         toolbar.setNeedsLayout()
     }
 
-    private func showOptions(from id: String) {
-        guard let button = buttons[id], let options = BrushOptions(tool: selectedTool, style: overrideUserInterfaceStyle,
-            select: { [weak self] tool in
-                // Selecting an item by identifier alone doesn't update its color or width.
-                self?.picker.selectedTool = tool
-                self?.activate()
-            }) else { return }
+    private func presentPopup(_ popup: UIViewController, from id: String) {
+        let source = buttons[id]
+        let anchor = source?.isHidden == false && source?.alpha == 1 ? source : buttons["more"]
         var owner: UIResponder? = self
         while let current = owner, !(current is UIViewController) { owner = current.next }
-        guard let controller = owner as? UIViewController, controller.presentedViewController == nil else { return }
-        options.popoverPresentationController?.sourceView = button
-        options.popoverPresentationController?.sourceRect = button.bounds
-        controller.present(options, animated: true)
+        guard let anchor, let controller = owner as? UIViewController, controller.presentedViewController == nil else { return }
+        popup.overrideUserInterfaceStyle = overrideUserInterfaceStyle
+        popup.popoverPresentationController?.sourceView = anchor
+        popup.popoverPresentationController?.sourceRect = anchor.bounds
+        controller.present(popup, animated: true)
+    }
+
+    private func showOptions(from id: String) {
+        guard let options = BrushOptions(palette: palette, style: overrideUserInterfaceStyle, select: { [weak self] tool in
+            self?.picker.selectedTool = tool
+            self?.activate()
+        }) else { return }
+        presentPopup(options, from: id)
+    }
+
+    private func customizeToolbar() {
+        let editor = InkToolbarEditor(layer: kind, palette: palette) { id in
+            let button = buttons[id]
+            let name = button?.accessibilityLabel ?? id
+            var image = button?.currentImage
+            if palette.layout.favorites[id] != nil, let color = button?.tintColor {
+                image = image?.withTintColor(color, renderingMode: .alwaysOriginal)
+            }
+            return InkToolbarEditor.Tool(id: id, title: name, image: image)
+        }
+        let popup = UINavigationController(rootViewController: editor)
+        popup.modalPresentationStyle = .popover
+        popup.preferredContentSize = editor.preferredContentSize
+        presentPopup(popup, from: "more")
+    }
+
+    private func addButton(_ id: String, _ name: String, _ symbol: String, _ action: @escaping (InkSurface) -> Void) {
+        let button = UIButton(type: .system)
+        button.setImage(UIImage(systemName: symbol), for: .normal)
+        button.accessibilityLabel = name
+        button.accessibilityIdentifier = "ink.\(kind).\(id)"
+        button.addAction(UIAction { [weak self] _ in
+            guard let self else { return }
+            action(self)
+        }, for: .touchUpInside)
+        buttons[id] = button
+    }
+
+    @objc private func reloadToolbar(_ notification: Notification? = nil) {
+        let layout = palette.layout
+        let ids = layout.tools(for: kind)
+        for id in buttons.keys where id.hasPrefix("favorite") && layout.favorites[id] == nil {
+            buttons.removeValue(forKey: id)?.removeFromSuperview()
+        }
+        for (id, style) in layout.favorites where buttons[id] == nil {
+            guard let pen = style.pen else { continue }
+            let number = id.dropFirst("favorite".count)
+            let title = "常用笔 \(number) · \(pen.inkType.label) · \(pen.width.formatted())"
+            let symbol = UIImage(systemName: "\(number).circle.fill") == nil ? "pin.circle.fill" : "\(number).circle.fill"
+            addButton(id, title, symbol) { surface in
+                surface.activate()
+                surface.picker.selectedTool = pen
+            }
+        }
+        // Preserve the finger switch and undo button on narrow question and
+        // draft panes, unless the user has explicitly changed the order.
+        let auto = layout.order.allSatisfy { $0.hasPrefix("favorite") }
+        let overflow = auto ? ["lasso", "marker", "redo", "shape", "eraser"] : []
+        // The close button only appears while the system picker is open.
+        // Keep it reachable even when a narrow blank fits just one shortcut.
+        toolbar.arrange((["picker"] + ids + ["more"]).compactMap { buttons[$0] },
+                        overflow: overflow.compactMap { buttons[$0] })
+        updateTools()
     }
 
     private func configureToolbar() {
         toolbar.backgroundColor = .clear
-        func add(_ id: String, _ name: String, _ symbol: String,
-                 _ action: @escaping (InkSurface) -> Void) {
-            let button = UIButton(type: .system)
-            button.setImage(UIImage(systemName: symbol), for: .normal)
-            button.accessibilityLabel = name
-            button.accessibilityIdentifier = "ink.\(kind).\(id)"
-            button.addAction(UIAction { [weak self] _ in
-                guard let self else { return }
-                action(self)
-            }, for: .touchUpInside)
-            buttons[id] = button
-            toolbar.add(button, secondary: ["marker", "lasso"].contains(id))
-        }
         for brush in Brush.allCases {
-            add(brush.rawValue, brush.label, brush.symbol) { surface in
+            addButton(brush.rawValue, brush.label, brush.symbol) { surface in
                 if Brush(surface.selectedTool) == brush {
                     surface.showOptions(from: brush.rawValue)
                 } else {
@@ -833,15 +850,17 @@ final class InkSurface: UIView, PKCanvasViewDelegate, PKToolPickerObserver, UIGe
                 }
             }
         }
-        if kind != "blank" { toolbar.add(shapeButton, secondary: false) }
-        add("color", "颜色与粗细", "circle.fill") { $0.showOptions(from: "color") }
-        add("picker", "收起绘图工具", "pencil.tip.crop.circle.fill") { $0.togglePicker() }
-        add("undo", "撤销", "arrow.uturn.backward") { $0.canvas.undoManager?.undo() }
-        add("redo", "重做", "arrow.uturn.forward") { $0.canvas.undoManager?.redo() }
-        add("finger", "允许手指书写", "hand.draw") { $0.toggleFinger() }
-        add("more", "书写选项", "ellipsis.circle") { _ in }
+        if kind != "blank" { buttons["shape"] = shapeButton }
+        addButton("color", "颜色与粗细", "circle.fill") { $0.showOptions(from: "color") }
+        addButton("picker", "收起绘图工具", "pencil.tip.crop.circle.fill") { $0.togglePicker() }
+        addButton("undo", "撤销", "arrow.uturn.backward") { $0.canvas.undoManager?.undo() }
+        addButton("redo", "重做", "arrow.uturn.forward") { $0.canvas.undoManager?.redo() }
+        addButton("finger", "允许手指书写", "hand.draw") { $0.toggleFinger() }
+        addButton("more", "书写选项", "ellipsis.circle") { _ in }
         buttons["more"]?.showsMenuAsPrimaryAction = true
-        updateTools()
+        NotificationCenter.default.addObserver(self, selector: #selector(reloadToolbar),
+                                               name: InkPalette.toolbarChanged, object: palette)
+        reloadToolbar()
         updateHistory()
     }
 
@@ -858,11 +877,22 @@ final class InkSurface: UIView, PKCanvasViewDelegate, PKToolPickerObserver, UIGe
         buttons["finger"]?.accessibilityLabel = enabled ? "仅用 Apple Pencil 书写" : "允许手指书写"
         buttons["finger"]?.backgroundColor = enabled ? tintColor.withAlphaComponent(0.14) : .clear
         buttons["finger"]?.accessibilityTraits = enabled ? [.button, .selected] : .button
+        buttons["more"]?.menu = toolMenu()
     }
 
     private func toolMenu() -> UIMenu {
-        let choices = Brush.allCases.map { brush in
-            UIAction(title: brush.label, image: UIImage(systemName: brush.symbol)) { [weak self] _ in self?.select(brush) }
+        var choices: [UIMenuElement] = []
+        for id in palette.layout.tools(for: kind) {
+            guard let button = buttons[id] else { continue }
+            if id == "shape", let menu = button.menu { choices.append(menu); continue }
+            let name = button.accessibilityLabel ?? id
+            let active = button.accessibilityTraits.contains(.selected)
+            let action = UIAction(title: name, image: button.currentImage,
+                                  attributes: button.isEnabled ? [] : .disabled,
+                                  state: active ? .on : .off) { _ in
+                button.sendActions(for: .touchUpInside)
+            }
+            choices.append(action)
         }
         var actions: [UIMenuElement] = [UIMenu(title: "工具", children: choices)]
         if !picker.isVisible {
@@ -870,6 +900,9 @@ final class InkSurface: UIView, PKCanvasViewDelegate, PKToolPickerObserver, UIGe
                 self?.togglePicker()
             })
         }
+        actions.append(UIAction(title: "自定义工具栏", image: UIImage(systemName: "slider.horizontal.3")) { [weak self] _ in
+            self?.customizeToolbar()
+        })
         return UIMenu(children: actions + pageCommands())
     }
 
@@ -918,30 +951,39 @@ final class InkSurface: UIView, PKCanvasViewDelegate, PKToolPickerObserver, UIGe
     }
 
     private func updateHistory() {
-        buttons["undo"]?.isEnabled = canvas.undoManager?.canUndo == true
-        buttons["redo"]?.isEnabled = canvas.undoManager?.canRedo == true
+        guard let undo = buttons["undo"], let redo = buttons["redo"] else { return }
+        let canUndo = canvas.undoManager?.canUndo == true
+        let canRedo = canvas.undoManager?.canRedo == true
+        guard undo.isEnabled != canUndo || redo.isEnabled != canRedo else { return }
+        undo.isEnabled = canUndo
+        redo.isEnabled = canRedo
+        buttons["more"]?.menu = toolMenu()
     }
 }
 
-// Keep the pen and eraser reachable on narrow blanks. The menu carries the full set.
+// Reserve the last slot for a menu containing the full set of tools.
 final class InkToolbar: UIView {
     private var controls: [UIButton] = []
+    private var overflow: [UIButton] = []
 
-    private var secondary: [UIButton] = []
-
-    fileprivate func add(_ button: UIButton, secondary: Bool) {
-        if secondary { self.secondary.append(button) }
-        controls.append(button)
-        addSubview(button)
+    fileprivate func arrange(_ buttons: [UIButton], overflow: [UIButton]) {
+        controls = buttons
+        self.overflow = overflow
+        for button in buttons where button.superview == nil { addSubview(button) }
+        setNeedsLayout()
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        let visible = controls.filter { button in
-            let compact = bounds.width < 340 && secondary.contains(button)
-            button.alpha = compact ? 0 : 1
-            return !compact && !button.isHidden
+        guard let menu = controls.last else { return }
+        var visible = controls.dropLast().filter { !$0.isHidden }
+        // Keep an entry point to the full list in even the narrowest blank.
+        let slots = max(1, Int(bounds.width / 34) - 1)
+        for button in overflow where visible.count > slots {
+            visible.removeAll { $0 === button }
         }
+        visible = Array(visible.prefix(slots)) + [menu]
+        for button in controls { button.alpha = visible.contains(button) ? 1 : 0 }
         let width = min(48, bounds.width / CGFloat(max(1, visible.count)))
         var x = (bounds.width - width * CGFloat(visible.count)) / 2
         for button in visible {
@@ -953,26 +995,64 @@ final class InkToolbar: UIView {
     }
 }
 
-// Match the exercise page's 20-unit grid, drawing only visible dots.
-private final class DottedPaper: UIView {
+// Draw only the visible area behind PKCanvasView. Changing paper never
+// modifies the drawing, its undo history or any image sent for grading.
+private final class DraftPaperView: UIView {
+    enum Style: String {
+        case blank, dots, lines, grid
+
+        var label: String {
+            switch self {
+            case .blank: "白纸"
+            case .dots: "点阵"
+            case .lines: "横线"
+            case .grid: "方格"
+            }
+        }
+    }
+
+    var style = Style.dots {
+        didSet { if style != oldValue { setNeedsDisplay() } }
+    }
     private var pitch: CGFloat = 20
     private var start = CGPoint.zero
 
     func align(zoom: CGFloat, offset: CGPoint) {
         guard zoom > 0 else { return }
-        pitch = 20 * zoom * max(1, ceil(0.5 / zoom))
-        start = CGPoint(x: (-offset.x).truncatingRemainder(dividingBy: pitch),
-                        y: (-offset.y).truncatingRemainder(dividingBy: pitch))
-        setNeedsDisplay()
+        // Match paperBackground on the web. Skip whole grid intervals when
+        // zoomed far out, so the rules stay aligned to the same paper origin.
+        let next = 20 * zoom * max(1, ceil(0.5 / zoom))
+        let origin = CGPoint(x: (-offset.x).truncatingRemainder(dividingBy: next),
+                             y: (-offset.y).truncatingRemainder(dividingBy: next))
+        guard pitch != next || start != origin else { return }
+        pitch = next
+        start = origin
+        if style != .blank { setNeedsDisplay() }
     }
 
     override func draw(_ rect: CGRect) {
-        guard let context = UIGraphicsGetCurrentContext() else { return }
-        context.setFillColor(UIColor.tertiaryLabel.cgColor)
-        for x in stride(from: start.x, through: bounds.width, by: pitch) {
-            for y in stride(from: start.y, through: bounds.height, by: pitch) {
-                context.fillEllipse(in: CGRect(x: x - 0.8, y: y - 0.8, width: 1.6, height: 1.6))
+        guard style != .blank, let context = UIGraphicsGetCurrentContext() else { return }
+        if style == .dots {
+            context.setFillColor(UIColor.tertiaryLabel.cgColor)
+            for x in stride(from: start.x, through: bounds.width, by: pitch) {
+                for y in stride(from: start.y, through: bounds.height, by: pitch) {
+                    context.fillEllipse(in: CGRect(x: x - 0.8, y: y - 0.8, width: 1.6, height: 1.6))
+                }
+            }
+            return
+        }
+        context.setStrokeColor(UIColor.separator.cgColor)
+        context.setLineWidth(0.65)
+        for y in stride(from: start.y, through: bounds.height, by: pitch) {
+            context.move(to: CGPoint(x: 0, y: y))
+            context.addLine(to: CGPoint(x: bounds.width, y: y))
+        }
+        if style == .grid {
+            for x in stride(from: start.x, through: bounds.width, by: pitch) {
+                context.move(to: CGPoint(x: x, y: 0))
+                context.addLine(to: CGPoint(x: x, y: bounds.height))
             }
         }
+        context.strokePath()
     }
 }
