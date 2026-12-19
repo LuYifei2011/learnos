@@ -72,7 +72,7 @@ export function QuestionExcerpt({ sheet, events, drawings, active, onAdd, close 
       const h = w * crop.height / crop.width
       const paperX = (drawing ? drawing.left : bounds.left) + 12
       const paperY = Math.max(drawing ? drawing.top : 0, bounds.top + bounds.height) + 18
-      if (w < 1 || (drawing && paperY + h > drawing.top + drawing.height))
+      if (w < 1 || (drawing && !window.learnOSLongDraft && paperY + h > drawing.top + drawing.height))
         throw new Error('这页下方没有足够空间，请换一页。')
       await prepareExcerpt(excerpt)
       const tag = target && log.findLast(e => e.page === page && e.type !== 'page')?.native
@@ -87,10 +87,14 @@ export function QuestionExcerpt({ sheet, events, drawings, active, onAdd, close 
       })
       if (count) {
         for (const { native, ...stroke } of strokes.slice(-count)) changes.push({ ...stroke, at })
-        changes.at(-1).native = tag
+        const height = Math.max(drawing.height, Math.ceil(paperY + h - drawing.top + 16))
+        changes.at(-1).native = { ...tag, height }
+        changes.push({ ...nav, transfer: true })
+        onAdd(changes, { key, drawing: { ...drawing, height } })
+        return
       }
       changes.push({ ...nav, transfer: true })
-      onAdd(changes, count ? { key, drawing } : undefined)
+      onAdd(changes)
     } catch (e) {
       setError(e.message || '摘录失败，请重新选择。')
       setBusy(false)

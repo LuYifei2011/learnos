@@ -22,8 +22,9 @@ function shiftInk(stroke, dx) {
 }
 
 function draftStroke(stroke, left, width) {
-  let min = Infinity, max = -Infinity
-  for (const [x] of stroke.points) {
+  let min = Infinity, max = -Infinity, height = stroke.height
+  for (const [x,y] of stroke.points) {
+    height = Math.max(height, Math.ceil(y + stroke.size * 2))
     min = Math.min(min, x)
     max = Math.max(max, x)
   }
@@ -32,7 +33,7 @@ function draftStroke(stroke, left, width) {
   const start = Math.floor(min - stroke.size)
   const end = Math.ceil(max + stroke.size)
   const offset = Math.min(start, Math.max(0, Math.ceil(end - width)))
-  return { ...shiftInk(stroke, -offset), paperX: left + offset, width: Math.max(width, end - offset) }
+  return { ...shiftInk(stroke, -offset), height, paperX: left + offset, width: Math.max(width, end - offset) }
 }
 
 // Archiving and restoring a translated PencilKit mask can round its edges
@@ -67,10 +68,11 @@ export function nativePaper(log, strokes, layer, page, flatten = false) {
   // question archive then has different dimensions from its first stroke.
   const resized = layer === 'question' && editable && Number.isFinite(tag.width) && Number.isFinite(tag.height)
   const width = extended || resized ? tag.width : prior?.width ?? Math.ceil(Math.max(draft ? 768 : 500, bounds.width + 16))
-  const height = resized ? tag.height : prior?.height ?? Math.ceil(Math.max(draft ? 1664 : 136, bounds.height + 16))
+  const height = resized || (extended && Number.isFinite(tag.height)) ? tag.height :
+    prior?.height ?? Math.ceil(Math.max(draft ? 1664 : 136, bounds.height + 16))
   const left = extended ? tag.left : prior?.paperX ?? (draft ? bounds.left : 0)
   const top = prior?.paperY ?? (draft ? bounds.top : 0)
-  if (width > 8192 || height > 8192)
+  if (width > 8192 || height > (draft ? 10_000_000 : 8192))
     throw new Error('这页笔迹范围过大，请在网页继续书写或添加一页草稿。')
   return {
     previous: extended ? previous.map(s => ({
@@ -139,7 +141,7 @@ export function nativeEvents(paper, result, at) {
   }
   if (strokes.length) events.at(-1).native = {
     id, count: strokes.length,
-    ...(layer === 'draft' && { left, width }),
+    ...(layer === 'draft' && { left, width, height }),
     ...(layer === 'question' && { width, height }),
   }
   return events

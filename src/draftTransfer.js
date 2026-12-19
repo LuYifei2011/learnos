@@ -68,7 +68,7 @@ export async function pasteInk({ log, book, page, drawings, bridge, indices, tar
       paper.request.width = Math.min(8192, Math.max(paper.request.width, Math.ceil(box.width + 32)))
     }
     const { width, height, id: priorId } = paper.request
-    if (box.height + box.top + dy > top + height)
+    if (!globalThis.learnOSLongDraft && box.height + box.top + dy > top + height)
       throw new Error('目标页下方空间不足，请选择空白页或新建一页。')
     const id = archiveId()
     const result = await bridge.postMessage({

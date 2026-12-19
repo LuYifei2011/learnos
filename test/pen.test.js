@@ -257,3 +257,13 @@ test('a native tail replacement, undo and append replay like full snapshots and 
   }
   assert.throws(() => expandNativeEdit([], { keep: 1, strokes: [] }))
 })
+
+test('a long draft keeps late strokes visible without stretching the original sheet or its backdrop', () => {
+  const paper = nativePaper([], [], 'draft', 1)
+  const deep = { tool: 'pen', size: 4, color: '#000000', points: [[10,32000,.5,0],[20,32020,.5,8]] }
+  const log = nativeEvents(paper, { id: 'late', strokes: [deep] }, 10)
+  assert.ok(strokeBounds(log[0]).bottom > 32020)
+  const reopened = nativePaper(log, historyAt(log, 1).strokes, 'draft', 1)
+  assert.equal(reopened.request.height, paper.request.height)
+  assert.deepEqual(reopened.previous[0].points, deep.points)
+})

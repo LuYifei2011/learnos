@@ -230,7 +230,7 @@ export function useNativeInk({ native, enabled, board, content, layer, page, log
         revealed.current = nav
       }
       const result = await post(sketch ? 'mountSketch' : 'mount', {
-        ...req, dark, supportsKeep: true, ...(!sketch && { item }),
+        ...req, dark, supportsKeep: true, extendVertically: layer === 'draft' && !sketch, ...(!sketch && { item }),
         ...(saved && saved.id === req.id && { data: saved.data }),
         ...(!question && paper.backdrop.length && { background: lockedInk(paper, dark) }),
       })

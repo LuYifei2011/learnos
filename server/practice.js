@@ -218,7 +218,8 @@ function drawingChanges(question, events, drawings = {}) {
     expect(record(drawing) && Object.keys(drawing).length === 6 &&
       typeof drawing.id === 'string' && /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(drawing.id) &&
       tag?.id === drawing.id && Number.isSafeInteger(tag.count) && tag.count > 0 &&
-      [drawing.width, drawing.height].every(n => Number.isFinite(n) && n >= 1 && n <= 8192) &&
+      Number.isFinite(drawing.width) && drawing.width >= 1 && drawing.width <= 8192 &&
+      Number.isFinite(drawing.height) && drawing.height >= 1 && drawing.height <= (match[1] === 'draft' ? 10_000_000 : 8192) &&
       Number.isFinite(drawing.left) && Number.isFinite(drawing.top) &&
       typeof drawing.data === 'string' && drawing.data.length > 0 && drawing.data.length <= 8 * 1024 * 1024 &&
       Buffer.from(drawing.data, 'base64').toString('base64') === drawing.data, '无效的原生笔迹')

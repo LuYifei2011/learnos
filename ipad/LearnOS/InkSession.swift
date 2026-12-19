@@ -85,7 +85,7 @@ final class InkSession {
               let layer = body["layer"] as? String, ["draft", "blank", "question"].contains(layer),
               let page = body["page"] as? Int, (1...(layer == "draft" ? 8 : 100)).contains(page),
               let width = body["width"] as? Double, (1...8192).contains(width),
-              let height = body["height"] as? Double, (1...8192).contains(height),
+              let height = body["height"] as? Double, (1...(layer == "draft" ? 10_000_000.0 : 8192.0)).contains(height),
               let dark = body["dark"] as? Bool,
               let version = body["version"] as? String, (1...256).contains(version.utf8.count)
         else { throw Failure.invalid }
@@ -123,12 +123,13 @@ final class InkSession {
         }
         var position = layer == "draft" ? archive?.position : nil
         if layer == "draft", let reveal = body["reveal"] as? [CGFloat], reveal.count == 3,
-           abs(reveal[0]) <= 65536, abs(reveal[1]) <= 8192, (0.001...1).contains(reveal[2]) {
+           abs(reveal[0]) <= 65536, abs(reveal[1]) <= 10_000_000, (0.001...1).contains(reveal[2]) {
             position = InkArchive.Position(x: reveal[0], y: reveal[1], zoom: reveal[2])
         }
         surface = InkSurface(layer: layer, width: width, height: height, drawing: drawing ?? PKDrawing(), dark: dark,
                              position: position,
                              picker: pickers.picker(for: archive == nil ? "sketch" : layer))
+        surface.extendVertically = layer == "draft" && body["extendVertically"] as? Bool == true
         surface.setBackdrop(try Self.image(body["background"]))
         board.addSubview(surface)
         tools.addSubview(surface.toolbar)
@@ -244,7 +245,7 @@ final class InkSession {
     private struct Snapshot: Sendable {
         let drawing: PKDrawing
         let width, height, inset: Double
-        let persist, supportsKeep: Bool
+        let persist, supportsKeep, extendVertically: Bool
         let prior: InkExport.Page
 
         func prepare() -> Prepared {
@@ -259,7 +260,7 @@ final class InkSession {
                 return Prepared(data: data, encoded: nil, page: page, batch: .failure(Failure.tooLarge))
             }
             let batch = Result {
-                try page.export(drawing, width: width, height: height, horizontalInset: inset, supportsKeep: supportsKeep)
+                try page.export(drawing, width: width, height: height, horizontalInset: inset, supportsKeep: supportsKeep, extendVertically: extendVertically)
             }
             return Prepared(data: data, encoded: data?.base64EncodedString(), page: page, batch: batch)
         }
@@ -269,7 +270,7 @@ final class InkSession {
         // An outstanding reply may be accepted or lost during encoding.
         // Only reuse a prefix the web journal has already acknowledged.
         Snapshot(drawing: surface.drawing, width: width, height: height, inset: surface.horizontalInset,
-                 persist: archive != nil, supportsKeep: supportsKeep,
+                 persist: archive != nil, supportsKeep: supportsKeep, extendVertically: surface.extendVertically,
                  prior: outstanding == nil ? export : InkExport.Page())
     }
 

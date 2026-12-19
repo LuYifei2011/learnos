@@ -180,6 +180,10 @@ let pasted = try PKDrawing(data: Data(base64Encoded: transfer["data"] as! String
 precondition(pasted.strokes.count == 3 && pasted.strokes.first?.ink.inkType == .pencil)
 precondition(pasted.strokes[2].mask != nil && pasted.strokes[2].transform.tx == partial.transform.tx - 120)
 precondition((transfer["strokes"] as! [InkExport.Event]).count == 1)
+var longPage = InkExport.Page()
+let farBelow = erasedTail.transformed(using: CGAffineTransform(translationX: 32768, y: 42000))
+let farBatch = try longPage.export(farBelow, width: 480, height: 1664, horizontalInset: 32768, extendVertically: true)
+precondition(farBatch.strokes.count == 2 && farBatch.strokes.last?["clip"] != nil)
 let fullBudget = try edit(whole).capacity
 let delta = try edit(erasedTail)
 precondition(delta.keep == nil || delta.keep == 1)

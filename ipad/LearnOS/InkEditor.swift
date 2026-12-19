@@ -128,6 +128,9 @@ final class InkSurface: UIView, PKCanvasViewDelegate, PKToolPickerObserver, UIGe
 
     private let kind: String
     private let page: CGSize
+    // Keep backdrop coordinates stable as the scrollable writing area grows.
+    var extendVertically = false
+    private var paperLength: CGFloat = 0
     private let canvas = PKCanvasView()
     private let paper = DraftPaperView()
     private let backdrop = UIImageView()
@@ -177,8 +180,9 @@ final class InkSurface: UIView, PKCanvasViewDelegate, PKToolPickerObserver, UIGe
         canvas.contentInsetAdjustmentBehavior = .never
         canvas.bounces = false
         canvas.bouncesZoom = false
-        canvas.frame = CGRect(origin: .zero, size: page)
-        canvas.contentSize = CGSize(width: page.width + 2 * horizontalInset, height: page.height)
+        paperLength = layer == "draft" ? max(height, drawing.bounds.maxY + 512, (position?.y ?? 0) + 1024) : height
+        canvas.frame = CGRect(origin: .zero, size: CGSize(width: width, height: min(height, 8192)))
+        canvas.contentSize = CGSize(width: page.width + 2 * horizontalInset, height: paperLength)
         canvas.drawingPolicy = .pencilOnly
         canvas.drawing = lastDrawing
         if layer == "draft" {
@@ -303,10 +307,23 @@ final class InkSurface: UIView, PKCanvasViewDelegate, PKToolPickerObserver, UIGe
         }
     }
 
+    private func extendPaper() {
+        guard extendVertically, kind == "draft", viewport.height > 0, canvas.zoomScale > 0 else { return }
+        let zoom = canvas.zoomScale
+        let bottom = (max(0, canvas.contentOffset.y) + viewport.height) / zoom
+        let margin = max(320, viewport.height / zoom * 0.45)
+        guard bottom + margin >= paperLength else { return }
+        // PKCanvasView reports contentSize in zoomed points. Grow by a full
+        // viewport at a time without resizing the bitmap or moving the ink.
+        paperLength = ceil(bottom + max(1024, 3 * margin))
+        canvas.contentSize.height = paperLength * zoom
+    }
+
     private func layoutPaper() {
         guard kind == "draft", !bounds.isEmpty else { return }
         // Only allocate backing views the size of the visible pane.
-        let height = min(bounds.height, page.height * canvas.zoomScale)
+        extendPaper()
+        let height = min(bounds.height, paperLength * canvas.zoomScale)
         paper.frame = CGRect(x: 0, y: bounds.midY - height / 2, width: bounds.width, height: height)
         canvas.frame = paper.bounds
         alignPaper()
@@ -352,6 +369,7 @@ final class InkSurface: UIView, PKCanvasViewDelegate, PKToolPickerObserver, UIGe
         refreshCompass()
     }
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        extendPaper()
         alignPaper()
         refreshCompass()
     }

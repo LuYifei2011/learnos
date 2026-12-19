@@ -63,12 +63,15 @@ enum InkExport {
         }
 
         mutating func export(_ drawing: PKDrawing, width: Double, height: Double, horizontalInset: Double = 0,
-                             supportsKeep: Bool = false) throws -> Batch {
+                             supportsKeep: Bool = false, extendVertically: Bool = false) throws -> Batch {
             let span = width + 2 * horizontalInset
             guard width > 0, height.isFinite, height > 0, horizontalInset >= 0, span.isFinite else {
                 throw Failure.invalid
             }
-            let paper = CGRect(x: -horizontalInset, y: 0, width: span, height: height)
+            // Only drafts have a horizontal inset. Their vertical extent
+            // grows independently of the original page and archive origin.
+            let bottom = extendVertically ? max(height, ceil((drawing.bounds.maxY + 16) / 4096) * 4096) : height
+            let paper = CGRect(x: -horizontalInset, y: 0, width: span, height: bottom)
             let strokes = drawing.strokes
             guard strokes.count <= maxStrokes else { throw Failure.tooLarge }
             var shared = 0
@@ -115,16 +118,16 @@ enum InkExport {
               indices == Set(indices).sorted(), let count = body["count"] as? Int,
               let prior = body["prior"] as? Int, (0...maxStrokes).contains(prior),
               let dx = body["dx"] as? Double, let dy = body["dy"] as? Double,
-              abs(dx) <= 81920, abs(dy) <= 8192,
+              abs(dx) <= 81920, abs(dy) <= 10_000_000,
               let width = body["width"] as? Double, let height = body["height"] as? Double,
-              (1...8192).contains(width), (1...8192).contains(height) else { throw Failure.invalid }
+              (1...8192).contains(width), (1...10_000_000).contains(height) else { throw Failure.invalid }
         let source = try decode("source")
         let target = prior == 0 ? PKDrawing() : try decode("target")
         guard source.strokes.count <= maxStrokes, target.strokes.count + indices.count <= maxStrokes else {
             throw Failure.tooLarge
         }
         let inset = 32768.0
-        let paper = CGRect(x: -inset, y: 0, width: 2 * inset + 8192, height: 8192)
+        let paper = CGRect(x: -inset, y: 0, width: 2 * inset + 8192, height: max(8192, source.bounds.maxY + 16))
         var points = maxPoints, commands = maxCommands
         let visible = try source.strokes.filter { stroke in
             guard stroke.mask != nil else { return true }
@@ -145,7 +148,7 @@ enum InkExport {
         guard data.count <= 6 * 1024 * 1024 else { throw Failure.tooLarge }
         var page = Page()
         let canvas = merged.transformed(using: CGAffineTransform(translationX: inset, y: 0))
-        let batch = try page.export(canvas, width: width, height: height, horizontalInset: inset)
+        let batch = try page.export(canvas, width: width, height: height, horizontalInset: inset, extendVertically: true)
         guard batch.strokes.count == prior + copies.count else { throw Failure.invalid }
         return ["data": data.base64EncodedString(), "strokes": Array(batch.strokes.dropFirst(prior))]
     }
