@@ -1,4 +1,5 @@
 import { useEffect, useState, useRef } from 'react'
+import { prepareExcerpts } from './excerpts'
 import { get, set, del } from 'idb-keyval'
 import { api, requestId } from './api'
 import { acknowledge, applyDrawings, beginSave, draftSaver, drawingEdits, restoreDrawings } from './draftOutbox'
@@ -109,6 +110,11 @@ export function useDraft(item, blocking, submitted = false) {
     async function restore() {
       try {
         let local = await get(key.current)
+        try {
+          await prepareExcerpts([...item.events, ...(local?.events ?? [])])
+        } catch {
+          setProblem('部分题面摘录未能载入，请重新打开练习。')
+        }
         if (!alive || !local) return
         if (local.packet && local.packet.saveId === item.saveId) local = acknowledge(local, item.revision)
         if (!local.dirty) {

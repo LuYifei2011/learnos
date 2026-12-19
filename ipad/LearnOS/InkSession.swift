@@ -121,8 +121,13 @@ final class InkSession {
             }
             drawing = moved
         }
+        var position = layer == "draft" ? archive?.position : nil
+        if layer == "draft", let reveal = body["reveal"] as? [CGFloat], reveal.count == 3,
+           abs(reveal[0]) <= 65536, abs(reveal[1]) <= 8192, (0.001...1).contains(reveal[2]) {
+            position = InkArchive.Position(x: reveal[0], y: reveal[1], zoom: reveal[2])
+        }
         surface = InkSurface(layer: layer, width: width, height: height, drawing: drawing ?? PKDrawing(), dark: dark,
-                             position: layer == "draft" ? archive?.position : nil,
+                             position: position,
                              picker: pickers.picker(for: archive == nil ? "sketch" : layer))
         surface.setBackdrop(try Self.image(body["background"]))
         board.addSubview(surface)

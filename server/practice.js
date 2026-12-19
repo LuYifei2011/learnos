@@ -1,3 +1,4 @@
+import { imageData } from './core.js'
 import { validOrder } from '../shared/ink.js'
 import { createHash, randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
@@ -161,6 +162,12 @@ function validateEvent(event, question) {
       !('message' in event),
     '无效的手写记录'
   )
+  if (event.tool === 'excerpt' || event.excerpt !== undefined) {
+    const image = event.excerpt?.image
+    expect(event.tool === 'excerpt' && event.type === 'stroke' && event.layer === 'draft' &&
+      typeof image === 'string' && image.length <= 2 * 1024 * 1024 &&
+      imageData(image).mime === 'image/jpeg' && event.width <= 720 && event.height <= 1401, '无效的题面摘录')
+  }
   if (event.order !== undefined)
     expect(event.layer === 'draft' && event.type === 'page' && validOrder(event.order) && event.order.includes(event.page), '无效的草稿顺序')
   if (event.reset !== undefined)
@@ -170,7 +177,7 @@ function validateEvent(event, question) {
     return
   }
   expect(
-    ['pen', 'marker', 'eraser'].includes(event.tool) &&
+    ['pen', 'marker', 'eraser', 'excerpt'].includes(event.tool) &&
       (event.clip === undefined || validClip(event.clip)) &&
       [event.width, event.height, event.size].every((n) => Number.isFinite(n) && n > 0) &&
       ((event.paperX === undefined && event.paperY === undefined) ||

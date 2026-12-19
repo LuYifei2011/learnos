@@ -2,7 +2,7 @@ import { draftBook, pageLabel } from '../shared/ink'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { requestId } from './api'
-import { maxDraftPages } from './draftViewport'
+import { maxDraftPages, pageBounds } from './draftViewport'
 import { lockedInk } from './inkHistory'
 import { questionExclusions, tapQuestion } from './instantInk'
 import { expandNativeEdit, layoutQuestion, nativeEvents, nativePaper } from './nativeInk'
@@ -127,11 +127,13 @@ function track(board, tools, current, post, fail, onVisibility) {
 
 export function useNativeInk({ native, enabled, board, content, layer, page, log, strokes, dark, onEvent, dimensions, toolbarSlot, paperStyle }) {
   const key = layer + '/' + page
+  const transfer = layer === 'draft' && log.findLast(e => e.page === page && (e.transfer || e.reset))?.at
   const tools = useRef(null)
   const tracking = useRef(null)
   const current = useRef(null)
   const closing = useRef(null)
   const warned = useRef(null)
+  const revealed = useRef(null)
   const capacityWarnings = useRef(new Map())
   const [failed, setFailed] = useState(null)
   const [mounted, setMounted] = useState(null)
@@ -217,6 +219,16 @@ export function useNativeInk({ native, enabled, board, content, layer, page, log
         req.width = node.clientWidth || 500
         req.height = node.clientHeight || 136
       }
+      const nav = log.at(-1)
+      if (layer === 'draft' && nav?.transfer && nav !== revealed.current) {
+        // A prior viewport can be far away from the newly inserted content.
+        const copied = strokes.filter(s => s.at === nav.at)
+        const crop = copied.find(s => s.tool === 'excerpt')
+        const box = pageBounds(crop ? [crop] : copied, page)
+        req.reveal = [box.left - paper.left - 8, box.top - paper.top - 8, Math.min(1,
+          (node.clientWidth || 480) / (box.width + 24), (node.clientHeight || 600) / (box.height + 24))]
+        revealed.current = nav
+      }
       const result = await post(sketch ? 'mountSketch' : 'mount', {
         ...req, dark, supportsKeep: true, ...(!sketch && { item }),
         ...(saved && saved.id === req.id && { data: saved.data }),
@@ -269,7 +281,7 @@ export function useNativeInk({ native, enabled, board, content, layer, page, log
       removals.add(done)
       closing.current = done.catch(notify).finally(() => removals.delete(done))
     }
-  }, [active, ready, sketch, item, key, layer, page, questionLayout, toolbarSlot, board, content])
+  }, [active, ready, sketch, item, key, layer, page, transfer, questionLayout, toolbarSlot, board, content])
   const present = active && mounted?.key === key
   return { active, tools, backdrop: present ? mounted.backdrop : null, covered: present && mounted.visible && layer === 'draft' }
 }

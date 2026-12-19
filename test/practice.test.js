@@ -596,3 +596,26 @@ test('a late grade cannot overwrite a newer answer', { timeout: 5000 }, async t 
   assert.equal(saved.state.answer, 'B')
   assert.equal(saved.result, null)
 })
+
+test('draft excerpts and sheet order round trip together and malformed edits do not advance the revision', async t => {
+  const { client } = await setup(t)
+  const learner = client()
+  const { item, session } = await learner('/study/' + (await learner('/me')).spaces[0].id + '/example', {})
+  const save = events => learner('/items/' + item.id, {
+    state: item.state, saveId: randomUUID(), revision: item.revision, events,
+  }, 'PUT')
+  const nav = { type: 'page', layer: 'draft', page: 2, at: 1, order: [2,1] }
+  const clip = {
+    type: 'stroke', layer: 'draft', tool: 'excerpt', page: 2, at: 1, paperX: 12, paperY: 18,
+    size: 1, width: 300, height: 140, points: [[0,0,.5,0],[300,140,.5,0]], color: '#000000',
+    excerpt: { image: 'data:image/jpeg;base64,/9j/2Q==' },
+  }
+  for (const bad of [{ ...nav, order: [1] }, { ...nav, order: [2,2] },
+    { ...clip, layer: 'question', page: 1 }, { ...clip, excerpt: { image: picture } },
+    { ...clip, excerpt: { image: 'data:image/jpeg;base64,AAAA' } }]) {
+    await assert.rejects(save([bad]), { status: 400 })
+  }
+  await save([clip, nav])
+  const restored = await learner('/practice/' + session.id)
+  assert.deepEqual(restored.item.events, [clip, nav])
+})

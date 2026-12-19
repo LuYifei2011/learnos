@@ -58,6 +58,7 @@ import { hasAnswer, hasInk, missingChoice } from '../shared/worksheet'
 import { api, requestId } from './api'
 import { Attachments } from './Attachments'
 import { isCurrentSelection, RegionPreview, restoreSelection } from './DraftRegion'
+import { QuestionExcerpt } from './QuestionExcerpt'
 import { QuestionReading, measureChoices } from './QuestionReading'
 import { useQuestionZoom } from './useQuestionZoom'
 import { compactPractice, Divider, SplitSettings, useStacked, useTriple } from './PracticeSplit'
@@ -1377,6 +1378,13 @@ export function Practice({
                 sheet={sheet}
                 questionExpanded={questionExpanded}
                 ready={draft.ready}
+                onExcerpt={!readOnly && !asking ? async () => {
+                  try {
+                    if (bridge) await flushNativeInk()
+                    draftRef.current.flush()
+                    setModal('excerpt')
+                  } catch (error) { notify(error.message) }
+                } : undefined}
                 onZoom={setZoom}
                 onResetZoom={resetZoom}
                 visualZoom={visualZoom}
@@ -1568,6 +1576,7 @@ export function Practice({
                 ref={draftRef}
                 active={draftVisible}
                 {...inkProps}
+                events={draft.ready ? events : []}
               />
             </DraftWindow>
           </div>
@@ -1600,6 +1609,13 @@ export function Practice({
         save={saveCorrection} onClose={() => setModal('')} />}
       {modal === 'cause' && <CauseEditor cause={item.result.cause} value={item.attribution}
         save={saveAttribution} onClose={() => setModal('')} />}
+      {modal === 'excerpt' && <QuestionExcerpt sheet={sheet} events={events} drawings={draft.drawings}
+        active={draftRef.current?.page} close={() => setModal('')}
+        onAdd={(changes, edit) => {
+          update({}, changes, edit)
+          setModal('')
+          openTab('draft')
+        }} />}
       {modal === 'regionCard' && <CardGenerator spaceId={session.spaceId} crop={cardCrop}
         ready={provider.ready} configureAI={configureAI}
         initial={{ subject: item.subject || config.subject || '', topic: topicTitle, count: 1,

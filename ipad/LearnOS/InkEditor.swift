@@ -277,7 +277,7 @@ final class InkSurface: UIView, PKCanvasViewDelegate, PKToolPickerObserver, UIGe
             let visible = canvas.contentOffset
             layoutPaper()
             if old == .zero {
-                if let start = initialPosition, !drawing.strokes.isEmpty {
+                if let start = initialPosition, !drawing.strokes.isEmpty || backdrop.image != nil {
                     move(to: CGPoint(x: horizontalInset + start.x, y: start.y), zoom: start.zoom)
                 } else {
                     let home = CGRect(origin: CGPoint(x: horizontalInset, y: 0), size: bounds.size)

@@ -99,13 +99,14 @@ function applyReading(panel, value, onChange) {
   }
 }
 
-function ReadingMenu({ value, percent, choose, visualZoom, onZoom, close }) {
+function ReadingMenu({ onExcerpt, value, percent, choose, visualZoom, onZoom, close }) {
   const [custom, setCustom] = useState(String(percent))
   const size = Number(custom)
   const valid = Number.isInteger(size) && size >= minimum && size <= maximum
   return (
     <Modal title="题目阅读大小" onClose={close}>
       <div className="question-reading-menu">
+        {onExcerpt && <button type="button" className="btn" onClick={() => { close(); onExcerpt() }}>摘录题面</button>}
         <div className="reading-heading">阅读比例 <strong>{percent}%</strong></div>
         <div className="reading-modes" role="group" aria-label="阅读模式">
           {Object.entries(modes).map(([name, label]) => (
@@ -154,7 +155,7 @@ function ReadingMenu({ value, percent, choose, visualZoom, onZoom, close }) {
   )
 }
 
-function ReadingControl({ id, itemId, sheet, ready, onResetZoom, onZoom, visualZoom = 1, notify }) {
+function ReadingControl({ onExcerpt, id, itemId, sheet, ready, onResetZoom, onZoom, visualZoom = 1, notify }) {
   const [value, setValue] = useState(() => readPreference(id))
   const [percent, setPercent] = useState(100)
   const [open, setOpen] = useState(false)
@@ -191,7 +192,7 @@ function ReadingControl({ id, itemId, sheet, ready, onResetZoom, onZoom, visualZ
         aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}
         title={'题目阅读大小 · ' + percent + '%'}>Aa</button>
       {open && createPortal(
-        <ReadingMenu value={value} percent={percent} visualZoom={visualZoom}
+        <ReadingMenu onExcerpt={onExcerpt} value={value} percent={percent} visualZoom={visualZoom}
           onZoom={onZoom} choose={choose} close={() => setOpen(false)} />,
         document.body
       )}

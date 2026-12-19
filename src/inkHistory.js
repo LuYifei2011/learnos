@@ -1,3 +1,4 @@
+import { excerptImage, prepareExcerpts } from './excerpts'
 import { toCanvas } from 'html-to-image'
 import { questionZoom } from './questionZoom'
 import { questionPlacement } from './questionInk'
@@ -30,6 +31,12 @@ export function drawStroke(ctx, event, scale, dark, until = Infinity, placement,
   ctx.save()
   ctx.scale(scale, scale)
   ctx.translate((event.paperX ?? 0) - (view?.left ?? 0), (event.paperY ?? 0) - (view?.top ?? 0))
+  if (tool === 'excerpt') {
+    const image = excerptImage(event.excerpt)
+    if (image) ctx.drawImage(image, 0, 0, event.width, event.height)
+    ctx.restore()
+    return
+  }
   if (placement) {
     ctx.translate(placement.x, placement.y)
     ctx.scale(placement.scale, placement.scale)
@@ -157,12 +164,12 @@ export async function sketchImage(events) {
   }
 }
 
-async function questionImage(content) {
+export async function questionImage(content, excerpt = false) {
   await document.fonts.ready
   await Promise.all([...content.querySelectorAll('img')].map((image) => image.decode()))
   const layout = content.getBoundingClientRect()
   const background = await toCanvas(content, {
-    pixelRatio: Math.min(2, 1536 / Math.max(content.offsetWidth, content.offsetHeight)),
+    pixelRatio: Math.min(2, (excerpt ? 3072 : 1536) / Math.max(content.offsetWidth, content.offsetHeight)),
     // Keep KaTeX's typeset HTML. Its hidden accessibility tree is only needed in the live page.
     filter: (node) =>
       !node.matches?.('.katex-mathml, [data-snapshot-ignore], .ink-blank .ink-tools > *, .ink-blank canvas'),
@@ -199,6 +206,7 @@ export async function captureFinalPages(events, content, dark) {
     if (event.type === 'stroke' || pages.has(event.page)) pages.set(event.page, event)
   }
   if (!pages.size) return []
+  await prepareExcerpts(events)
   const theme = getComputedStyle(document.documentElement)
   const paper = theme.getPropertyValue('--surface').trim() || 'white'
   const text = theme.getPropertyValue('--text').trim() || '#28344d'
