@@ -1,0 +1,231 @@
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { createPortal, flushSync } from 'react-dom'
+import { Focus, Hand, Minus, Plus, Scan, X } from 'lucide-react'
+import { captureBounds, fitPage, selectRegion, strokeBounds } from './draftViewport'
+import { buffer, drawStroke, historyAt, visibleInk } from './inkHistory'
+import { useDraftViewport } from './useDraftViewport'
+import { Modal } from './ui'
+import { useDark } from './theme'
+import './draftRegion.css'
+
+function revision(page, events) {
+  const edits = events.filter(e => e.layer === 'draft' && e.page === page && e.type !== 'page')
+  return { page, count: edits.length, at: edits.at(-1)?.at }
+}
+
+export function isCurrentSelection(region, events) {
+  if (!region) return false
+  const { count, at } = revision(region.page, events)
+  return !!count && count === region.count && at === region.at
+}
+
+// Only remember where the selection was. Rebuild the image from the
+// recovered journal, never from an untrusted URL in local storage.
+export function restoreSelection(metadata, events) {
+  if (!metadata) return null
+  const { page, count, at, left, top, width, height } = metadata
+  if (!Number.isInteger(page) || page < 1 || page > 8 ||
+      !Number.isSafeInteger(at) || at < 0 || !Number.isSafeInteger(count) || count < 1 ||
+      ![left, top, width, height].every(n => Number.isFinite(n) && Math.abs(n) <= Number.MAX_SAFE_INTEGER) ||
+      width <= 0 || height <= 0 || !Array.isArray(events)) return null
+  try {
+    if (!isCurrentSelection(metadata, events)) return null
+    const { strokes } = historyAt(events.filter(e => e.layer === 'draft'), page)
+    const paper = captureBounds(strokes, page)
+    if (left < paper.left || top < paper.top ||
+        left + width > paper.left + paper.width + 1e-6 || top + height > paper.top + paper.height + 1e-6) return null
+    const region = { page, count, at, left, top, width, height }
+    return { ...region, image: snapshot(strokes, region) }
+  } catch {
+    return null
+  }
+}
+
+function paint(canvas, strokes, view, scale, dark) {
+  const ctx = canvas.getContext('2d')
+  ctx.clearRect(0, 0, canvas.width, canvas.height)
+  for (const stroke of strokes) {
+    const box = strokeBounds(stroke)
+    if (box.right < view.left || box.bottom < view.top ||
+        box.left > view.left + canvas.width / scale || box.top > view.top + canvas.height / scale) continue
+    drawStroke(ctx, stroke, scale, dark, Infinity, undefined, view)
+  }
+  return ctx
+}
+
+// Render the original strokes again at the crop resolution. The thumbnail,
+// the native canvas and the numbered full-page image may all be zoomed out.
+function snapshot(strokes, region) {
+  const scale = Math.min(4, 1536 / Math.max(region.width, region.height))
+  const canvas = buffer(region.width * scale, region.height * scale)
+  try {
+    const ctx = paint(canvas, strokes, region, scale, false)
+    if (!visibleInk(ctx)) throw new Error('框内没有笔迹，请重新框选。')
+    ctx.globalCompositeOperation = 'destination-over'
+    ctx.fillStyle = '#fff'
+    ctx.fillRect(0, 0, canvas.width, canvas.height)
+    const limit = 2 * 1024 * 1024
+    let image = canvas.toDataURL('image/png')
+    if (image.length > limit) image = canvas.toDataURL('image/jpeg', 0.88)
+    if (image.length > limit || image === 'data:,') throw new Error('无法生成选区图片，请缩小范围后重试。')
+    return image
+  } finally {
+    canvas.width = 0
+  }
+}
+
+function DraftRegion({ page, log, strokes, close, onAsk }) {
+  const canvas = useRef(null)
+  const drag = useRef(null)
+  const dark = useDark()
+  const [size, setSize] = useState({ width: 0, height: 0 })
+  const [region, setRegion] = useState(null)
+  const [prompt, setPrompt] = useState('')
+  const [error, setError] = useState('')
+  const paper = useMemo(() => captureBounds(strokes, page), [strokes, page])
+  const { width, height } = size
+  const fit = useMemo(() => fitPage(paper, width, height), [paper, width, height])
+  const viewport = useDraftViewport(canvas, true, width + '/' + height, fit, drag)
+  const { view, hand } = viewport
+  const empty = !strokes.some(s => s.tool !== 'eraser')
+
+  useLayoutEffect(() => {
+    const observer = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect
+      drag.current = null
+      setSize({ width, height })
+    })
+    observer.observe(canvas.current)
+    return () => observer.disconnect()
+  }, [])
+
+  useLayoutEffect(() => {
+    if (!width || !height) return
+    const board = canvas.current
+    const ratio = Math.min(devicePixelRatio || 1, 3, Math.sqrt(4_000_000 / (width * height)))
+    board.width = Math.round(width * ratio)
+    board.height = Math.round(height * ratio)
+    paint(board, strokes, view, ratio * view.scale, dark)
+  }, [width, height, view, dark, strokes])
+
+  function point(e) {
+    const rect = canvas.current.getBoundingClientRect()
+    return { x: e.clientX - rect.left, y: e.clientY - rect.top }
+  }
+
+  function start(e) {
+    if (empty || e.button > 1 || (drag.current?.pen && e.pointerType === 'touch')) return
+    canvas.current.setPointerCapture(e.pointerId)
+    e.preventDefault()
+    setError('')
+    if (viewport.start(e, hand)) {
+      // A second finger turns an unfinished rectangle into a pinch.
+      if (drag.current) setRegion(drag.current.previous)
+      drag.current = null
+      return
+    }
+    drag.current = {
+      id: e.pointerId, from: point(e), view: viewport.freeze(), previous: region, pen: e.pointerType === 'pen',
+    }
+  }
+
+  function move(e) {
+    if (viewport.move(e) || drag.current?.id !== e.pointerId) return
+    const { from, view } = drag.current
+    setRegion(selectRegion(from, point(e), view, paper, size))
+  }
+
+  function end(e) {
+    if (viewport.end(e) || drag.current?.id !== e.pointerId) return
+    if (e.type === 'pointerup') move(e)
+    else setRegion(drag.current.previous)
+    drag.current = null
+  }
+
+  function confirm() {
+    if (!region || drag.current) return
+    let image
+    try {
+      image = snapshot(strokes, region)
+    } catch (e) {
+      return setError(e.message)
+    }
+    // Remove the modal's inert backdrop before focusing the chat input.
+    flushSync(close)
+    onAsk({ ...revision(page, log), ...region, image }, prompt)
+  }
+
+  return (
+    <Modal wide title={'框选追问 · 草稿第 ' + page + ' 页'} onClose={close}>
+      <div className="draft-region">
+        <div className="region-tools">
+          <small role="status" className={error ? 'error' : 'muted'}>
+            {error || (empty ? '这一页还没有笔迹。' : hand ? '拖动平移，切回框选后可重新选取。' : '拖动框选要问的步骤，双指可平移或缩放。')}
+          </small>
+          <div className="row">
+            <button type="button" className="iconBtn" aria-label="框选" aria-pressed={!hand} onClick={() => viewport.setHand(false)}><Scan /></button>
+            <button type="button" className="iconBtn" aria-label="平移" aria-pressed={hand} onClick={() => viewport.setHand(true)}><Hand /></button>
+            <button type="button" className="iconBtn" aria-label="缩小" onClick={() => viewport.zoom(0.8)}><Minus /></button>
+            <button type="button" className="iconBtn" aria-label="放大" onClick={() => viewport.zoom(1.25)}><Plus /></button>
+            <button type="button" className="iconBtn" aria-label="显示全部笔迹" onClick={() => viewport.setView(fit)}><Focus /></button>
+          </div>
+        </div>
+        <div className="region-paper">
+          <canvas ref={canvas} aria-label="框选草稿" className={hand ? 'pan' : ''}
+            onPointerDown={start} onPointerMove={move} onPointerUp={end}
+            onPointerCancel={end} onLostPointerCapture={end} onContextMenu={e => e.preventDefault()} />
+          {region && (
+            <div className="region-box" style={{
+              left: (region.left - view.left) * view.scale,
+              top: (region.top - view.top) * view.scale,
+              width: region.width * view.scale,
+              height: region.height * view.scale,
+            }} />
+          )}
+        </div>
+        <div className="region-prompt">
+          <select aria-label="追问方式" value={prompt} onChange={e => setPrompt(e.target.value)}>
+            <option value="">自己提问</option>
+            <option>这一步对吗？</option>
+            <option>从这里给我提示</option>
+            <option>为什么可以这样变形？</option>
+            <option>帮我检查计算</option>
+            <option>把这一步转成 LaTeX</option>
+          </select>
+          <button type="button" className="btn primary" disabled={!region} onClick={confirm}>加入追问</button>
+        </div>
+        <small className="muted">发送时会附上选区特写、各页最新草稿、题面圈画和手写答案。</small>
+      </div>
+    </Modal>
+  )
+}
+
+export function DraftRegionButton({ prepare, ...props }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <button type="button" className="region-ask" title="框选追问" aria-label="框选追问" onClick={() => prepare(() => setOpen(true))}>
+        <Scan size={17} /><span>框选追问</span>
+      </button>
+      {open && createPortal(<DraftRegion {...props} close={() => setOpen(false)} />, document.body)}
+    </>
+  )
+}
+
+export function RegionPreview({ region, onRemove }) {
+  const [open, setOpen] = useState(false)
+  const label = '草稿第 ' + region.page + ' 页选区'
+  return (
+    <div className="region-preview">
+      <button type="button" onClick={() => setOpen(true)} aria-label={'查看' + label}>
+        <img src={region.image} alt="" />{label}
+      </button>
+      {onRemove && <button type="button" className="iconBtn" onClick={onRemove} aria-label="移除选区"><X /></button>}
+      {open && createPortal(
+        <Modal wide title={label} onClose={() => setOpen(false)}>
+          <img className="region-detail" src={region.image} alt={label} />
+        </Modal>, document.body
+      )}
+    </div>
+  )
+}

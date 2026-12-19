@@ -47,6 +47,24 @@ export const homeView = { left: 0, top: 0, scale: 1 }
 export const minZoom = 0.125
 export const maxZoom = 8
 
+// Grading frames and cropped follow-ups share one paper coordinate system.
+export function captureBounds(strokes, page) {
+  const { left, top, width, height } = pageBounds(strokes, page)
+  return { left, top, width: Math.max(220, width + 12), height: Math.max(40, height + 12) }
+}
+
+// A selection may be dragged backwards, across the original paper edge or
+// out of the viewport. Only include the part on the visible capture.
+export function selectRegion(from, to, view, paper, viewport) {
+  const x = p => view.left + Math.max(0, Math.min(p.x, viewport.width)) / view.scale
+  const y = p => view.top + Math.max(0, Math.min(p.y, viewport.height)) / view.scale
+  const left = Math.max(paper.left, Math.min(x(from), x(to)))
+  const top = Math.max(paper.top, Math.min(y(from), y(to)))
+  const width = Math.min(paper.left + paper.width, Math.max(x(from), x(to))) - left
+  const height = Math.min(paper.top + paper.height, Math.max(y(from), y(to))) - top
+  return width > 0 && height > 0 ? { left, top, width, height } : null
+}
+
 // Keep the same paper point under the moving midpoint of a pinch or drag.
 export function moveView(view, from, to, factor = 1) {
   const scale = factor === 1 ? view.scale : Math.max(Math.min(minZoom, view.scale), Math.min(maxZoom, view.scale * factor))

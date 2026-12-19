@@ -2,20 +2,36 @@ import { useLayoutEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { requestId } from './api'
 import { lockedInk } from './inkHistory'
-import { nativeEvents, nativePaper } from './nativeInk'
-import { anchorStroke } from './questionInk'
+import { questionExclusions, tapQuestion } from './instantInk'
+import { layoutQuestion, nativeEvents, nativePaper } from './nativeInk'
+import { anchorNativeChanges, questionPlacement } from './questionInk'
 
 const sessions = new Map()
+const removals = new Set()
 if (window.webkit?.messageHandlers?.learnOSInk) {
-  window.learnOSInkChanged = (token, distance) => {
+  window.learnOSInkChanged = (token, distance, tap) => {
     const session = sessions.get(token)
-    if (distance) session?.scroll(distance)
+    if (tap) session?.tap(tap)
+    else if (distance) session?.scroll(distance)
     else session?.save()
   }
 }
 
 export async function flushNativeInk() {
-  await Promise.all([...sessions.values()].map(s => s.flush()))
+  await Promise.all([...removals, ...Array.from(sessions.values(), s => s.flush())])
+}
+
+// UIKit may still be completing a stroke when a rotation tears down its
+// canvas. Give it time to finish, then always release the old view.
+async function remove(post, question) {
+  if (question && window.learnOSInstantInk) {
+    for (let i = 0; i < 40; i++) {
+      const result = await post('remove', { waitForLift: true })
+      if (!result?.drawing) return result
+      await new Promise(resolve => setTimeout(resolve, 50))
+    }
+  }
+  return post('remove')
 }
 
 // Anchor both native views to the visual viewport. Clip to the question's
@@ -46,6 +62,11 @@ function track(board, tools, current, post, fail) {
     // The question toolbar lives in a portal above the scrolling content.
     const toolClip = !hidden && panel && !panel.contains(tools) ? [0, 0, width, height] : clip
     const update = { board: rect(board), tools: rect(tools), clip, toolClip, dark, viewport: width }
+    if (!hidden && board.closest('.side.expanded .ink-draft')) {
+      update.windows = Array.from(document.querySelectorAll('.draft-window:not([hidden])'), rect)
+    }
+    const content = board.parentElement?.querySelector(':scope > .ink-content')
+    if (content?.closest('.ink-instant')) update.exclusions = questionExclusions(content)
     const state = JSON.stringify(update)
     if (previous !== state) {
       previous = state
@@ -60,6 +81,7 @@ function track(board, tools, current, post, fail) {
   const observer = new MutationObserver(refresh)
   observer.observe(document.body, { subtree: true, childList: true, attributeFilter: ['hidden', 'class', 'open', 'inert'] })
   document.addEventListener('scroll', refresh, true)
+  document.addEventListener('draft-window-move', refresh)
   viewport.addEventListener('resize', refresh)
   viewport.addEventListener('scroll', refresh)
   layout()
@@ -69,6 +91,7 @@ function track(board, tools, current, post, fail) {
       resize.disconnect()
       observer.disconnect()
       document.removeEventListener('scroll', refresh, true)
+      document.removeEventListener('draft-window-move', refresh)
       viewport.removeEventListener('resize', refresh)
       viewport.removeEventListener('scroll', refresh)
       cancelAnimationFrame(frame)
@@ -81,6 +104,8 @@ export function useNativeInk({ native, enabled, board, content, layer, page, log
   const tools = useRef(null)
   const tracking = useRef(null)
   const current = useRef(null)
+  const closing = useRef(null)
+  const warned = useRef(null)
   const [failed, setFailed] = useState(null)
   const [mounted, setMounted] = useState(null)
   const question = layer === 'question'
@@ -96,7 +121,7 @@ export function useNativeInk({ native, enabled, board, content, layer, page, log
   })
   useLayoutEffect(() => {
     if (!active || !ready || !tools.current || (question && (!width || !height))) return
-    const { native, log, strokes, dark, onEvent } = current.current
+    const { native, onEvent } = current.current
     const node = board.current
     const slot = tools.current
     const token = requestId()
@@ -110,9 +135,7 @@ export function useNativeInk({ native, enabled, board, content, layer, page, log
       const events = nativeEvents(paper, result, at)
       const { id, data, strokes } = result
       const { left, top, request: { width, height } } = paper
-      if (question && content.current) {
-        for (const event of events) if (event.type === 'stroke') anchorStroke(event, content.current)
-      }
+      if (question && content.current) anchorNativeChanges(events, content.current, width)
       sequence = result.seq
       paper.previous = strokes
       paper.count += events.length
@@ -129,19 +152,29 @@ export function useNativeInk({ native, enabled, board, content, layer, page, log
       setFailed(key)
     }
     async function mount(flatten = false) {
+      const { native, log, strokes, dark } = current.current
       paper = nativePaper(log, strokes, layer, page, flatten)
       const saved = native.drawings?.[key]
       const req = paper.request
-      if (question && req.id && (req.width !== width || req.height !== height)) return mount(true)
-      if (!req.id && layer === 'draft' && !paper.backdrop.length) {
+      function backdrop() {
+        if (question && warned.current !== req.id) {
+          warned.current = req.id
+          native.notify('原有圈画无法在当前布局恢复编辑，暂时作为底图显示。')
+        }
+        return mount(true)
+      }
+      if (question) {
+        layoutQuestion(paper, width, height, questionPlacement(content.current))
+        if (req.placements && !window.learnOSInstantInk) return backdrop()
+      } else if (!req.id && layer === 'draft' && !paper.backdrop.length) {
         // Start at 1:1 in this split. Reserve enough height for portrait,
         // including after a later resize to the narrowest draft pane.
         req.width = node.clientWidth || 480
         req.height = Math.max(1664, 4 * req.width, node.clientHeight)
       } else if (!req.id && layer !== 'draft') {
         const rect = node.getBoundingClientRect()
-        req.width = question ? width : Math.max(1, rect.width || 500)
-        req.height = question ? height : Math.max(1, rect.height || 136)
+        req.width = Math.max(1, rect.width || 500)
+        req.height = Math.max(1, rect.height || 136)
       }
       const result = await post(sketch ? 'mountSketch' : 'mount', {
         ...req, dark, ...(!sketch && { item }),
@@ -151,23 +184,39 @@ export function useNativeInk({ native, enabled, board, content, layer, page, log
       if (closed) return
       // Earlier clients ignore unknown actions. Keep their web canvas.
       if (sketch && result !== true) return setFailed(key)
-      if (result?.missing && !flatten) return mount(true)
+      if (result?.missing && !flatten) return backdrop()
       const flush = (automatic = false) => post('flush', { automatic }).then(accept)
       sessions.set(token, {
         flush, save: () => flush(true).catch(notify),
+        tap: ([x, y]) => question && content.current && tapQuestion(content.current, x, y),
         scroll: dy => node.closest('.question-scroll')?.scrollBy(0, dy),
       })
       tracking.current = track(node, slot, current, post, fail)
       setMounted({ key, backdrop: paper.backdrop })
     }
-    mount().catch(fail)
+    // Never remount from a stale drawing ID. The previous remove can carry
+    // a whole unsaved edit. During divider drags, paint the web strokes and
+    // rebuild PencilKit only once the size settles.
+    async function start() {
+      if (closing.current) await closing.current
+      if (closed) return
+      closing.current = null
+      await mount()
+    }
+    const open = () => start().catch(fail)
+    const timer = question && closing.current ? setTimeout(open, 90) : null
+    if (timer === null) open()
     return () => {
       closed = true
+      clearTimeout(timer)
+      if (!paper) return
       sessions.delete(token)
       tracking.current?.stop()
       tracking.current = null
       setMounted(null)
-      post('remove').then(result => { if (!sketch) return accept(result) }).catch(notify)
+      const done = remove(post, question).then(result => { if (!sketch) return accept(result) })
+      removals.add(done)
+      closing.current = done.catch(notify).finally(() => removals.delete(done))
     }
   }, [active, ready, sketch, item, key, layer, page, question, width, height, toolbarSlot, board, content])
   return { active, tools, backdrop: active && mounted?.key === key ? mounted.backdrop : null }

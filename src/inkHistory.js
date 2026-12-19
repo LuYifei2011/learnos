@@ -3,7 +3,7 @@ import { questionPlacement } from './questionInk'
 import { historyAt } from '../shared/ink.js'
 import { placeMark } from '../shared/draftMarks.js'
 import { inkRegions, labelRegions, regionTarget } from './inkRegions'
-import { pageBounds } from './draftViewport'
+import { captureBounds, pageBounds } from './draftViewport'
 import { drawPen } from './pen'
 
 export { historyAt, pageBounds }
@@ -126,7 +126,7 @@ export function resolveLegacyMarks(marks, events, page) {
   })
 }
 
-function visibleInk(ctx) {
+export function visibleInk(ctx) {
   const { data } = ctx.getImageData(0, 0, ctx.canvas.width, ctx.canvas.height)
   // WebKit can leave almost transparent antialiasing pixels behind after erasure.
   for (let i = 3; i < data.length; i += 4) if (data[i] > 8) return true
@@ -210,9 +210,8 @@ export async function captureFinalPages(events, content, dark) {
   const captures = []
   for (const { page, at, layer } of pages.values()) {
     const { strokes } = historyAt(events, page)
-    const extent = layout ?? pageBounds(strokes, page)
-    const width = layout ? extent.width : Math.max(220, extent.width + 12)
-    const height = layout ? extent.height : Math.max(40, extent.height + 12)
+    const extent = layout ?? captureBounds(strokes, page)
+    const { width, height } = extent
     const scale = Math.min(2, 1536 / Math.max(width, height))
     const board = buffer(width * scale, height * scale)
     const ink = board.getContext('2d')

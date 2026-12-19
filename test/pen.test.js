@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { collectSamples, fitCircle } from '../src/pen.js'
-import { nativeEvents, nativePaper } from '../src/nativeInk.js'
+import { layoutQuestion, nativeEvents, nativePaper } from '../src/nativeInk.js'
+import { anchorNativeChanges, questionPlacement } from '../src/questionInk.js'
 import { strokeBounds } from '../src/draftViewport.js'
 import { historyAt } from '../shared/ink.js'
 
@@ -152,4 +153,80 @@ test('a partial erase changes replay even when the centerline has not moved', ()
   assert.equal(result.previous.length, 2)
   assert.deepEqual(result.previous[0].clip, clip)
   assert.deepEqual(result.previous[1].points, end.points)
+})
+
+test('a late pen-up follows a rewrapped question, remains erasable and preserves earlier replay', () => {
+  // Mark under the final option. Wrapping moves the option's bottom from
+  // 80 to 120 as the user halves the panel width before pen-up is received.
+  const content = {
+    style: { width: '' }, clientWidth: 300,
+    getBoundingClientRect() { return { top: 0, left: 0, width: parseFloat(this.style.width) || this.clientWidth } },
+    querySelector() {
+      return { lastElementChild: { getBoundingClientRect: () => ({
+        bottom: this.getBoundingClientRect().width === 600 ? 80 : 120,
+      }) } }
+    },
+  }
+  const dot = (x, y) => ({ tool: 'pen', size: 2, color: '#273149', points: [[x, y, 0.5, 0]] })
+  const web = { layer: 'question', page: 1, type: 'stroke', width: 600, height: 250, at: 1, ...dot(5, 5) }
+  const journal = [web]
+  const open = () => nativePaper(journal, historyAt(journal, 1).strokes, 'question', 1)
+  const paper = open()
+  layoutQuestion(paper, 600, 250, questionPlacement(content))
+  const top = dot(10, 10)
+  const additions = nativeEvents(paper, { id: 'wide', strokes: [top, dot(400, 120)] }, 2)
+  anchorNativeChanges([additions[1]], content, 600)
+  assert.equal(content.style.width, '')
+  journal.push(...additions)
+  const before = structuredClone(journal)
+  const narrow = open()
+  layoutQuestion(narrow, 300, 260, questionPlacement(content))
+  assert.deepEqual(narrow.request.placements, [[1, 0, 0], [0.5, 0, 80]])
+  assert.deepEqual(narrow.backdrop, [web])
+  assert.deepEqual(journal, before)
+  // Erasing the lower mark must leave the other native mark editable even
+  // though that first stroke is still recorded at the original page width.
+  journal.push(...nativeEvents(narrow, { id: 'narrow', strokes: [top] }, 3))
+  assert.deepEqual(historyAt(journal, 1, before.length).strokes, before)
+  const reopened = open()
+  assert.equal(reopened.request.width, 300)
+  assert.equal(reopened.request.id, 'narrow')
+  assert.deepEqual(reopened.previous.map(stroke => stroke.points), [top.points])
+  assert.deepEqual(reopened.backdrop, [web])
+})
+
+test('after writing in portrait, landscape projects from the edited archive exactly once', () => {
+  const content = {
+    style: {}, clientWidth: 400,
+    getBoundingClientRect() { return { top: 0, left: 0, width: this.clientWidth } },
+    querySelector() {
+      return { lastElementChild: { getBoundingClientRect: () => ({ bottom: this.clientWidth === 400 ? 180 : 120 }) } }
+    },
+  }
+  const journal = []
+  const open = width => {
+    content.clientWidth = width
+    const paper = nativePaper(journal, historyAt(journal, 1).strokes, 'question', 1)
+    layoutQuestion(paper, width, 400, questionPlacement(content))
+    return paper
+  }
+  const edit = (paper, id, strokes) => {
+    const events = nativeEvents(paper, { id, strokes }, journal.length + 1)
+    anchorNativeChanges(events, content, paper.request.width)
+    journal.push(...events)
+  }
+  const dot = (x, y, size) => ({ tool: 'pen', color: '#273149', points: [[x, y, 0.5, 0]], size })
+  edit(open(800), 'first', [dot(100, 200, 4)])
+  // Older versions did not tag question dimensions explicitly.
+  journal[0].native = { id: 'first', count: 1 }
+  const portrait = open(400)
+  assert.deepEqual(portrait.request.placements, [[0.5, 0, 120]])
+  edit(portrait, 'second', [dot(50, 220, 2), dot(200, 260, 2)])
+  assert.equal(open(400).request.placements, undefined)
+  const landscape = open(800)
+  assert.deepEqual(landscape.request.placements, [[2, 0, -240], [2, 0, -240]])
+  edit(landscape, 'third', [dot(100, 200, 4), dot(400, 280, 4), dot(500, 280, 2)])
+  assert.equal(open(800).request.placements, undefined)
+  assert.deepEqual(open(400).request.placements, Array(3).fill([0.5, 0, 120]))
+  assert.deepEqual(historyAt(journal, 1, 1).strokes[0].points, [[100, 200, 0.5, 0]])
 })

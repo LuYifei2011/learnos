@@ -63,8 +63,11 @@ export function nativePaper(log, strokes, layer, page, flatten = false) {
   // The first journal stroke may itself be on an extension. Archives made
   // before horizontal panning used the original page rectangle on every stroke.
   const extended = draft && editable && Number.isFinite(tag.left) && Number.isFinite(tag.width)
-  const width = extended ? tag.width : prior?.width ?? Math.ceil(Math.max(draft ? 768 : 500, bounds.width + 16))
-  const height = prior?.height ?? Math.ceil(Math.max(draft ? 1664 : 136, bounds.height + 16))
+  // A resize can leave the first few journal strokes unchanged. The latest
+  // question archive then has different dimensions from its first stroke.
+  const resized = layer === 'question' && editable && Number.isFinite(tag.width) && Number.isFinite(tag.height)
+  const width = extended || resized ? tag.width : prior?.width ?? Math.ceil(Math.max(draft ? 768 : 500, bounds.width + 16))
+  const height = resized ? tag.height : prior?.height ?? Math.ceil(Math.max(draft ? 1664 : 136, bounds.height + 16))
   const left = extended ? tag.left : prior?.paperX ?? (draft ? bounds.left : 0)
   const top = prior?.paperY ?? (draft ? bounds.top : 0)
   if (width > 8192 || height > 8192)
@@ -79,6 +82,20 @@ export function nativePaper(log, strokes, layer, page, flatten = false) {
       version: [entries.length, last?.at ?? 0, left, top].join('/'),
     },
   }
+}
+
+// Project only the editable suffix. Web ink and earlier archived layers are
+// already placed by the web renderer. Merely resizing never edits the journal.
+export function layoutQuestion(paper, width, height, place) {
+  const req = paper.request
+  const placements = paper.previous.map(stroke => {
+    const t = place(stroke)
+    return t ? [t.scale, t.x, t.y] : [1, 0, 0]
+  })
+  if (req.id && (req.width !== width || req.height !== height ||
+    placements.some(([scale, x, y]) => scale !== 1 || x !== 0 || y !== 0))) req.placements = placements
+  req.width = width
+  req.height = height
 }
 
 // Express a PencilKit change using ordinary LearnOS operations so older clients,
@@ -111,6 +128,10 @@ export function nativeEvents(paper, result, at) {
     }
     events.push(layer === 'draft' ? draftStroke(event, left, width) : event)
   }
-  if (strokes.length) events.at(-1).native = { id, count: strokes.length, ...(layer === 'draft' && { left, width }) }
+  if (strokes.length) events.at(-1).native = {
+    id, count: strokes.length,
+    ...(layer === 'draft' && { left, width }),
+    ...(layer === 'question' && { width, height }),
+  }
   return events
 }

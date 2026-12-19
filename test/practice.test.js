@@ -47,7 +47,8 @@ test('editable drawings follow the latest page edit and survive conflict recover
     width: 500, height: 136, size: 2, color: '#000000', points: [[10, 10, 0.7, 0]],
     native: { id: draft.id, count: 1 },
   }
-  const events = [stroke, { ...stroke, layer: 'question', native: { id: question.id, count: 1 } },
+  const events = [stroke, { ...stroke, layer: 'question',
+    native: { id: question.id, count: 1, width: question.width, height: question.height } },
     { type: 'page', layer: 'draft', page: 1, at: 2 }]
   const initial = { saveId: 'draw', revision: 0, events, drawings }
   for (const invalid of [question, { ...draft, data: 'bad!' }, { ...draft, width: 0 }]) {

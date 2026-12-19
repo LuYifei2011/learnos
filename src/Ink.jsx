@@ -33,6 +33,7 @@ import { useDraftViewport } from './useDraftViewport'
 import { collectSamples, fitCircle } from './pen'
 import { anchorStroke, questionPlacement } from './questionInk'
 import { Annotations, Working } from './DraftReview'
+import { DraftRegionButton } from './DraftRegion'
 import { paintGaps } from './teacherLayout'
 import { TeacherBoard } from './TeacherBoard'
 import { boardTurns, boardEntries, boardStages } from '../shared/boardHistory'
@@ -302,6 +303,7 @@ export function Ink({
   timeline,
   work,
   onAsk,
+  onAskRegion,
   onReplay,
   ref,
 }) {
@@ -411,10 +413,14 @@ export function Ink({
   const dimensions = useDimensions(area)
   const { width, height } = dimensions
 
+  // Keep the same PencilKit canvas (and undo stack) when the user expands
+  // the question tools. Only explicit drawing mode takes over the controls.
+  const instantInk = question && window.learnOSInstantInk && !readOnly && !replay
   const inline = useNativeInk({
-    native, enabled: drawable || (draft && !readOnly && !selection && !replay),
+    native, enabled: drawable || instantInk || (draft && !readOnly && !selection && !replay),
     board, content, layer, page, log, strokes: history.strokes, dark, onEvent, dimensions, toolbarSlot,
   })
+  const instant = instantInk && inline.active && !drawable
   const visibleStrokes = question && inline.backdrop ? inline.backdrop : history.strokes
   const navigable = draft && active && !reviewing && !selection && !replay && !inline.active
   const overview = useMemo(
@@ -868,9 +874,10 @@ export function Ink({
   }
 
   const label = sketch ? '速绘画布' : draft ? '草稿纸' : blank ? '第 ' + blank + ' 空手写作答' : '题面圈画'
-  const toolbar = (draft || drawable || replay || (question && readOnly && log.length > 0)) && (
+  const toolbar = (draft || drawable || instant || replay || (question && readOnly && log.length > 0)) && (
     <div
       className={'ink-tools' + (drawable || replay ? ' ink-expanded' : '')}
+      hidden={instant}
       role="group"
       aria-label={label + '工具'}
     >
@@ -1005,7 +1012,7 @@ export function Ink({
     </div>
   )
   return (
-    <div className={'ink ink-' + layer}>
+    <div className={'ink ink-' + layer + (instant ? ' ink-instant' : '')}>
       {question ? toolbarSlot && createPortal(toolbar, toolbarSlot) : toolbar}
       <div className={'ink-area' + (reviewing ? ' ink-graded' : '')} ref={area}>
         {lesson?.historical && (
@@ -1100,6 +1107,18 @@ export function Ink({
                   icon={Plus}
                   disabled={!drawable || pages >= maxPages}
                   onClick={() => record('page', pages + 1)}
+                />
+              )}
+              {onAskRegion && !replay && !lesson?.historical && (
+                <DraftRegionButton
+                  page={page}
+                  log={log}
+                  strokes={history.strokes}
+                  prepare={open => {
+                    finish()
+                    switchView(open)
+                  }}
+                  onAsk={onAskRegion}
                 />
               )}
             </>

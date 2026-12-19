@@ -126,6 +126,18 @@ export function anchorStroke(stroke, content) {
   if (pos) stroke.anchor = { ...target, ...pos }
 }
 
+// A final pen-up can arrive after the divider moved, but before the new
+// native view mounts. Measure those strokes against their authoring width.
+export function anchorNativeChanges(events, content, width) {
+  const previous = content.style.width
+  if (content.clientWidth !== width) content.style.width = width + 'px'
+  try {
+    for (const event of events) if (event.type === 'stroke') anchorStroke(event, content)
+  } finally {
+    content.style.width = previous
+  }
+}
+
 // Use the same transform for live ink, replay, and images sent for grading.
 // The original path is never stretched between lines when the text wraps.
 export function questionPlacement(content) {
