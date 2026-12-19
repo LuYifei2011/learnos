@@ -6,6 +6,8 @@ import { api } from './api'
 import { EditorModal } from './ui'
 import { Rich } from './Rich'
 import { Attachments } from './Attachments'
+import { CauseFields, CauseSummary } from './CauseFields'
+import { examCause, examSourceRevision } from '../shared/examSources'
 import { topicsOf } from '../shared/topics'
 import './exam.css'
 
@@ -79,6 +81,9 @@ function ItemEditor({ item, change, remove, materials, spaceId }) {
       <label className="field">作答或批改依据
         <textarea rows={2} value={item.evidence} maxLength={500} onChange={e => change({ evidence: e.target.value })} />
       </label>
+      {item.outcome === 'wrong' && (
+        <CauseFields cause={item.cause} value={item.attribution} onChange={attribution => change({ attribution })} />
+      )}
       <button type="button" className="quiet" onClick={remove}><Trash2 />移除这题</button>
     </div>
   )
@@ -95,6 +100,12 @@ function ExamEditor({ pair, path, materials, spaceId, finish, close }) {
 
   async function save(confirmed) {
     if (busy) return
+    const incomplete = items.findIndex(i => i.outcome === 'wrong' && i.attribution?.note && !i.attribution.codes.length)
+    if (confirmed && incomplete >= 0) {
+      setSelected(incomplete)
+      setError('第 ' + items[incomplete].number + ' 题请为备注选择错因，或清空备注。')
+      return
+    }
     setError('')
     setBusy(true)
     const at = day === date(exam.at) ? exam.at : Date.parse(day + 'T00:00:00')
@@ -112,6 +123,11 @@ function ExamEditor({ pair, path, materials, spaceId, finish, close }) {
     setItems([...items, { number: '', subject, stage, topic: '', outcome: 'unknown', evidence: '' }])
     setSelected(items.length)
   }
+  function edit(i, changes) {
+    const item = { ...items[i], ...changes }
+    item.cause = examCause(exam.items, item)
+    setItems(items.with(i, item))
+  }
 
   return (
     <EditorModal wide title="核对考卷" onClose={busy ? undefined : close}
@@ -126,7 +142,7 @@ function ExamEditor({ pair, path, materials, spaceId, finish, close }) {
           </label>
         </div>
         <Attachments attachments={pair.attachments} />
-        <small className="muted">点击题目可改正识别结果。「待核对」「尚未学」不计入薄弱点。</small>
+        <small className="muted">点击题目可改正识别结果，或为错题记录错因。记录考卷不会自动采纳 AI 错因建议。「待核对」「尚未学」不计入薄弱点。</small>
         <ol>
           {items.map((item, i) => (
             <li key={i}>
@@ -138,7 +154,7 @@ function ExamEditor({ pair, path, materials, spaceId, finish, close }) {
               </button>
               {selected === i ? (
                 <ItemEditor item={item} materials={materials} spaceId={spaceId}
-                  change={fields => setItems(items.with(i, { ...item, ...fields }))}
+                  change={fields => edit(i, fields)}
                   remove={() => { setItems(items.filter((_, n) => n !== i)); setSelected(-1) }}
                 />
               ) : (
@@ -148,6 +164,7 @@ function ExamEditor({ pair, path, materials, spaceId, finish, close }) {
                     {item.outcome === 'wrong' && item.gap?.focus && ' · 待验证 ' + [item.gap.stage, item.gap.parent && item.gap.parent + ' ›', item.gap.focus].filter(Boolean).join(' ')}
                   </small>
                   {item.evidence && <Rich text={item.evidence} />}
+                  {item.outcome === 'wrong' && <CauseSummary cause={item.cause} value={item.attribution} />}
                 </div>
               )}
             </li>
@@ -175,7 +192,7 @@ export function Exam({ pair, path, materials, spaceId, finish, showMap, busy, op
   function practice() {
     openSetup({
       worksheet: true, planning: true, subject: wrong[0].subject,
-      examRef: { threadId, requestId: pair.requestId, revision: exam.revision },
+      examRef: { threadId, requestId: pair.requestId, revision: examSourceRevision(exam) },
       count: Math.min(12, Math.max(2, wrong.filter(i => i.subject === wrong[0].subject).length * 2)),
     })
   }

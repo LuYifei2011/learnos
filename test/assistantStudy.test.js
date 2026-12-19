@@ -32,9 +32,12 @@ test('scoped lookup joins personal practice and confirmed exams and hands an eli
   assert.equal(records('unfinished').total, 0)
   const chat = await reader('/assistant/' + space.id, { requestId: 'paper', message: '分析这张考卷', exam: true })
   assert.equal(records('exams').total, 0)
-  const saved = await reader('/assistant/' + space.id + '/' + chat.id + '/exam', {
+  const endpoint = '/assistant/' + space.id + '/' + chat.id + '/exam'
+  const saved = await reader(endpoint, {
     ...chat.pairs[0].exam, confirmed: true, requestId: 'paper',
   }, 'PUT')
+  await reader(endpoint, { requestId: 'paper', revision: saved.revision, action: 'attribute',
+    subject: '化学', number: '1', attribution: { codes: ['concept'] } }, 'PUT')
 
   const wrong = records('mistakes')
   assert.equal(wrong.total, 2)

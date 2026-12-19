@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { examSourceRevision } from '../shared/examSources.js'
 import { compareReviews, reviewQueue } from '../shared/review.js'
 import { isMistake } from '../shared/study.js'
 import { searchText, topicKey } from '../shared/topics.js'
@@ -55,9 +56,9 @@ function examRecords(exams, { kind, matchesSubject, matchesKeyword, excluded }) 
   for (const exam of exams) {
     const scoped = exam.items.filter(i => matchesSubject(i.subject))
     if (!scoped.length) continue
-    const { title, at, threadId, requestId, revision } = exam
+    const { title, at, threadId, requestId } = exam
     const target = examTarget(exam)
-    const practiceSource = { examRef: { threadId, requestId, revision } }
+    const practiceSource = { examRef: { threadId, requestId, revision: examSourceRevision(exam) } }
     const wrong = scoped.filter(i => i.outcome === 'wrong')
     if (kind === 'exams') {
       const subjects = unique(scoped.map(i => i.subject))

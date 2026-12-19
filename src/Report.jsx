@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowRight, BookOpen, ChartNoAxesCombined, CheckCheck, ChevronRight, NotebookPen, NotebookTabs, Plus, Sparkles, Target, Timer } from 'lucide-react'
+import { ArrowRight, BookOpen, ChartNoAxesCombined, CheckCheck, ChevronRight, ListFilter, NotebookPen, NotebookTabs, Plus, Sparkles, Target, Timer } from 'lucide-react'
 import { api } from './api'
 import { Rich } from './Rich'
 import { sessionName, sourceName, sessionProgress, studyDate, phaseLabels } from './ui'
@@ -243,14 +243,17 @@ export function Report({
   }
   return (
     <div className="report">
-      <div className="row spread">
+      <div className="row spread report-heading">
         <h1>{overview ? '学习概览' : '学习记录'}</h1>
         <div className="row wrap report-actions">
           <button className="link" onClick={() => navigate('trends')}>
             <ChartNoAxesCombined />学习趋势与周报
           </button>
+          <button className="link" onClick={() => navigate('causes')}>
+            <ListFilter />错因分析与追踪
+          </button>
           {mistakes > 0 && (
-            <button className="link" onClick={() => openHistory('mistakes')}>
+            <button className="link report-shortcut" onClick={() => openHistory('mistakes')}>
               <NotebookTabs />错题 {mistakes}<ChevronRight />
             </button>
           )}
@@ -260,7 +263,7 @@ export function Report({
               练习建议
             </button>
           )}
-          <button className={overview ? 'btn' : 'btn primary'} onClick={setup}>
+          <button className={overview ? 'btn' : 'btn primary report-shortcut'} onClick={setup}>
             <Plus />
             新建练习
           </button>

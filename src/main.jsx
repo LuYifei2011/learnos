@@ -47,6 +47,8 @@ import { usePageHistory } from './usePageHistory'
 if (window.webkit?.messageHandlers?.learnOS) document.documentElement.dataset.ipad = ''
 
 const StudyTrends = lazy(() => import('./StudyTrends').then(module => ({ default: module.StudyTrends })))
+const MistakeCauses = lazy(() => import('./MistakeCauses'))
+const reports = { trends: '学习趋势与周报', causes: '错因分析与追踪' }
 
 const pages = [
   ['dashboard', LayoutGrid, '学习概览'],
@@ -79,12 +81,13 @@ function App() {
   const mapPlaces = useRef(new Map())
   const historyPlaces = useRef(new Map())
   const trendPlaces = useRef(new Map())
+  const causePlaces = useRef(new Map())
   const libraryPlaces = useRef(new Map())
   const timeout = useRef()
   const noticeVersion = useRef(0)
   const actions = useRef()
-  const section = page === 'trends' ? 'history' : page
-  const pageTitle = page === 'trends' ? '学习趋势与周报' : pages.find(([key]) => key === page)[2]
+  const section = reports[page] ? 'history' : page
+  const pageTitle = reports[page] || pages.find(([key]) => key === page)[2]
   useEffect(() => {
     document.title = 'LearnOS · ' + pageTitle
   }, [pageTitle])
@@ -147,7 +150,7 @@ function App() {
       setMaterials(await api('/spaces/' + id + '/materials'))
       setReference(null)
       setExamTarget(null)
-    } else if (next !== 'library' && next !== 'trends') {
+    } else if (next !== 'library' && !reports[next]) {
       const list = await api('/study/' + id)
       if (next === 'practice') {
         const selected = list.find(s => s.id === target?.session)
@@ -179,7 +182,7 @@ function App() {
       const saved = initial && history.state?.userId === info.user.id &&
         info.spaces.some(s => s.id === history.state.spaceId) ? history.state : null
       const selected = saved?.spaceId ?? localStorage.getItem('space/' + info.user.id)
-      const route = initial && (location.hash === '#trends' ? 'trends' : pages.find(([key]) => key === location.hash.slice(1))?.[0])
+      const route = initial && [...Object.keys(reports), ...pages.map(([key]) => key)].find(key => location.hash === '#' + key)
       const query = new URLSearchParams(location.search)
       await refreshAI()
       await load(route || 'dashboard', info.spaces.find((s) => s.id === selected)?.id || info.spaces[0].id, info, saved)
@@ -466,6 +469,14 @@ function App() {
               places={trendPlaces.current} placeKey={user.id + '/' + spaceId}
               openEvidence={target => openStudyItem({ spaceId, target })}
               adjustPlan={() => setModal('weekPlan')} />
+          </Suspense>
+        )}
+        {page === 'causes' && (
+          <Suspense fallback={<p className="muted">正在整理错题…</p>}>
+            <MistakeCauses key={user.id + spaceId} {...{ spaceId, busy, openSetup, navigate }}
+              places={causePlaces.current} placeKey={user.id + '/' + spaceId}
+              openEvidence={target => openStudyItem({ spaceId, target })}
+              retry={itemIds => run(() => retry(itemIds))} />
           </Suspense>
         )}
         {['dashboard', 'history'].includes(page) && (

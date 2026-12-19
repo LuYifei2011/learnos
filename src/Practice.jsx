@@ -40,10 +40,12 @@ import { Ink } from './Ink'
 import { Blanks } from './Blanks'
 import { OptionNote } from './OptionNote'
 import { QuestionCorrection } from './QuestionCorrection'
+import { CauseEditor, CauseSummary } from './CauseFields'
 import { Modal, time, sourceName, masteryLabels, adaptiveEndLabel, phaseLabels } from './ui'
 import { LearningPath } from './LearningPath'
 import { useWorksheetGeneration, Worksheet, WorksheetWait } from './Worksheet'
 import { mainGoal, repairGoal } from '../shared/adaptive'
+import { isMistake } from '../shared/study'
 import { hasAnswer, hasInk, missingChoice } from '../shared/worksheet'
 import { api, requestId } from './api'
 import { Attachments, useAttachments } from './Attachments'
@@ -449,7 +451,21 @@ function feedbackSummary(item, worksheet) {
   return { verdict, choices, mastery: masteryLabels[result.mastery] }
 }
 
-function Feedback({ item, session, summary, review, self, retry, correct, openBoard, openAnnotations }) {
+function CauseFeedback({ item, edit }) {
+  const { attribution, result: { cause } } = item
+  const saved = attribution?.codes.length > 0
+  const suggested = !attribution && cause
+  return (
+    <div className="row wrap">
+      <CauseSummary cause={cause} value={attribution} />
+      <button className="link" aria-haspopup="dialog" onClick={edit}>
+        <PencilLine />{saved ? '编辑错因' : suggested ? '核对错因' : '记录错因'}
+      </button>
+    </div>
+  )
+}
+
+function Feedback({ item, session, summary, review, self, retry, correct, editCause, openBoard, openAnnotations }) {
   const { question: q, result: r } = item
   const pages = [...new Set(r.annotations?.map((a) => a.page))].sort((a, b) => a - b)
   return (
@@ -479,6 +495,7 @@ function Feedback({ item, session, summary, review, self, retry, correct, openBo
         )}
       </div>
       <Content text={r.feedback} />
+      {isMistake(item) && <CauseFeedback item={item} edit={editCause} />}
       {session.progress && !item.excluded && <PathFeedback item={item} session={session} />}
       <BoardLinks board={r.board} open={(page) => openBoard('grade', page)} />
       {!r.board?.length && (pages.length > 0 || !!r.work?.length) && (
@@ -1023,6 +1040,15 @@ export function Practice({
     if (input.action === 'restore') notify('已撤回纠错')
     else if (!result && input.action === 'report') notify('问题已保存，可在学习记录中继续处理')
   }
+  function editCause() {
+    if (asking) return notify('助教还在回答，请稍后再记录错因。')
+    run(() => setModal('cause'))
+  }
+  async function saveAttribution(attribution) {
+    const revision = await draft.flush()
+    const view = await api('/items/' + item.id + '/attribution', { revision, attribution })
+    show({ ...view, justSubmitted })
+  }
   function retry() {
     run(async () => {
       try {
@@ -1286,6 +1312,7 @@ export function Practice({
                 self={self}
                 retry={retry}
                 correct={correct}
+                editCause={editCause}
                 openBoard={openBoard}
                 openAnnotations={(page) => {
                   openTab('draft')
@@ -1420,6 +1447,8 @@ export function Practice({
       </div>
       {modal === 'correction' && <QuestionCorrection {...{ item, configureAI }} spaceId={session.spaceId} ready={provider.ready}
         save={saveCorrection} onClose={() => setModal('')} />}
+      {modal === 'cause' && <CauseEditor cause={item.result.cause} value={item.attribution}
+        save={saveAttribution} onClose={() => setModal('')} />}
       {draft.recovery && (
         <Modal title="发现两份进度">
           <div className="stack">

@@ -10,7 +10,8 @@ import { linkStudyTask } from './studyPlan.js'
 import { canUseTopicCatalog, catalogLimit } from '../shared/topics.js'
 import { adaptiveProgress, independentSuccess, mainGoal, defaultLimit } from '../shared/adaptive.js'
 import { hasAnswer, hasInk, missingChoice } from '../shared/worksheet.js'
-import { retryLimit } from '../shared/study.js'
+import { isMistake, retryLimit } from '../shared/study.js'
+import { readAttribution } from '../shared/mistakeCauses.js'
 import { bankExample } from '../shared/bankExample.js'
 import { applyReference, correctAttempt } from './corrections.js'
 
@@ -275,7 +276,7 @@ export function initPractice(app, db, core, ai) {
     CREATE TABLE IF NOT EXISTS attempts (
       id TEXT PRIMARY KEY, practiceId TEXT REFERENCES practice(id), position INTEGER,
       snapshot TEXT, state TEXT, revision INTEGER DEFAULT 0, saveId TEXT,
-      result TEXT, submittedAt INTEGER, excluded INTEGER NOT NULL DEFAULT 0, correction TEXT,
+      result TEXT, submittedAt INTEGER, excluded INTEGER NOT NULL DEFAULT 0, correction TEXT, attribution TEXT,
       UNIQUE(practiceId,position)
     );
     CREATE TABLE IF NOT EXISTS journal (
@@ -300,6 +301,7 @@ export function initPractice(app, db, core, ai) {
   const columns = sql('PRAGMA table_info(attempts)').all()
   if (!columns.some(c => c.name === 'excluded')) db.exec('ALTER TABLE attempts ADD COLUMN excluded INTEGER NOT NULL DEFAULT 0')
   if (!columns.some(c => c.name === 'correction')) db.exec('ALTER TABLE attempts ADD COLUMN correction TEXT')
+  if (!columns.some(c => c.name === 'attribution')) db.exec('ALTER TABLE attempts ADD COLUMN attribution TEXT')
   const generating = new Set()
   function transaction(write) {
     db.exec('BEGIN IMMEDIATE')
@@ -339,6 +341,8 @@ export function initPractice(app, db, core, ai) {
       prompt,
       id: row.id,
       excluded: !!row.excluded,
+      ...(history && row.attribution && isMistake({ result: grade, excluded: row.excluded }) &&
+        { attribution: decode(row.attribution) }),
       ...(correction && { correction: { status: correction.status, category: correction.category } }),
       ...((config.adaptive || config.worksheet || (history && grade)) && {
         path, questionKey: key || questionKey(question), independent: !row.excluded && independentSuccess(grade, state, config),
@@ -439,6 +443,7 @@ export function initPractice(app, db, core, ai) {
       result,
       excluded: !!row.excluded,
       correction: decode(row.correction),
+      ...(row.attribution && isMistake({ result, excluded: row.excluded }) && { attribution: decode(row.attribution) }),
       canSelfAssess: canSelfAssess(result, state),
       ...decode(snapshot),
       events: [],
@@ -851,6 +856,22 @@ export function initPractice(app, db, core, ai) {
   function verify(row, revision) {
     expect(row.revision === revision, '另一页面已修改这道题，请重新加载进度。', 409)
   }
+  // Keep the learner's labels independent of regrading, temporary disputes
+  // and AI suggestions. Restoring a mistake restores its original labels.
+  app.post('/api/items/:id/attribution', auth, (req, res) => {
+    const { id } = req.params
+    const userId = req.user.id
+    const row = attempt(userId, id)
+    verify(row, req.body?.revision)
+    expect(!pending.has(id) && !pending.has(row.practiceId), '正在处理这份练习，请稍后再试。', 409)
+    expect(isMistake({ result: decode(row.result), excluded: row.excluded }), '只能为计入学情的错题记录错因。')
+    expect(Object.hasOwn(req.body, 'attribution'), '请提供错因。')
+    const value = readAttribution(req.body.attribution)
+    const updated = sql('UPDATE attempts SET attribution=?, revision=revision+1 WHERE id=? AND revision=?')
+      .run(value && encode(value), id, row.revision)
+    expect(updated.changes, '题目已更新，请重新加载进度。', 409)
+    res.json(req.query.summary === '1' ? { revision: row.revision + 1 } : view(userId, row.practiceId, id))
+  })
   app.post('/api/items/:id/correction', auth, async (req, res) => {
     const { id } = req.params
     const userId = req.user.id

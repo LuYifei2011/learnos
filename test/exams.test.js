@@ -1,6 +1,33 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { setup } from '../fixtures/server.js'
+import { examDraft, reviseExam } from '../server/exams.js'
+
+test('recording an exam never confirms AI causes and editing cannot transfer a suggestion to another question', () => {
+  const cause = { code: 'unit', evidence: '把 2 cm 写成 0.2 m' }
+  const attribution = { codes: ['sign'], note: '漏写负号' }
+  const item = { number: '2', subject: '物理', topic: '位移', outcome: 'wrong', evidence: '第二行换算有误' }
+  const draft = examDraft({ title: '期中', items: [
+    { ...item, cause, attribution },
+    { ...item, number: '3' },
+    { ...item, number: '4', outcome: 'correct', cause },
+  ] })
+  assert.equal(draft.items[0].attribution, undefined)
+  assert.equal(draft.items[2].cause, undefined)
+
+  const saved = reviseExam(draft, { ...draft, confirmed: true, items: [
+    { ...draft.items[1], cause },
+    { ...draft.items[0], cause: { code: 'sign', evidence: '伪造建议' } },
+  ] })
+  assert.equal(saved.items[0].cause, undefined)
+  assert.deepEqual(saved.items[1].cause, cause)
+  assert.equal(saved.items[1].attribution, undefined)
+  const revised = reviseExam(saved, { ...saved, items: [{ ...saved.items[1], evidence: '方向写反', attribution }] })
+  assert.equal(revised.items[0].cause, undefined)
+  assert.deepEqual(revised.items[0].attribution, attribution)
+  const cleared = reviseExam(revised, { ...revised, items: [{ ...revised.items[0], outcome: 'correct' }] })
+  assert.equal(cleared.items[0].attribution, undefined)
+})
 
 test('exam classifications are limited to supplied same-subject skills and clear when the skill is edited', async t => {
   const items = [

@@ -329,7 +329,17 @@ export function initAssistant(app, db, core, ai) {
     const row = sql('SELECT entry FROM turns WHERE threadId=? AND requestId=?').get(id, requestId)
     if (!row) throw fail('找不到对应的考卷分析。', 404)
     const pair = JSON.parse(row.entry)
-    pair.exam = reviseExam(pair.exam, req.body)
+    let update = req.body
+    if (update.action === 'attribute') {
+      const { subject, number, revision, attribution } = update
+      const exam = pair.exam
+      if (!exam?.confirmed || revision !== exam.revision)
+        throw fail('这份考卷已更新，请刷新错因记录。', 409)
+      const index = exam.items.findIndex(i => i.subject === subject && i.number === number && i.outcome === 'wrong')
+      if (index < 0 || attribution === undefined) throw fail('请指定考卷错题和错因。')
+      update = { ...exam, items: exam.items.with(index, { ...exam.items[index], attribution }) }
+    }
+    pair.exam = reviseExam(pair.exam, update)
     const changed = sql('UPDATE turns SET entry=? WHERE threadId=? AND requestId=? AND entry=?')
       .run(JSON.stringify(pair), id, requestId, row.entry)
     if (!changed.changes) throw fail('这份考卷已更新，请重新打开对话。', 409)

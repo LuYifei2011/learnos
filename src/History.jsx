@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useState } from 'react'
 import { Bookmark, ChevronRight, ListChecks, NotebookPen, Search, X } from 'lucide-react'
 import { historyGroups, isMistake, pendingMistakes, retryLimit, subjectOf } from '../shared/study'
+import { causeLabels } from '../shared/mistakeCauses'
 import { adaptiveEndLabel, masteryLabels, phaseLabels, sessionName, sessionProgress, sourceName, studyDate, time } from './ui'
 import './history.css'
 
@@ -46,7 +47,7 @@ export function SessionList({ sessions, resume }) {
 function QuestionInfo({ record }) {
   const { session, result, submittedAt, flag, path, tags, position, correction, excluded } = record
   const detail = [subjectOf(record), tags[0] || session.config.topic, '第 ' + (position + 1) + ' 题',
-    path && phaseLabels[path.phase], time(record.elapsed),
+    path && phaseLabels[path.phase], time(record.elapsed), record.attribution?.codes.map(code => causeLabels[code]).join('、'),
     correction && (correction.status === 'open' ? filters.disputes : filters.resolved), correction?.category]
   const verdict = !result ? (submittedAt != null ? '待批改' : '未提交') :
     result.skipped ? (session.config.worksheet ? '未作答' : '还不会') :
@@ -140,7 +141,7 @@ export function History({ records, places, placeKey, resume, retry, busy }) {
       <div className="history-search" role="search" aria-label="搜索学习记录">
         <div>
           <Search size={18} />
-          <input type="search" aria-label="搜索题目、知识点或批改反馈" placeholder="题目、知识点或反馈"
+          <input type="search" aria-label="搜索题目、知识点、错因、备注或批改反馈" placeholder="题目、知识点或错因"
             value={query} onChange={e => {
               setQuery(e.target.value)
               change(grouped ? 'all' : filter)

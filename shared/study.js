@@ -1,4 +1,5 @@
 import { searchText } from './topics.js'
+import { causeLabels } from './mistakeCauses.js'
 
 export const retryLimit = 20
 
@@ -36,6 +37,7 @@ export function historyGroups(records, subject, query) {
       const text = searchText([
         subjectOf(record), session.config.topic, ...record.tags, record.title, record.kind,
         record.prompt, result?.feedback, record.correction?.category,
+        record.attribution?.codes.map(code => causeLabels[code]).join(' '), record.attribution?.note,
       ].join('\n')).toLowerCase()
       if (!words.every(word => text.includes(word))) continue
     }

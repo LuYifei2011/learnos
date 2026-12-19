@@ -12,6 +12,7 @@ import { initPlanning } from './planning.js'
 import { initPracticeSuggestions } from './practiceSuggestions.js'
 import { initHolidaySync } from './holidaySync.js'
 import { initStudyTrends } from './studyTrends.js'
+import { initMistakeCauses } from './mistakeCauses.js'
 
 export function createApp(dataDir, provider = initAI) {
   mkdirSync(dataDir, { recursive: true, mode: 0o700 })
@@ -39,6 +40,7 @@ export function createApp(dataDir, provider = initAI) {
   initAssistant(app, db, core, ai)
   initRoadmap(app, db, core, ai)
   initStudyTrends(app, db, core, ai)
+  initMistakeCauses(app, db, core)
   initPracticeSuggestions(app, db, core, ai)
   initPlanning(app, db, core, ai)
   app.use('/api', (req, res) => res.status(404).json({ error: '接口不存在' }))

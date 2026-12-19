@@ -45,8 +45,9 @@ test('without a textbook, grading can reuse private skills only for the learner 
 
 test('a choice needs current working to support a diagnosis, even when the selected answer is correct', async () => {
   const gap = { focus: '负数的平方', evidence: '把 (-3)² 写成 -9' }
+  const cause = { code: 'sign', evidence: gap.evidence }
   const ai = {
-    ask: () => JSON.stringify({ correct: false, reasoningValid: false, mastery: 'review', feedback: gap.evidence, gap }),
+    ask: () => JSON.stringify({ correct: false, reasoningValid: false, mastery: 'review', feedback: gap.evidence, gap, cause }),
   }
   const item = {
     question: { mode: 'single', prompt: '$(-3)^2 = ?$', options: ['-9', '9'], answer: 'B' },
@@ -56,16 +57,45 @@ test('a choice needs current working to support a diagnosis, even when the selec
   }
   const captures = []
   const review = () => grade({ ai, item, captures, config: { adaptive: true, topic: '乘方' } })
-  assert.equal((await review()).gap, undefined)
+  const bare = await review()
+  assert.equal(bare.gap, undefined)
+  assert.equal(bare.cause, undefined)
   item.state.answer = 'B'
   item.events.push({ type: 'stroke', layer: 'draft', page: 1, at: 5 })
   captures.push({ layer: 'draft', page: 1, at: 4, final: true, url: 'data:image/png;base64,YQ==' })
-  assert.equal((await review()).gap, undefined)
+  const stale = await review()
+  assert.equal(stale.gap, undefined)
+  assert.equal(stale.cause, undefined)
   captures[0].at = 5
   const result = await review()
   assert.equal(result.correct, true)
   assert.equal(result.mastery, 'review')
   assert.deepEqual(result.gap, gap)
+  assert.deepEqual(result.cause, cause)
+  item.events.push({ type: 'clear', layer: 'draft', page: 1, at: 6 })
+  captures[0].at = 6
+  assert.equal((await review()).cause, undefined)
+})
+
+test('repair answers can reveal a cause without starting another repair or sharing personal notes', async () => {
+  const cause = { code: 'unit', evidence: '把 2 m 写成了 20 cm。' }
+  const item = {
+    question: { mode: 'text', prompt: '2 m 是多少厘米？', answer: '200 cm' },
+    path: { phase: 'repair', focus: '长度换算', origin: 0 },
+    attribution: { codes: ['sign'], note: '我的私人备注' },
+    state: { answer: '2 m = 20 cm' }, chat: [], events: [],
+  }
+  const ai = { ask(_, { system, prompt }) {
+    assert.match(system, /cause/)
+    assert.ok(!prompt.includes(item.attribution.note))
+    return JSON.stringify({
+      correct: false, reasoningValid: null, mastery: 'review', feedback: cause.evidence,
+      gap: { focus: '十进制', evidence: cause.evidence }, cause,
+    })
+  } }
+  const result = await grade({ ai, item, config: { adaptive: true }, regrade: true })
+  assert.equal(result.gap, undefined)
+  assert.deepEqual(result.cause, cause)
 })
 
 test('a return answer can repeat the same error under a different name', async () => {

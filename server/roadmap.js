@@ -190,7 +190,7 @@ export function generationCatalog(db, userId, spaceId, config, materials) {
   }
 }
 
-// A weekly report observes this same replay, including alias resolution, old
+// Study reports observe this same replay, including alias resolution, old
 // papers and prerequisite clues, without adding private fields to map responses.
 export function roadmap(db, core, userId, spaceId, parentChange, history) {
   core.space(userId, spaceId)
@@ -265,6 +265,7 @@ export function roadmap(db, core, userId, spaceId, parentChange, history) {
 
   const attempts = db.prepare(`
     SELECT a.id itemId, a.practiceId, a.position, a.submittedAt, a.snapshot, a.result, a.state, a.excluded,
+      ${history?.includeCauses ? 'a.attribution, a.revision,' : ''}
       p.config ->> 'target' target, p.config ->> 'topic' topic,
       coalesce(a.result ->> 'assisted', EXISTS (SELECT 1 FROM journal j WHERE j.itemId=a.id AND j.kind='chat'
         AND NOT coalesce(j.entry ->> 'after',0))) assisted
@@ -297,6 +298,7 @@ export function roadmap(db, core, userId, spaceId, parentChange, history) {
     if (!result.skipped) history?.practice({
       subject, topic: main?.topic || '', kind: question.kind, elapsed: state.elapsed,
       assisted: row.assisted, result, evidence, repeat,
+      ...(history.includeCauses && { attribution: JSON.parse(row.attribution), revision: row.revision }),
     })
     if (!main) {
       if (result.gap) {
@@ -318,7 +320,8 @@ export function roadmap(db, core, userId, spaceId, parentChange, history) {
     }
   }
   for (const exam of confirmedExams(db, userId, spaceId)) {
-    for (const { subject, topic, parent, number, stage, outcome, evidence: detail, gap } of exam.items) {
+    for (const item of exam.items) {
+      const { subject, topic, parent, number, stage, outcome, evidence: detail, gap } = item
       const node = point(subject, topic, stage, 'exam')
       if (text(parent)) parents.push({ node, source: 'ai', name: text(parent) })
       const evidence = {
@@ -326,6 +329,7 @@ export function roadmap(db, core, userId, spaceId, parentChange, history) {
         threadId: exam.threadId, requestId: exam.requestId, sourceKey: key(exam.title, number),
       }
       node.evidence.push(evidence)
+      history?.exam?.({ item, evidence, topic: node.topic, revision: exam.revision })
       if (gap && outcome === 'wrong') addClue(node, gap, evidence)
     }
   }

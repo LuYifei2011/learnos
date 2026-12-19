@@ -47,8 +47,19 @@
 .report-recent .link {
   min-height: 40px;
 }
-@media (max-width: 30em) {
-  .report-actions:has(.btn + .btn) { flex: auto; justify-content: end; }
+@media (max-width: 47em) {
+  .report-heading {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0,1fr));
+    gap: 6px 10px;
+  }
+  .report-actions { display: contents; }
+  .report-shortcut {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: end;
+  }
+  .report-heading:not(:has(.report-shortcut)) h1 { grid-column: 1 / -1; }
 }
 .example-preview {
   display: grid;

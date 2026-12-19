@@ -1,6 +1,6 @@
 import { confirmedExams, selectedExam } from './exams.js'
 import { roadmap } from './roadmap.js'
-import { examNumber } from '../shared/examSources.js'
+import { examNumber, examSourceRevision } from '../shared/examSources.js'
 import { topicKey } from '../shared/topics.js'
 import { needsReview } from '../shared/worksheet.js'
 
@@ -18,12 +18,13 @@ export function planningExams(db, core, userId, spaceId) {
   const exams = confirmedExams(db, userId, spaceId, { withAttachments: true })
   if (!exams.length) return []
   const excluded = exclusions(db, core, userId, spaceId)
-  return exams.sort((a, b) => b.at - a.at).map(({ threadId, requestId, revision, title, at, items, attachments }) => {
+  return exams.sort((a, b) => b.at - a.at).map(exam => {
+    const { threadId, requestId, title, at, items, attachments } = exam
     const choices = items.map(({ number, subject, topic, outcome, evidence }) => ({
       number, subject, topic, outcome, evidence, excluded: outcome === 'unstudied' || excluded(subject, topic),
     }))
     return {
-      ref: { threadId, requestId, revision }, title, at, attachments, items: choices,
+      ref: { threadId, requestId, revision: examSourceRevision(exam) }, title, at, attachments, items: choices,
       subjects: [...new Set(items.map(i => i.subject))],
       wrong: choices.filter(i => i.outcome === 'wrong' && !i.excluded).length,
     }
