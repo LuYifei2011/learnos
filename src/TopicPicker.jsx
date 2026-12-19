@@ -72,7 +72,7 @@ function Directory({ nodes, subject, value, getValue, choose, fixedSubject }) {
       </div>
       <div className="road-topics" ref={list}>
         {matches.size ? <TopicIndex {...{ directory, active, folds, setFolds }}
-          filtered={!!term} selectable={choices} choose={node => choose(node.subject, choices.get(node))} />
+          filtered={!!term} selectable={choices} choose={(node, step) => choose(node.subject, choices.get(node), node, step)} />
           : <p className="muted">{term ? '没有匹配的知识点，试试其他关键词。' : '当前范围暂无可选知识点。'}</p>}
       </div>
     </div>
@@ -110,7 +110,7 @@ export function TopicPicker({ onPick, ...props }) {
         <ListTree size={15} />浏览全部知识点
       </button>
       {open && createPortal(<PickerDialog {...props} close={close}
-        choose={(subject, topic) => { onPick(subject, topic); close() }} />, document.body)}
+        choose={(...selection) => { onPick(...selection); close() }} />, document.body)}
     </>
   )
 }

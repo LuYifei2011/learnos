@@ -275,7 +275,7 @@ function MapDescription({ value }) {
   )
 }
 
-export function Preview({ item, onClose, practice, edit, remove, ask, onCardSaved, ready }) {
+export function Preview({ item, onClose, practice, edit, remove, ask, teach, onCardSaved, ready }) {
   const [card, setCard] = useState('')
   const [notice, setNotice] = useState('')
   const q = item.question
@@ -312,6 +312,7 @@ export function Preview({ item, onClose, practice, edit, remove, ask, onCardSave
           </div>
         ))}
         <div className="lib-actions">
+          {teach && <button className="btn" onClick={() => teach(item)}>AI 新课</button>}
           {ask && (
             <button className="btn" onClick={() => ask(item)}>
               问 AI
@@ -353,7 +354,7 @@ export function Preview({ item, onClose, practice, edit, remove, ask, onCardSave
   )
 }
 
-export function Library({ space, spaces, user, places, refresh, practice, register, notify, ask, ready }) {
+export function Library({ space, spaces, user, places, refresh, practice, register, notify, ask, teach, ready }) {
   const placeKey = user.id + '/' + space.id
   const [place] = useState(() => places.get(placeKey) || {})
   const [entries, setEntries] = useState(null)
@@ -532,6 +533,7 @@ export function Library({ space, spaces, user, places, refresh, practice, regist
           ready={ready}
           practice={start}
           ask={ask}
+          teach={teach}
           onClose={close}
           edit={canWrite && (() => setDialog('editor'))}
           remove={remove}

@@ -49,7 +49,8 @@ if (window.webkit?.messageHandlers?.learnOS) document.documentElement.dataset.ip
 const StudyTrends = lazy(() => import('./StudyTrends').then(module => ({ default: module.StudyTrends })))
 const MistakeCauses = lazy(() => import('./MistakeCauses'))
 const MemoryCards = lazy(() => import('./MemoryCards'))
-const reports = { trends: '学习趋势与周报', causes: '错因分析与追踪', cards: '记忆卡片' }
+const Lessons = lazy(() => import('./Lessons'))
+const reports = { trends: '学习趋势与周报', causes: '错因分析与追踪', cards: '记忆卡片', lessons: 'AI 新课教学' }
 
 const pages = [
   ['dashboard', LayoutGrid, '学习概览'],
@@ -64,6 +65,7 @@ function App() {
   const [spaceId, setSpaceId] = useState()
   const [page, setPage] = useState('dashboard')
   const [startRecall, setStartRecall] = useState(false)
+  const [lesson, setLesson] = useState()
   const [focus, setFocus] = useState(false)
   const [modal, setModal] = useState('')
   const [menu, setMenu] = useState('')
@@ -88,7 +90,7 @@ function App() {
   const timeout = useRef()
   const noticeVersion = useRef(0)
   const actions = useRef()
-  const section = reports[page] ? 'history' : page
+  const section = page === 'lessons' ? 'dashboard' : reports[page] ? 'history' : page
   const pageTitle = reports[page] || pages.find(([key]) => key === page)[2]
   useEffect(() => {
     document.title = 'LearnOS · ' + pageTitle
@@ -104,7 +106,7 @@ function App() {
   const user = account?.user
   const space = account?.spaces.find((s) => s.id === spaceId)
   usePageHistory({
-    page, spaceId, userId: user?.id, spaces: account?.spaces, practice, busy,
+    page, spaceId, userId: user?.id, spaces: account?.spaces, practice, busy, lessonId: lesson?.id,
     restore: (target) => run(async () => {
       await load(target.page, target.spaceId, account, target)
       setFocus(false)
@@ -172,6 +174,7 @@ function App() {
     setAccount(info)
     setSpaceId(id)
     setStartRecall(!!target?.recall)
+    setLesson(next === 'lessons' ? target?.lesson || (target?.lessonId && { id: target.lessonId }) : undefined)
     setPage(next)
   }
   async function refreshAI() {
@@ -221,6 +224,13 @@ function App() {
     setModal('')
   })
   const practiceMaterial = (m) => run(() => start({ count: 1, subject: m.subject, topic: topicsOf(m)[0] || '' }, m.id))
+  const openLessons = lesson => run(async () => {
+    await load('lessons', spaceId, account, { lesson })
+    setModal('')
+  })
+  const teachMaterial = item => openLessons({
+    subject: item.subject, topic: topicsOf(item)[0] || item.title, materialIds: [item.id],
+  })
   const material = (id, onCardSaved) => run(async () => {
     setPreview({ item: await api('/spaces/' + spaceId + '/materials/' + id), onCardSaved })
     setModal('material')
@@ -455,6 +465,7 @@ function App() {
             ready={provider.ready}
             {...{ user, space, register, configureAI, notify }}
             ask={askMaterial}
+            teach={teachMaterial}
             spaces={account.spaces}
             practice={practiceMaterial}
             refresh={async (id) => load('library', id || spaceId, await api('/me'))}
@@ -473,6 +484,12 @@ function App() {
               places={trendPlaces.current} placeKey={user.id + '/' + spaceId}
               openEvidence={target => openStudyItem({ spaceId, target })}
               adjustPlan={() => setModal('weekPlan')} />
+          </Suspense>
+        )}
+        {page === 'lessons' && (
+          <Suspense fallback={<p className="muted">正在打开课堂…</p>}>
+            <Lessons key={user.id + spaceId} ready={provider.ready} target={lesson} select={setLesson}
+              {...{ spaceId, navigate, openSetup, configureAI, material, notify }} />
           </Suspense>
         )}
         {page === 'cards' && (
@@ -495,7 +512,7 @@ function App() {
             places={mapPlaces.current}
             historyPlaces={historyPlaces.current}
             placeKey={user.id + '/' + spaceId}
-            {...{ page, sessions, resume, setup, navigate, space, material, exam, openSetup, busy, configureAI }}
+            {...{ page, sessions, resume, setup, navigate, space, material, exam, openSetup, openLessons, busy, configureAI }}
             recall={() => run(() => load('cards', spaceId, account, { recall: true }))}
             ready={provider.ready}
             suggest={() => openSetup(undefined, true)}
@@ -507,7 +524,8 @@ function App() {
       </main>
       {modal === 'weekPlan' && <WeekPlan spaceId={spaceId} onClose={() => setModal('')} />}
       {modal === 'material' && (
-        <Preview {...preview} ready={provider.ready} onClose={() => setModal('')} ask={askMaterial} practice={practiceMaterial} />
+        <Preview {...preview} ready={provider.ready} onClose={() => setModal('')} ask={askMaterial}
+          practice={practiceMaterial} teach={page === 'lessons' ? undefined : teachMaterial} />
       )}
       {['setup', 'setupAI'].includes(modal) && (
         <Setup

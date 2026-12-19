@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowRight, ChevronDown, ChevronLeft, ChevronRight, FileScan, Maximize2, Minimize2, X } from 'lucide-react'
+import { ArrowRight, ChevronDown, ChevronLeft, ChevronRight, FileScan, GraduationCap, Maximize2, Minimize2, X } from 'lucide-react'
 import { Rich } from './Rich'
 import {
   topicIndex, statusLabels, statusLabel, stageLabel, subjectLabel,
@@ -12,6 +12,7 @@ import { bookLabels } from '../shared/chapters'
 import { searchText } from '../shared/topics'
 import { defaultLimit } from '../shared/adaptive'
 import { reviewQueue } from '../shared/review'
+import { lessonSeed } from './lesson'
 import './roadmap.css'
 
 const statusOrder = Object.keys(statusLabels)
@@ -265,7 +266,7 @@ function Sources({ node, materials, sessions, resume, exam, material }) {
   )
 }
 
-function MapView({ day, openSetup, exam, places, placeKey, ...actions }) {
+function MapView({ day, openSetup, openLessons, exam, places, placeKey, ...actions }) {
   const data = day.map
   const place = places?.get(placeKey)
   const saved = place && data.nodes.some(n => (!place.subject || subjectLabel(n) === place.subject) &&
@@ -562,9 +563,14 @@ function MapView({ day, openSetup, exam, places, placeKey, ...actions }) {
                   <div className="road-target">
                     <h3>{active.topic}</h3>
                     {overview && <button className="iconBtn overview-close" aria-label="关闭知识点详情" onClick={() => setOverviewId('')}><X size={16} /></button>}
-                    <button className="btn primary" onClick={() => practice(active)}>
-                      针对练习 <ArrowRight />
-                    </button>
+                    <div className="row wrap">
+                      <button className="btn" onClick={() => openLessons(lessonSeed(active, inChapter && step))}>
+                        <GraduationCap />AI 新课
+                      </button>
+                      <button className="btn primary" onClick={() => practice(active)}>
+                        针对练习 <ArrowRight />
+                      </button>
+                    </div>
                   </div>
                   <div className="road-state" data-status={active.status}>
                     <i className="road-dot" />

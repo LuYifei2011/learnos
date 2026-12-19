@@ -14,6 +14,7 @@ import { initHolidaySync } from './holidaySync.js'
 import { initStudyTrends } from './studyTrends.js'
 import { initMistakeCauses } from './mistakeCauses.js'
 import { initCards } from './cards.js'
+import { initLessons } from './lessons.js'
 
 export function createApp(dataDir, provider = initAI) {
   mkdirSync(dataDir, { recursive: true, mode: 0o700 })
@@ -40,6 +41,7 @@ export function createApp(dataDir, provider = initAI) {
   Object.assign(core, initPractice(app, db, core, ai))
   initAssistant(app, db, core, ai)
   initCards(app, db, core, ai)
+  initLessons(app, db, core, ai)
   initRoadmap(app, db, core, ai)
   initStudyTrends(app, db, core, ai)
   initMistakeCauses(app, db, core)

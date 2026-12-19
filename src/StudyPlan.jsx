@@ -143,7 +143,7 @@ function TaskList({ tasks, exams, busy, ...actions }) {
   )
 }
 
-export function StudyPlan({ day, recall, ...actions }) {
+export function StudyPlan({ day, recall, openLessons, ...actions }) {
   const { plan, map, error, reload, update } = day
   const [editor, setEditor] = useState(null)
   const nodes = useMemo(() => map?.nodes.filter(n => n.planExcluded != null)
@@ -153,7 +153,7 @@ export function StudyPlan({ day, recall, ...actions }) {
     <button className="link" onClick={reload}>重新加载计划和地图</button>
   </div>
   if (!plan) return warning || <p className="muted">正在读取今日计划和学习地图…</p>
-  const { settings, tasks, today, calendar, cards } = plan
+  const { settings, tasks, today, calendar, cards, lessons } = plan
   const monday = weekStart(today)
   const rest = isRestDay(today, settings.dayOverrides, calendar.days)
   const holiday = calendar.days[today]
@@ -200,6 +200,18 @@ export function StudyPlan({ day, recall, ...actions }) {
             : nodes.length ? '暂无可安排的练习，请检查学习地图中的未学标记。'
               : '导入带知识点的资料或完成练习后，即可自动安排每日任务，也可以按考试范围备考。'}</p>}
       </div>
+      {lessons && <div className="day-cards row spread wrap">
+        <div className="row wrap">
+          <strong>AI 新课</strong>
+          {lessons.next && <span>{lessons.next.subject} · {lessons.next.topic}</span>}
+          {!!lessons.due && <small>到期复测 {lessons.due} 节</small>}
+          {!!lessons.active && <small>在学 {lessons.active} 节</small>}
+          {lessons.nextDate && <small>下次复测 {lessons.nextDate}</small>}
+        </div>
+        <button className="link" onClick={() => openLessons(lessons.next && { id: lessons.next.id })}>
+          {lessons.due ? '去复测' : lessons.active ? '继续上课' : '查看课程'}<ChevronRight />
+        </button>
+      </div>}
       {cards && <div className="day-cards row spread wrap">
         <div className="row wrap">
           <strong>主动回忆</strong>

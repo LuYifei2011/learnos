@@ -382,7 +382,8 @@
 .road-children .road-child-status { color: var(--tone); font-size: var(--type-12); }
 .road-parent-picker p { font-size: var(--type-13); }
 .road-parent-picker select { overflow: hidden; }
-.road-target { justify-content: space-between; }
+.road-target { justify-content: space-between; flex-wrap: wrap; }
+.road-target > .row { gap: 8px; }
 .road-target h3 { min-width: 0; font-size: var(--type-18); margin: 2px 0; }
 .road-state { margin-top: 8px; }
 .road-state strong { color: var(--tone); font-weight: 590; }

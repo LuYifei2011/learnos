@@ -4,13 +4,13 @@ const pageUrl = (page) => page === 'dashboard' ? '/' : '/#' + page
 
 // Keep private identifiers out of the URL. Advancing within a practice replaces
 // its entry, so Back returns to the page the student started from.
-export function usePageHistory({ userId, spaceId, spaces, page, practice, busy, restore }) {
+export function usePageHistory({ userId, spaceId, spaces, page, practice, lessonId, busy, restore }) {
   const entry = useRef(null)
   const session = page === 'practice' ? practice?.session.id : undefined
   const position = page === 'practice' ? practice?.item.position : undefined
   useLayoutEffect(() => {
     if (!userId || !spaceId) return
-    const next = { userId, spaceId, page, session, position }
+    const next = { userId, spaceId, page, session, position, lessonId: page === 'lessons' ? lessonId : undefined }
     const previous = entry.current
     const push = previous?.userId === userId && (previous.page !== page ||
       previous.spaceId !== spaceId || (previous.session != null && previous.session !== session))
@@ -21,7 +21,7 @@ export function usePageHistory({ userId, spaceId, spaces, page, practice, busy, 
     if (!document.querySelector('dialog[open]')) {
       document.querySelector('main')?.focus({ preventScroll: true })
     }
-  }, [userId, spaceId, page, session, position])
+  }, [userId, spaceId, page, session, position, lessonId])
 
   const onPop = useEffectEvent(async ({ state }) => {
     const previous = entry.current

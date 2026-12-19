@@ -544,12 +544,15 @@ export function initCore(app, db) {
   app.get(base + '/materials', libraryAuth, (req, res) => {
     res.json(materials(req.user.id, req.params.spaceId))
   })
-  app.get(base + '/materials/:id', libraryAuth, (req, res) => {
-    const { spaceId, id } = req.params
-    space(req.user.id, spaceId)
+  function material(userId, spaceId, id) {
+    space(userId, spaceId)
     const row = get('SELECT * FROM materials WHERE spaceId=? AND id=?', spaceId, id)
+    return row && materialRecord(row)
+  }
+  app.get(base + '/materials/:id', libraryAuth, (req, res) => {
+    const row = material(req.user.id, req.params.spaceId, req.params.id)
     check(row, '这份资料已移除', 404)
-    res.json(materialRecord(row))
+    res.json(row)
   })
   app.post(base + '/materials', libraryAuth, editor, (req, res) => {
     res.status(201).json(transaction(() => saveMaterial(req.params.spaceId, req.body)))
@@ -622,7 +625,7 @@ export function initCore(app, db) {
   })
 
   return {
-    auth, space, spaces, materials, updateMaterial, transaction,
+    auth, space, spaces, material, materials, updateMaterial, transaction,
     validateQuestion, checkAssets, saveAsset, assetData, oauthSession,
   }
 }
