@@ -109,6 +109,9 @@ export function useNativeInk({ native, enabled, board, content, layer, page, log
   const [failed, setFailed] = useState(null)
   const [mounted, setMounted] = useState(null)
   const question = layer === 'question'
+  // The first blank can expand and move later fields while the question
+  // still fits in the same scrollport. Match Ink's child resize events too.
+  const questionLayout = question ? dimensions : null
   const width = question ? dimensions.width : 0
   const height = question ? dimensions.height : 0
   const active = !!native && enabled && failed !== key
@@ -218,6 +221,6 @@ export function useNativeInk({ native, enabled, board, content, layer, page, log
       removals.add(done)
       closing.current = done.catch(notify).finally(() => removals.delete(done))
     }
-  }, [active, ready, sketch, item, key, layer, page, question, width, height, toolbarSlot, board, content])
+  }, [active, ready, sketch, item, key, layer, page, questionLayout, toolbarSlot, board, content])
   return { active, tools, backdrop: active && mounted?.key === key ? mounted.backdrop : null }
 }

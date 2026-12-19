@@ -375,8 +375,14 @@ final class InkSurface: UIView, PKCanvasViewDelegate, PKToolPickerObserver {
         if questionExclusions?.contains(where: { $0.contains(point) }) == true { return nil }
         if kind != "draft", canvas.drawingPolicy == .pencilOnly {
             if event?.type == .scroll { return nil }
-            if let touch = event?.allTouches?.first(where: { $0.phase == .began }), touch.type != .pencil {
-                return nil
+            // A palm and the Pencil can arrive in the same event. Classify
+            // the contact at this point, independent of the Set's ordering.
+            if let touches = event?.allTouches {
+                let here = touches.filter { touch in
+                    let p = touch.location(in: self)
+                    return touch.phase == .began && hypot(p.x - point.x, p.y - point.y) <= 2
+                }
+                if !here.isEmpty && !here.contains(where: { $0.type == .pencil }) { return nil }
             }
         }
         return super.hitTest(point, with: event)

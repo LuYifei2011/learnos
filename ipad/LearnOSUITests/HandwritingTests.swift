@@ -246,15 +246,7 @@ final class HandwritingTests: XCTestCase {
         snapshot("Replay")
         web.buttons["结束回放"].tap()
         XCTAssertTrue(touch.waitForExistence(timeout: 10))
-        web.descendants(matching: .any)["圈画"].firstMatch.tap()
-        XCTAssertTrue(app.buttons["ink.question.finger"].waitForExistence(timeout: 8))
-        app.buttons["ink.question.finger"].tap()
-        let mark = app.coordinate(withNormalizedOffset: CGVector(dx: 0.18, dy: 0.34))
-        mark.press(forDuration: 0.15, thenDragTo: mark.withOffset(CGVector(dx: 90, dy: 15)))
-        XCTAssertTrue(app.buttons["ink.question.undo"].wait(for: \.isEnabled, toEqual: true, timeout: 8))
-        snapshot("Question")
-        web.descendants(matching: .any)["完成圈画"].firstMatch.tap()
-        XCTAssertTrue(app.buttons["ink.question.finger"].waitForNonExistence(timeout: 8))
+        markQuestion(in: app)
         // Move past the old right edge with the default finger gesture,
         // then enable finger writing to simulate the next Pencil stroke.
         let right = app.coordinate(withNormalizedOffset: CGVector(dx: 0.89, dy: 0.55))
@@ -280,6 +272,79 @@ final class HandwritingTests: XCTestCase {
         XCTAssertTrue(touch.waitForNonExistence(timeout: 8))
         snapshot("WideReplay")
         header.tap()
+        XCTAssertTrue(touch.waitForNonExistence(timeout: 10))
+    }
+
+    private func markQuestion(in app: XCUIApplication) {
+        let web = app.webViews.firstMatch
+        web.descendants(matching: .any)["圈画"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["ink.question.finger"].waitForExistence(timeout: 8))
+        app.buttons["ink.question.finger"].tap()
+        let mark = app.coordinate(withNormalizedOffset: CGVector(dx: 0.18, dy: 0.34))
+        mark.press(forDuration: 0.15, thenDragTo: mark.withOffset(CGVector(dx: 90, dy: 15)))
+        XCTAssertTrue(app.buttons["ink.question.undo"].wait(for: \.isEnabled, toEqual: true, timeout: 8))
+        snapshot("Question")
+        web.descendants(matching: .any)["完成圈画"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["ink.question.finger"].waitForNonExistence(timeout: 8))
+    }
+
+    func testStudyScene() throws {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .landscapeLeft
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let app = XCUIApplication()
+        app.launchArguments = ["-server", "http://127.0.0.1:31987/", "-AppleLanguages", "(zh-Hans)"]
+        app.launch()
+        let web = app.webViews.firstMatch
+        // Start with an empty database or continue the previous test's sample.
+        let entry = web.buttons.matching(NSPredicate(format: "label IN %@", ["试做一道例题", "继续练习"])).firstMatch
+        XCTAssertTrue(entry.waitForExistence(timeout: 60))
+        entry.tap()
+        let touch = app.buttons["ink.draft.finger"]
+        XCTAssertTrue(touch.waitForExistence(timeout: 12))
+        markQuestion(in: app)
+
+        // The floating panels must be reachable through the native canvas,
+        // including after a cold launch without navigating to the lesson.
+        web.buttons["展开面板"].tap()
+        let questionWindow = web.buttons["收起题目浮窗"]
+        XCTAssertTrue(questionWindow.waitForExistence(timeout: 6))
+        web.buttons["AI 助教"].firstMatch.tap()
+        let chatWindow = web.buttons["收起AI 助教浮窗"]
+        XCTAssertTrue(chatWindow.waitForExistence(timeout: 6))
+        snapshot("Floating study")
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(chatWindow.waitForExistence(timeout: 30))
+        XCTAssertTrue(questionWindow.exists)
+        chatWindow.tap()
+        XCTAssertTrue(chatWindow.waitForNonExistence(timeout: 5))
+        questionWindow.tap()
+        XCTAssertTrue(questionWindow.waitForNonExistence(timeout: 5))
+        web.buttons["收起面板"].tap()
+
+        XCUIDevice.shared.orientation = .portrait
+        let surface = app.descendants(matching: .any)["ink.question.surface"].firstMatch
+        XCTAssertTrue(surface.waitForExistence(timeout: 10))
+        web.descendants(matching: .any)["圈画"].firstMatch.tap()
+        let more = app.buttons["ink.question.more"]
+        XCTAssertTrue(more.waitForExistence(timeout: 8))
+        more.tap()
+        app.buttons["清空笔迹"].firstMatch.tap()
+        app.buttons["确认清空"].firstMatch.tap()
+        let undo = app.buttons["ink.question.undo"]
+        XCTAssertTrue(undo.wait(for: \.isEnabled, toEqual: true, timeout: 6))
+        undo.tap()
+        snapshot("Editable after rotation")
+        web.descendants(matching: .any)["完成圈画"].firstMatch.tap()
+        XCTAssertTrue(surface.waitForExistence(timeout: 8))
+        // WebKit exposes a button with aria-pressed as a switch.
+        let choice = web.switches.matching(NSPredicate(format: "label BEGINSWITH 'B '")).firstMatch
+        XCTAssertTrue(choice.waitForExistence(timeout: 5))
+        choice.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == '1' OR value == 1"), object: choice)
+        wait(for: [selected], timeout: 5)
+        web.buttons["今天"].firstMatch.tap()
         XCTAssertTrue(touch.waitForNonExistence(timeout: 10))
     }
 }

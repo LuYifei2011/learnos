@@ -8,22 +8,21 @@ import WebKit
 private final class InkClip: UIView {
     // PencilKit and WKWebView are siblings. A CSS z-index alone cannot make
     // the windows visible or pass taps through to the web content below.
-    private var windows = [CGRect]()
-
     func uncover(_ frames: [CGRect]) {
-        windows = frames.filter { $0.intersects(frame) }.map { $0.offsetBy(dx: -frame.minX, dy: -frame.minY) }
+        let windows = frames.filter { $0.intersects(frame) }.map { $0.offsetBy(dx: -frame.minX, dy: -frame.minY) }
         guard !windows.isEmpty else { layer.mask = nil; return }
         var path = CGPath(rect: bounds, transform: nil)
         for window in windows {
             path = path.subtracting(CGPath(roundedRect: window, cornerWidth: 14, cornerHeight: 14, transform: nil))
         }
         let mask = CAShapeLayer()
+        mask.frame = bounds
         mask.path = path
         layer.mask = mask
     }
 
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
-        if windows.contains(where: { $0.contains(point) }) { return nil }
+        if let path = (layer.mask as? CAShapeLayer)?.path, !path.contains(point) { return nil }
         let hit = super.hitTest(point, with: event)
         return hit === self ? nil : hit
     }
