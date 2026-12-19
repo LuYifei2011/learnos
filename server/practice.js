@@ -8,7 +8,7 @@ import { maxExamItems } from '../shared/examSources.js'
 import { generationCatalog } from './roadmap.js'
 import { canUseTopicCatalog, catalogLimit } from '../shared/topics.js'
 import { adaptiveProgress, independentSuccess, mainGoal, defaultLimit } from '../shared/adaptive.js'
-import { hasAnswer, hasInk } from '../shared/worksheet.js'
+import { hasAnswer, hasInk, missingChoice } from '../shared/worksheet.js'
 import { retryLimit } from '../shared/study.js'
 import { bankExample } from '../shared/bankExample.js'
 
@@ -335,7 +335,7 @@ export function initPractice(app, db, core, ai) {
         path, questionKey: key || questionKey(question), independent: independentSuccess(grade, state, config),
       }),
       ...(config.worksheet && {
-        answered, revision: row.revision,
+        answered, revision: row.revision, missingChoice: missingChoice(question.mode, state.answer),
         needsCapture: !row.submittedAt && !config.localGrading && answered && !!row.missingFrames,
       }),
       elapsed,

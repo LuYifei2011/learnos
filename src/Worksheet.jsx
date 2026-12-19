@@ -106,6 +106,7 @@ function outcome(item, submitted) {
   const { result } = item
   if (!submitted) {
     if (item.needsCapture) return ['待同步', 'review']
+    if (item.missingChoice) return ['未选择', 'review']
     if (!item.answered) return ['未答', 'muted']
     if (item.uncertain) return ['不确定', 'review']
     return ['已作答', 'blue']
@@ -120,7 +121,7 @@ function outcome(item, submitted) {
 }
 
 export function Worksheet({
-  session, generation, state, events, position, open, close, submit, followup, original, report, children, busy, asking, error,
+  session, generation, state, events, position, unselected, open, close, submit, followup, original, report, children, busy, asking, error,
 }) {
   const [progress, setProgress] = useState(null)
   const selected = useRef()
@@ -149,11 +150,12 @@ export function Worksheet({
 
   const { submittedAt, config, items } = busy && progress ? progress : session
   const rows = submittedAt ? items : items.map((row, i) => (i === position
-    ? { ...row, ...state, answered: hasAnswer(state, events), needsCapture: false }
+    ? { ...row, ...state, missingChoice: unselected, answered: hasAnswer(state, events), needsCapture: false }
     : row))
   const count = config.count
   const elapsed = rows.reduce((total, row) => total + row.elapsed, 0)
-  const blank = rows.filter(row => !row.answered).length
+  const missing = rows.flatMap((row, i) => row.missingChoice ? [i + 1] : [])
+  const blank = rows.filter(row => !row.answered && !row.missingChoice).length
   const unsynced = rows.findIndex(row => row.needsCapture)
   const graded = rows.filter(row => row.result).length
   const done = graded === count
@@ -241,7 +243,8 @@ export function Worksheet({
             {!submittedAt && !generation.missing && <small>
               {asking ? '请等助教回复后再交卷。' : unsynced >= 0
                 ? '请先打开第 ' + (unsynced + 1) + ' 题，同步手写内容。'
-                : (blank ? '还有 ' + blank + ' 题未作答。' : '') + '交卷后会锁定作答并统一批改。'}
+                : (missing.length ? '第 ' + missing.join('、') + ' 题还没选择答案。' : '') +
+                  (blank ? '还有 ' + blank + ' 题未作答。' : '') + '交卷后会锁定作答并统一批改。'}
             </small>}
             <div className="row wrap">
               {!submittedAt && <button className="btn" disabled={busy} onClick={close}>继续作答</button>}

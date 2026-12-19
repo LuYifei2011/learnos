@@ -40,7 +40,7 @@ import { Modal, time, sourceName, masteryLabels, adaptiveEndLabel, phaseLabels }
 import { LearningPath } from './LearningPath'
 import { useWorksheetGeneration, Worksheet, WorksheetWait } from './Worksheet'
 import { mainGoal, repairGoal } from '../shared/adaptive'
-import { hasAnswer, hasInk } from '../shared/worksheet'
+import { hasAnswer, hasInk, missingChoice } from '../shared/worksheet'
 import { api, requestId } from './api'
 import { Attachments, useAttachments } from './Attachments'
 import { flushNativeInk } from './useNativeInk'
@@ -933,14 +933,16 @@ export function Practice({
       setAsking(false)
     }
   }
-  async function submit(local = localGrading) {
+  const unselected = missingChoice(q.mode, state.answer)
+  async function submit(local = localGrading, confirmed = false) {
     if (asking) return notify('助教还在回答，稍后即可提交批改。')
     if (result && !provider.ready) return configureAI()
     if (bridge) {
       try { await flushNativeInk() } catch (error) { return notify(error.message) }
     }
     if (!handwritten.length && !hasAnswer(state, latestDraft.current.events))
-      return notify('请先作答，或在草稿纸上写下答案。')
+      return notify(unselected ? '还没选择答案，请先选择选项。' : '请先作答，或在草稿纸上写下答案。')
+    if (!result && unselected && !confirmed) return setModal({ type: 'unselected', local })
     act('grade', async () => {
       let graded
       try {
@@ -1405,6 +1407,20 @@ export function Practice({
           </div>
         </Modal>
       )}
+      {modal.type === 'unselected' && (
+        <Modal title="还没选择答案" onClose={() => setModal('')}>
+          <div className="stack">
+            <p>这道题还没有选中任何选项，要直接提交吗？</p>
+            <div className="row">
+              <button className="btn ml" disabled={busy} onClick={() => {
+                setModal('')
+                submit(modal.local, true)
+              }}>仍然提交</button>
+              <button className="btn primary" onClick={() => setModal('')}>返回选择</button>
+            </div>
+          </div>
+        </Modal>
+      )}
       {modal === 'skip' && (
         <Modal title="这题还不会？" onClose={() => setModal('')}>
           <div className="stack">
@@ -1439,7 +1455,7 @@ export function Practice({
       )}
       {modal === 'sheet' && worksheet && (
         <Worksheet
-          {...{ session, generation, state, events, position, busy, asking, report }}
+          {...{ session, generation, state, events, position, busy, asking, report, unselected }}
           close={() => setModal('')}
           open={i => i === position ? setModal('') : open(i)}
           error={submitError}

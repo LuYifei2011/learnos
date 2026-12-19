@@ -181,3 +181,23 @@ test('a truncated worksheet resumes from the first missing question while preser
   assert.deepEqual(restored.events, [stroke])
   assert.deepEqual(restored.state.answer, ['1'])
 })
+
+test('worksheet warns about unselected choices even with ink and clears the warning after selection', async t => {
+  const items = ['single', 'multiple'].map((mode, i) => ({
+    ...question(i + 2),
+    question: { mode, kind: '选择', prompt: '选出 ' + (i + 2), options: ['2', '3'], answer: i ? ['B'] : 'A' },
+  }))
+  const { client } = await setup(t, () => ({ ask: () => JSON.stringify({ items }) }))
+  const user = client()
+  const space = (await user('/me')).spaces[0].id
+  const { session, item } = await user('/study/' + space, { config: { ...base, count: 2 } })
+  const open = position => user('/practice/' + session.id + '/open', { position })
+  await user('/items/' + item.id, { revision: 0, saveId: 'ink', state: item.state, events: [stroke] }, 'PUT')
+  const next = await open(1)
+  assert.equal(next.session.items[0].answered, true)
+  assert.deepEqual(next.session.items.map(row => row.missingChoice), [true, true])
+  await user('/items/' + next.item.id, {
+    revision: 0, saveId: 'select', state: { ...next.item.state, answer: ['B'] },
+  }, 'PUT')
+  assert.deepEqual((await open(0)).session.items.map(row => row.missingChoice), [true, false])
+})

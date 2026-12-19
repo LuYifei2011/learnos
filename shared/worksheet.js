@@ -14,6 +14,10 @@ export function hasInk(state, events) {
   return false
 }
 
+export function missingChoice(mode, answer) {
+  return (mode === 'single' || mode === 'multiple') && !answer.length
+}
+
 export function hasAnswer(state, events = []) {
   const entries = Array.isArray(state.answer) ? state.answer : [state.answer]
   return (
