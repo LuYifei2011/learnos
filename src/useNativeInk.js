@@ -70,6 +70,7 @@ function track(board, tools, current, post, fail, onVisibility) {
     // The question toolbar lives in a portal above the scrolling content.
     const toolClip = !hidden && panel && !panel.contains(tools) ? [0, 0, width, height] : clip
     const update = { board: rect(board), tools: rect(tools), clip, toolClip, dark, viewport: width }
+    if (workspace?.hasAttribute('data-left')) update.leftHanded = true
     if (paperStyle) update.paperStyle = paperStyle
     if (!hidden && !dialog && workspace) {
       // All floating panels cover the main board and handwritten blanks.
@@ -100,7 +101,7 @@ function track(board, tools, current, post, fail, onVisibility) {
   const resize = new ResizeObserver(refresh)
   for (const element of [board, tools, panel, document.body]) if (element) resize.observe(element)
   const observer = new MutationObserver(refresh)
-  observer.observe(document.body, { subtree: true, childList: true, attributeFilter: ['hidden', 'class', 'open', 'inert'] })
+  observer.observe(document.body, { subtree: true, childList: true, attributeFilter: ['hidden', 'class', 'open', 'inert', 'data-left'] })
   document.addEventListener('scroll', refresh, true)
   document.addEventListener('draft-window-move', refresh)
   // CSS transforms affect client rectangles without resizing the paper.

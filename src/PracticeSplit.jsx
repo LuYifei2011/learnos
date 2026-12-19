@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react'
-import { Columns2, Rows2, RotateCw } from 'lucide-react'
+import { Columns2, Columns3, Rows2, RotateCw } from 'lucide-react'
 import { Modal } from './ui'
 
 export const compactPractice = matchMedia('(width < 46.25em)')
@@ -30,7 +30,18 @@ export function useStacked(direction) {
   return fits && (direction === 'rows' || (direction === 'auto' && portrait))
 }
 
-export function SplitSettings({ direction, change, close }) {
+const wide = matchMedia('(min-width: 1060px)')
+export function useTriple(direction) {
+  const [fits, setFits] = useState(wide.matches)
+  useLayoutEffect(() => {
+    const update = () => setFits(wide.matches)
+    wide.addEventListener('change', update)
+    return () => wide.removeEventListener('change', update)
+  }, [])
+  return fits && direction === 'triple'
+}
+
+export function SplitSettings({ panes, change, close, toggleHand }) {
   return (
     <Modal title="分栏方向" onClose={close}>
       <div className="stack">
@@ -39,15 +50,20 @@ export function SplitSettings({ direction, change, close }) {
             ['auto', RotateCw, '自动'],
             ['columns', Columns2, '左右分栏'],
             ['rows', Rows2, '上下分栏'],
+            ['triple', Columns3, '三栏'],
           ].map(([value, Icon, label]) => (
-            <button key={value} type="button" className={direction === value ? 'current' : ''}
-              aria-pressed={direction === value} onClick={() => change(value)}>
+            <button key={value} type="button" className={panes.direction === value ? 'current' : ''}
+              aria-pressed={panes.direction === value} onClick={() => change(value)}>
               <Icon size={21} />{label}
             </button>
           ))}
         </div>
+        <label className="row">
+          <input type="checkbox" checked={!!panes.leftHanded} onChange={toggleHand} />
+          左手模式 · 草稿靠左，常用工具靠左
+        </label>
         <small className="muted">
-          自动模式下，竖屏时题目在上，横屏时题目在左。窗口过矮时暂用左右分栏。
+          自动模式下，竖屏上下分栏，横屏左右分栏。三栏同时显示题目、草稿和助教，窗口宽度不足 1060 像素时暂用双栏。
           拖动分隔线调整比例，双击恢复默认。
         </small>
       </div>
@@ -57,21 +73,24 @@ export function SplitSettings({ direction, change, close }) {
 
 // Reflect the actual divider position, including each pane's minimum usable
 // size. Keep the user's preferred ratio when a smaller window clamps it.
-export function Divider({ stacked, panes, setPanes }) {
+export function Divider({ stacked, panes, setPanes, triple, inner = false }) {
   const ref = useRef()
   const drag = useRef()
   const lastTap = useRef()
   const [span, setSpan] = useState(0)
   const [moving, setMoving] = useState(null)
-  const axis = stacked ? 'rows' : 'columns'
+  const axis = inner ? 'paper' : triple ? 'question' : stacked ? 'rows' : 'columns'
+  const reverse = !stacked && !inner && panes.leftHanded
+  const initial = inner ? 55 : triple ? 38 : stacked ? 50 : 58
   const size = stacked ? 'height' : 'width'
   const start = stacked ? 'top' : 'left'
   const point = stacked ? 'clientY' : 'clientX'
   const label = stacked ? '高度' : '宽度'
-  const min = span ? Math.max(32, Math.ceil((stacked ? 200 : 320) * 100 / span)) : 32
-  const max = span ? Math.min(68, 100 - Math.ceil((stacked ? 221 : 300) * 100 / span)) : 68
+  const min = span ? Math.max(triple ? 20 : 32, Math.ceil((stacked ? 200 : inner ? 310 : 320) * 100 / span)) : 20
+  const max = span ? Math.min(triple ? (inner ? 80 : 70) : 68,
+    100 - Math.ceil((stacked ? 221 : inner ? 291 : triple ? 621 : 301) * 100 / span)) : 80
   const clamp = value => Math.max(min, Math.min(max, Math.round(value)))
-  const ratio = clamp(moving ?? panes[axis])
+  const ratio = clamp(moving ?? panes[axis] ?? initial)
   useLayoutEffect(() => {
     const parent = ref.current.parentElement
     const measure = () => setSpan(parent.getBoundingClientRect()[size])
@@ -81,18 +100,21 @@ export function Divider({ stacked, panes, setPanes }) {
     return () => observer.disconnect()
   }, [size])
   useLayoutEffect(() => {
-    ref.current.parentElement.style.setProperty(stacked ? '--top' : '--left', ratio + '%')
-  }, [stacked, ratio])
+    const parent = ref.current.parentElement
+    const owner = inner ? parent.parentElement : parent
+    owner.style.setProperty(inner ? '--paper' : stacked ? '--top' : '--left', ratio + '%')
+  }, [inner, stacked, ratio])
 
   function save(value) {
     setPanes(previous => ({ ...previous, [axis]: value }))
   }
-  const reset = () => save(stacked ? 50 : 58)
+  const reset = () => save(initial)
   function move(e) {
     const d = drag.current
     if (d?.id !== e.pointerId) return
     if (d.value == null && Math.abs(e[point] - d.down) < 3) return
-    d.value = clamp(100 * (e[point] - d.offset) / span)
+    const percent = 100 * (e[point] - d.offset) / span
+    d.value = clamp(reverse ? 100 - percent : percent)
     setMoving(d.value)
   }
   function end(e) {
@@ -113,9 +135,9 @@ export function Divider({ stacked, panes, setPanes }) {
   }
   return (
     <div className="divider" ref={ref} role="separator" tabIndex={0}
-      aria-label={'调整题目与草稿纸' + label}
+      aria-label={inner ? '调整草稿纸与助教宽度' : '调整题目与草稿纸' + label}
       aria-valuenow={ratio} aria-valuemin={min} aria-valuemax={max}
-      aria-valuetext={'题目占' + label + '的 ' + ratio + '%'}
+      aria-valuetext={(inner ? '草稿纸占' : '题目占') + label + '的 ' + ratio + '%'}
       aria-orientation={stacked ? 'horizontal' : 'vertical'}
       title={'拖动调整' + label + '，双击或按回车恢复'}
       onPointerDown={e => {
@@ -134,8 +156,8 @@ export function Divider({ stacked, panes, setPanes }) {
       onDoubleClick={reset}
       onKeyDown={e => {
         if (e.ctrlKey || e.metaKey || e.altKey) return
-        if (e.key === (stacked ? 'ArrowUp' : 'ArrowLeft')) save(clamp(ratio - 2))
-        else if (e.key === (stacked ? 'ArrowDown' : 'ArrowRight')) save(clamp(ratio + 2))
+        if (e.key === (stacked ? 'ArrowUp' : 'ArrowLeft')) save(clamp(ratio - (reverse ? -2 : 2)))
+        else if (e.key === (stacked ? 'ArrowDown' : 'ArrowRight')) save(clamp(ratio + (reverse ? -2 : 2)))
         else if (e.key === 'Home') save(min)
         else if (e.key === 'End') save(max)
         else if (e.key === 'Enter') reset()

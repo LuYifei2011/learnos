@@ -33,6 +33,7 @@ import {
   Maximize2,
   Minimize2,
   Columns2,
+  Columns3,
   Rows2,
   PanelLeft,
   PanelRight,
@@ -58,7 +59,7 @@ import { Attachments } from './Attachments'
 import { isCurrentSelection, RegionPreview, restoreSelection } from './DraftRegion'
 import { QuestionReading, measureChoices } from './QuestionReading'
 import { useQuestionZoom } from './useQuestionZoom'
-import { compactPractice, Divider, SplitSettings, useStacked } from './PracticeSplit'
+import { compactPractice, Divider, SplitSettings, useStacked, useTriple } from './PracticeSplit'
 import { DraftWindow } from './DraftWindow'
 import { initialPracticeLayout } from './practiceScene'
 import { usePracticeScene, useTutorDraft } from './usePracticeScene'
@@ -629,12 +630,12 @@ function Timeline({ item }) {
   )
 }
 
-function LayoutSwitch({ mode, change, stacked }) {
+function LayoutSwitch({ mode, change, stacked, wide }) {
   return (
     <div className="layout-switch" role="group" aria-label="练习布局">
       {[
         ['question', PanelLeft, '题目全屏'],
-        stacked ? ['split', Rows2, '上下分栏'] : ['split', Columns2, '左右分栏'],
+        wide ? ['split', Columns3, '三栏'] : stacked ? ['split', Rows2, '上下分栏'] : ['split', Columns2, '左右分栏'],
         ['draft', PanelRight, '草稿纸全屏'],
       ].map(([value, Icon, label]) => (
         <button key={value} type="button" title={label} aria-label={label} aria-pressed={mode === value}
@@ -720,6 +721,8 @@ export function Practice({
   const [mode, setMode] = useState(initial.questionExpanded ? 'question' : initial.expanded ? initial.tab : 'split')
   const [panes, setPanes] = useState(initial.panes)
   const stacked = useStacked(panes.direction)
+  const wide = useTriple(panes.direction)
+  const triple = wide && mode === 'split'
   const questionExpanded = mode === 'question'
   const expanded = mode === 'draft' || mode === 'chat'
   const [tab, setTab] = useState(initial.tab)
@@ -749,8 +752,8 @@ export function Practice({
   const windows = questionExpanded
     ? { floating: canFloat, state: questionFloating, setState: setQuestionFloating, front: questionFront, setFront: setQuestionFront }
     : { floating: desktop, state: floating, setState: setFloating, front, setFront }
-  const chatVisible = windows.floating ? windows.state.chat : !questionExpanded && tab === 'chat'
-  const draftVisible = questionExpanded ? canFloat && questionFloating.draft : tab === 'draft'
+  const chatVisible = windows.floating ? windows.state.chat : !questionExpanded && (triple || tab === 'chat')
+  const draftVisible = questionExpanded ? canFloat && questionFloating.draft : triple || tab === 'draft'
   function toggleWindow(name) {
     windows.setFront(name)
     windows.setState(previous => ({ ...previous, [name]: !previous[name] }))
@@ -760,6 +763,10 @@ export function Practice({
     // Commit the last mark against the old question geometry before it moves.
     if (bridge) {
       try { await flushNativeInk() } catch (error) { return notify(error.message) }
+    }
+    if (direction === 'hand') {
+      setPanes(previous => ({ ...previous, leftHanded: !previous.leftHanded }))
+      return
     }
     if (direction) {
       setPanes(previous => ({ ...previous, direction }))
@@ -1188,7 +1195,16 @@ export function Practice({
     skip: '正在准备解析',
   }[operation])
   const progressLabel = { grade: '正在批改', local: '正在核对', advance: '准备下题', correct: '准备下题', opening: '准备下题', skip: '准备解析' }[operation]
-  const sideTabs = (
+  const sideTabs = triple ? (
+    <div className="side-tabs three-head">
+      {['draft', 'chat'].map(name => <div key={name}>
+        {name === 'draft' ? <NotebookPen /> : <Sparkles />}
+        {name === 'draft' ? '草稿纸' : 'AI 助教'}
+        <button className="iconBtn ml" aria-label={name === 'draft' ? '展开面板' : '助教全屏'}
+          onClick={() => changeLayout(name)}><Maximize2 /></button>
+      </div>)}
+    </div>
+  ) : (
     <div className="side-tabs">
       {desktop ? (
         <button className={floating.question ? 'current' : ''} aria-pressed={floating.question}
@@ -1206,7 +1222,7 @@ export function Practice({
         AI 助教{item.chat.length > 0 && <span className="dot" />}
       </button>
       {questionExpanded || mode === 'draft' ? (
-        <LayoutSwitch mode={mode} change={changeLayout} stacked={stacked} />
+        <LayoutSwitch mode={mode} change={changeLayout} stacked={stacked} wide={wide} />
       ) : (
         <button className="iconBtn ml"
           aria-label={expanded ? '收起面板' : '展开面板'}
@@ -1256,7 +1272,7 @@ export function Practice({
           )}
           <button className="quiet settings split-settings" aria-label="分栏方向" aria-haspopup="dialog"
             title="分栏方向" onClick={() => setModal('panes')}>
-            {stacked ? <Rows2 /> : <Columns2 />}
+            {wide ? <Columns3 /> : stacked ? <Rows2 /> : <Columns2 />}
             <span>分栏方向</span>
           </button>
           <button className="quiet settings" aria-label="新建练习" title="新建练习" onClick={setup}>
@@ -1275,6 +1291,8 @@ export function Practice({
         </div>
       </div>
       <div className={'workspace' + (questionExpanded ? ' question-expanded' : mobileSide ? ' mobile-side' : '')}
+        data-triple={triple || undefined} data-left={panes.leftHanded || undefined}
+        data-reverse={panes.leftHanded && !stacked && mode === 'split' || undefined}
         data-stacked={stacked && !questionExpanded || undefined} inert={busy || !draft.ready}>
         <section className="exercise" inert={mobileSide || expanded}>
           <header className="progress-head">
@@ -1503,7 +1521,7 @@ export function Practice({
             </button>
           </footer>
         </section>
-        <Divider key={stacked} stacked={stacked} panes={panes} setPanes={setPanes} />
+        <Divider key={[stacked,triple,panes.leftHanded].join('/')} triple={triple} stacked={stacked} panes={panes} setPanes={setPanes} />
         <aside className={'side' + (expanded ? ' expanded' : '')}>
           {!questionExpanded && sideTabs}
           <div className={'side-panels' + (questionExpanded ? ' draft-desktop' : '')}>
@@ -1526,6 +1544,7 @@ export function Practice({
                 />
               </DraftWindow>
             </div>
+            {triple && <Divider inner triple panes={panes} setPanes={setPanes} />}
             <DraftWindow {...windows} name="draft" label="草稿纸" floating={questionExpanded && canFloat} hidden={!draftVisible}>
               <Ink
                 layer="draft"
@@ -1564,7 +1583,7 @@ export function Practice({
         </div>
       </div>
       {modal === 'panes' && (
-        <SplitSettings direction={panes.direction} change={direction => changeLayout('split', direction)}
+        <SplitSettings panes={panes} toggleHand={() => changeLayout('split', 'hand')} change={direction => changeLayout('split', direction)}
           close={() => setModal('')} />
       )}
       {modal === 'correction' && <QuestionCorrection {...{ item, configureAI }} spaceId={session.spaceId} ready={provider.ready}

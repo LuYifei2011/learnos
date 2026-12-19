@@ -111,6 +111,10 @@ test('split preferences migrate the old width and keep both directions scoped to
   assert.deepEqual(initialPracticeLayout(session).panes, panes)
   assert.deepEqual(initialPracticeLayout({ ...session, userId: 'other' }).panes, layout.panes)
   assert.deepEqual(initialPracticeLayout({ ...session, spaceId: 'class' }).panes, layout.panes)
+  const triple = { ...panes, direction: 'triple', question: 36, paper: 55, leftHanded: true }
+  savePracticeLayout(session, { ...layout, panes: triple })
+  assert.deepEqual(initialPracticeLayout(session).panes, triple)
+  assert.deepEqual(initialPracticeLayout({ ...session, spaceId: 'class' }).panes, layout.panes)
   const invalid = { panes: { direction: 'obsolete', columns: 41, rows: 102 } }
   assert.deepEqual(initialPracticeLayout(session, invalid).panes, { direction: 'auto', columns: 41, rows: 50 })
 })

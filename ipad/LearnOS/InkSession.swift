@@ -182,6 +182,7 @@ final class InkSession {
         surface.setQuestionExclusions(exclusions)
         surface.setDark(dark)
         if let style = body["paperStyle"] as? String { surface.setPaperStyle(style) }
+        surface.toolbar.leftHanded = body["leftHanded"] as? Bool == true
         board.place(surface, frame: try rect(body["board"]), within: visible)
         let windows = try (body["windows"] as? [[CGFloat]] ?? []).prefix(2).map { try rect($0) }
         raiseOnTouch = body["raiseOnTouch"] as? Bool == true

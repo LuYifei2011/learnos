@@ -963,6 +963,9 @@ final class InkSurface: UIView, PKCanvasViewDelegate, PKToolPickerObserver, UIGe
 
 // Reserve the last slot for a menu containing the full set of tools.
 final class InkToolbar: UIView {
+    var leftHanded = false {
+        didSet { if oldValue != leftHanded { setNeedsLayout() } }
+    }
     private var controls: [UIButton] = []
     private var overflow: [UIButton] = []
 
@@ -985,7 +988,7 @@ final class InkToolbar: UIView {
         visible = Array(visible.prefix(slots)) + [menu]
         for button in controls { button.alpha = visible.contains(button) ? 1 : 0 }
         let width = min(48, bounds.width / CGFloat(max(1, visible.count)))
-        var x = (bounds.width - width * CGFloat(visible.count)) / 2
+        var x = leftHanded ? 0 : (bounds.width - width * CGFloat(visible.count)) / 2
         for button in visible {
             button.frame = CGRect(x: x, y: 0, width: width, height: bounds.height).insetBy(dx: 2, dy: 3)
             button.layer.cornerRadius = 8
