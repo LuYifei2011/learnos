@@ -54,9 +54,10 @@ final class StudyController: UIViewController, UIScrollViewDelegate, WKNavigatio
         for name in handlers {
             browser.configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: name)
         }
-        // The question surface supports direct Pencil input, reflow and floating panes.
+        // Older question surfaces can't relay a pinch intercepted by PencilKit.
         browser.configuration.userContentController.addUserScript(WKUserScript(
-            source: "window.learnOSInstantInk = true", injectionTime: .atDocumentStart, forMainFrameOnly: true))
+            source: "window.learnOSInstantInk = true; window.learnOSQuestionZoom = true",
+            injectionTime: .atDocumentStart, forMainFrameOnly: true))
         NotificationCenter.default.addObserver(self, selector: #selector(backup),
             name: UIApplication.willResignActiveNotification, object: nil)
         browser.scrollView.delegate = self

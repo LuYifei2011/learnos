@@ -1,0 +1,138 @@
+.question-reading-trigger {
+  flex: none;
+  font-size: var(--type-17);
+  font-weight: 600;
+  letter-spacing: -.04em;
+}
+.question-reading-menu {
+  display: grid;
+  gap: 12px;
+  font-size: var(--type-14);
+  font-variant-numeric: tabular-nums;
+}
+.question-reading-menu :is(.reading-heading, form, label) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.reading-heading {
+  font-size: var(--type-15);
+  font-weight: 550;
+}
+.reading-heading strong {
+  min-width: 3em;
+  color: var(--blue);
+  text-align: center;
+}
+.question-reading-menu :is(.reading-modes, .reading-presets, .reading-zoom-presets) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.question-reading-menu button:not(.btn) {
+  flex: 1 0 3.5em;
+  min-height: 44px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bar);
+  color: var(--secondary);
+}
+.question-reading-menu .reading-modes button {
+  flex-basis: 4.5em;
+}
+.question-reading-menu .reading-zoom-presets button {
+  flex-basis: 3.1em;
+}
+.question-reading-menu button[aria-pressed='true'] {
+  background: var(--tint);
+  border-color: var(--blue);
+  color: var(--blue);
+  font-weight: 600;
+}
+.question-reading-menu label {
+  flex: 1;
+  min-width: 0;
+}
+.question-reading-menu small {
+  display: inline-block;
+}
+.question-reading-menu input {
+  flex: none;
+  margin-left: auto;
+  width: 5em;
+  font-size: var(--type-16);
+  text-align: center;
+}
+.reading-zoom {
+  display: grid;
+  gap: 10px;
+  margin-top: 6px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.reading-zoom .reading-heading button {
+  display: grid;
+  place-items: center;
+  flex: 0 0 44px;
+}
+.reading-zoom .reading-heading button:first-child {
+  margin-left: auto;
+}
+.reading-zoom button:disabled {
+  opacity: .45;
+}
+
+/* Keep text, math (in em), answer labels and diagrams in the same flow.
+   Neither ink toolbars nor the surrounding exercise inherit this scale. */
+.question-body[data-reading] {
+  position: relative;
+  --stem-size: var(--type-18);
+  --option-size: var(--type-17);
+  --letter-size: 29px;
+  --letter-font: 1rem;
+}
+@media (max-width: 34.375em) {
+  .question-body[data-reading] {
+    --stem-size: var(--type-16);
+    --option-size: var(--type-16);
+    --letter-size: 27px;
+    --letter-font: var(--type-14);
+  }
+}
+.question-body[data-reading] .stem {
+  font-size: calc(var(--stem-size) * var(--reading-scale));
+  margin-bottom: 1em;
+}
+.question-body[data-reading] .option {
+  font-size: calc(var(--option-size) * var(--reading-scale));
+}
+.question-body[data-reading] .option-letter {
+  width: max(calc(var(--letter-size) * var(--reading-scale)), 1.55em);
+  height: max(calc(var(--letter-size) * var(--reading-scale)), 1.55em);
+  font-size: calc(var(--letter-font) * var(--reading-scale));
+}
+.question-body[data-reading] :is(.illustration, textarea, input.blank-answer, details > .rich) {
+  font-size: calc(1rem * var(--reading-scale));
+}
+.question-body[data-reading] .rich img {
+  zoom: var(--reading-scale);
+}
+.question-body[data-reading] :is(.stem, .stack, .option) .rich img {
+  max-width: min(100%, calc(100% * var(--reading-scale)));
+}
+.question-body[data-reading] .rich-graph,
+.question-body[data-reading] .split .illustration {
+  max-width: calc(380px * var(--reading-scale));
+}
+.question-body[data-reading] .split .illustration {
+  flex-basis: calc(248px * var(--reading-scale));
+}
+.question-body[data-reading] .split .illustration:has(img) {
+  flex-basis: calc(300px * var(--reading-scale));
+  max-width: calc(480px * var(--reading-scale));
+}
+@container ink-question (max-width:533px) {
+  .question-body[data-reading] .split .illustration:has(.rich-graph) {
+    max-width: calc(260px * var(--reading-scale));
+  }
+}

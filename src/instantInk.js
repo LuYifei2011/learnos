@@ -21,9 +21,12 @@ export function questionExclusions(content) {
 
 // UIKit sometimes hit-tests before it knows a touch is a finger. Only in
 // that case a native tap recognizer sends us the point on the paper.
-export function tapQuestion(content, x, y) {
+export function tapQuestion(content, x, y, paper) {
   if (!content.closest('.ink-instant') || content.closest('[inert], [hidden]')) return
-  const { left, top } = content.getBoundingClientRect()
-  const choice = document.elementFromPoint(left + x, top + y)?.closest('.options > button.option')
+  // PKCanvasView reports the same paper point at every zoom. Match the
+  // top-left aligned, aspect-fit transform in InkSurface.layoutSubviews.
+  const { left, top, width, height } = content.getBoundingClientRect()
+  const scale = Math.min(width / paper.width, height / paper.height)
+  const choice = document.elementFromPoint(left + x * scale, top + y * scale)?.closest('.options > button.option')
   if (choice && content.contains(choice) && !choice.disabled) choice.click()
 }

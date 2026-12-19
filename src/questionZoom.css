@@ -1,0 +1,32 @@
+.question-zoom-frame {
+  overflow-anchor: none;
+  width: 100%;
+  box-sizing: content-box;
+}
+.question-zoom-plane {
+  transform-origin: 0 0;
+  touch-action: pan-x pan-y;
+}
+@container panel (max-width: 640px) {
+  .progress-head:has(.question-reading-trigger) .quiet span,
+  .progress-head:has(.ink-expanded) .level {
+    display: none;
+  }
+}
+@container panel (max-width: 462px) {
+  .progress-head:has(.question-reading-trigger) :is(.level, .path-streak),
+  .progress-head:has(.ink-expanded) .flag-toggle {
+    display: none;
+  }
+}
+@container panel (max-width: 410px) {
+  .progress-head:has(.question-reading-trigger) .kind,
+  .progress-head:has(.ink-expanded) .question-reading-trigger {
+    display: none;
+  }
+}
+@container panel (max-width: 354px) {
+  .progress-head:has(.question-reading-trigger) .counter .muted {
+    display: none;
+  }
+}

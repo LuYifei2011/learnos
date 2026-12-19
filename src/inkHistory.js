@@ -1,4 +1,5 @@
 import { toCanvas } from 'html-to-image'
+import { questionZoom } from './questionZoom'
 import { questionPlacement } from './questionInk'
 import { historyAt } from '../shared/ink.js'
 import { placeMark } from '../shared/draftMarks.js'
@@ -203,7 +204,9 @@ export async function captureFinalPages(events, content, dark) {
   if (content) {
     if (!content.offsetWidth) throw new Error('题目不可见，请展开题目后重试')
     background = await questionImage(content)
-    layout = content.getBoundingClientRect()
+    const { width, height } = content.getBoundingClientRect()
+    const zoom = questionZoom(content)
+    layout = { width: width / zoom, height: height / zoom }
     placement = questionPlacement(content)
     for (const e of events) if (e.type === 'stroke') placement(e)
   }

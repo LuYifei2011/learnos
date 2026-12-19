@@ -75,6 +75,7 @@ final class InkSession {
     private var outstanding: [String: Any]?
     private var timer: Task<Void, Never>?
     private var raiseOnTouch = false
+    private var viewportScale: CGFloat = 1
     var isDrawing: Bool { surface.isDrawing }
 
     init(token: String, body: [String: Any], server: ServerAddress, browser: WKWebView, pickers: InkPickers) throws {
@@ -137,7 +138,7 @@ final class InkSession {
             }
             host.addSubview(clip)
         }
-        surface.onScroll = { [weak self] distance in self?.signal(distance) }
+        surface.onQuestionGesture = { [weak self] gesture in self?.questionGesture(gesture) }
         surface.onTap = { [weak self] point in self?.signal(tap: point) }
         surface.onChange = { [weak self] _ in self?.schedule() }
         if archive?.recovered == true { schedule() }
@@ -160,10 +161,11 @@ final class InkSession {
         guard let browser, let viewport = body["viewport"] as? CGFloat, viewport >= 1,
               let dark = body["dark"] as? Bool else { throw Failure.invalid }
         let scale = browser.bounds.width / viewport
+        viewportScale = scale
         func rect(_ values: Any?) throws -> CGRect {
             guard let r = values as? [CGFloat], r.count == 4,
                   r.allSatisfy({ abs($0) < 1_000_000 }), r[2] >= 0, r[3] >= 0,
-                  r[2] * scale < 32768, r[3] * scale < 32768 else { throw Failure.invalid }
+                  r[2] * scale <= 32768, r[3] * scale <= 32768 else { throw Failure.invalid }
             return CGRect(x: browser.frame.minX + r[0] * scale, y: browser.frame.minY + r[1] * scale,
                           width: r[2] * scale, height: r[3] * scale)
         }
@@ -193,10 +195,29 @@ final class InkSession {
         tools.removeFromSuperview()
     }
 
-    private func signal(_ scroll: CGFloat = 0, tap: CGPoint? = nil, raiseWindow: Bool = false) {
+    private func questionGesture(_ gesture: InkSurface.QuestionGesture) {
+        guard let browser, viewportScale > 0 else { return }
+        let point = browser.convert(gesture.center, from: nil)
+        // Screen points -> visual viewport CSS pixels. The local paper zoom
+        // already affects the layout rectangles and must not be applied here.
+        let detail: [String: Any] = [
+            "kind": gesture.reset ? "reset" : "move",
+            "x": (point.x - browser.bounds.minX) / viewportScale,
+            "y": (point.y - browser.bounds.minY) / viewportScale,
+            "dx": gesture.translation.x / viewportScale,
+            "dy": gesture.translation.y / viewportScale,
+            "factor": gesture.factor
+        ]
+        browser.callAsyncJavaScript("""
+            if (window.learnOSQuestionGesture) window.learnOSQuestionGesture(token, detail)
+            else if (detail.dy) window.learnOSInkChanged?.(token, -detail.dy)
+            """, arguments: ["token": token, "detail": detail], in: nil, in: .page, completionHandler: nil)
+    }
+
+    private func signal(tap: CGPoint? = nil, raiseWindow: Bool = false) {
         let point: Any = tap.map { [$0.x, $0.y] as Any } ?? NSNull()
-        browser?.callAsyncJavaScript("window.learnOSInkChanged?.(token, scroll, tap, raiseWindow)",
-                                     arguments: ["token": token, "scroll": scroll, "tap": point, "raiseWindow": raiseWindow],
+        browser?.callAsyncJavaScript("window.learnOSInkChanged?.(token, 0, tap, raiseWindow)",
+                                     arguments: ["token": token, "tap": point, "raiseWindow": raiseWindow],
                                      in: nil, in: .page, completionHandler: nil)
     }
 

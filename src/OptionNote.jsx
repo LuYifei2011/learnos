@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { CornerDownRight } from 'lucide-react'
+import { questionZoom } from './questionZoom'
 import { Rich } from './Rich'
 import './optionNote.css'
 
@@ -71,13 +72,14 @@ export function OptionNote({ note, label }) {
       const boxes = quoteRects(body, note.quote)
       const pad = boxes.length ? 2 : 5
       if (!boxes.length) boxes.push(option.querySelector('.option-letter').getBoundingClientRect())
+      const zoom = questionZoom(option)
       const origin = option.getBoundingClientRect()
       setRings(
         boxes.map((box) => ({
-          left: box.left - origin.left - option.clientLeft - pad - 1,
-          top: box.top - origin.top - option.clientTop - pad,
-          width: box.right - box.left + 2 * pad + 2,
-          height: box.bottom - box.top + 2 * pad,
+          left: (box.left - origin.left) / zoom - option.clientLeft - pad - 1,
+          top: (box.top - origin.top) / zoom - option.clientTop - pad,
+          width: (box.right - box.left) / zoom + 2 * pad + 2,
+          height: (box.bottom - box.top) / zoom + 2 * pad,
         }))
       )
     }

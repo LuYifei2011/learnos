@@ -1,3 +1,5 @@
+import { questionZoom } from './questionZoom.js'
+
 // A question can reflow between strokes. Keep the original samples and attach
 // each stroke to a glyph, diagram or control in the immutable question body.
 const atomic =
@@ -27,7 +29,7 @@ function distance(rects, x, y) {
   return best
 }
 
-function nearest(content, x, y) {
+function nearest(content, x, y, zoom) {
   let node, offset
   let best = Infinity
   // An empty part of option A may be closer to the letter B in the
@@ -49,7 +51,7 @@ function nearest(content, x, y) {
     }
   }
   visit(choice ?? content)
-  if (choice && best > 24 ** 2) node = choice
+  if (choice && best > (24 * zoom) ** 2) node = choice
   if (!node) return
   if (isText(node)) {
     // A Range can have several line boxes. Narrow it down without wrapping
@@ -75,9 +77,9 @@ function nearest(content, x, y) {
   return { path, offset }
 }
 
-function locate(content, origin, { path, offset, fraction = 0.5 }) {
+function locate(content, origin, { path, offset, fraction = 0.5 }, zoom) {
   if (!Array.isArray(path)) return
-  if (!path.length) return { x: 0, y: bottom(content, origin), span: origin.width }
+  if (!path.length) return { x: 0, y: bottom(content, origin) / zoom, span: origin.width / zoom }
   let node = content
   for (const i of path) {
     if (!Number.isInteger(i) || i < 0 || i >= node.childNodes.length) return
@@ -87,9 +89,9 @@ function locate(content, origin, { path, offset, fraction = 0.5 }) {
   const r = (isText(node) ? textRange(node, offset, offset + 1) : node).getBoundingClientRect?.()
   if (!r?.width || !r.height) return
   return {
-    x: r.left + r.width * fraction - origin.left,
-    y: r.top + r.height / 2 - origin.top,
-    span: node.matches?.('img, svg, canvas, [data-ink-target]') ? r.width : r.height,
+    x: (r.left + r.width * fraction - origin.left) / zoom,
+    y: (r.top + r.height / 2 - origin.top) / zoom,
+    span: (node.matches?.('img, svg, canvas, [data-ink-target]') ? r.width : r.height) / zoom,
   }
 }
 
@@ -118,11 +120,12 @@ function bounds(stroke) {
 export function anchorStroke(stroke, content) {
   const origin = content.getBoundingClientRect()
   const box = bounds(stroke)
-  const x = (box.left + box.right) / 2
-  const y = (box.top + box.bottom) / 2
+  const zoom = questionZoom(content)
+  const x = (box.left + box.right) / 2 * zoom
+  const y = (box.top + box.bottom) / 2 * zoom
   // Writing below the question follows its bottom edge across column changes.
-  const target = y > bottom(content, origin) ? { path: [] } : nearest(content, origin.left + x, origin.top + y)
-  const pos = target && locate(content, origin, target)
+  const target = y > bottom(content, origin) ? { path: [] } : nearest(content, origin.left + x, origin.top + y, zoom)
+  const pos = target && locate(content, origin, target, zoom)
   if (pos) stroke.anchor = { ...target, ...pos }
 }
 
@@ -147,7 +150,7 @@ export function questionPlacement(content) {
     if (cache.has(stroke)) return cache.get(stroke)
     const origin = content.getBoundingClientRect()
     const from = stroke.anchor
-    const to = locate(content, origin, from)
+    const to = locate(content, origin, from, questionZoom(content))
     if (!to || ![from.x, from.y, from.span, to.x].every(Number.isFinite) || from.span < 0.01) return
     const scale = to.span / from.span
     const x = to.x - from.x * scale

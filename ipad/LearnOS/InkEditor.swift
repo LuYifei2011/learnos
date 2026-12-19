@@ -123,10 +123,17 @@ final class InkPickers: NSObject, PKToolPickerObserver {
 }
 
 @MainActor
-final class InkSurface: UIView, PKCanvasViewDelegate, PKToolPickerObserver {
+final class InkSurface: UIView, PKCanvasViewDelegate, PKToolPickerObserver, UIGestureRecognizerDelegate {
+    struct QuestionGesture {
+        let center: CGPoint
+        var translation = CGPoint.zero
+        var factor: CGFloat = 1
+        var reset = false
+    }
+
     let toolbar = InkToolbar()
     var onChange: ((PKDrawing) -> Void)?
-    var onScroll: ((CGFloat) -> Void)?
+    var onQuestionGesture: ((QuestionGesture) -> Void)?
     var onTap: ((CGPoint) -> Void)?
     var drawing: PKDrawing { canvas.drawing }
     // PencilKit's scrollable tile space starts at zero. Keep the previous
@@ -155,6 +162,9 @@ final class InkSurface: UIView, PKCanvasViewDelegate, PKToolPickerObserver {
     private var lastDrawing: PKDrawing
     private var viewport = CGSize.zero
     private let scroll = UIPanGestureRecognizer()
+    private let pinch = UIPinchGestureRecognizer()
+    private var pinchCenter: CGPoint?
+    private let resetTap = UITapGestureRecognizer()
     // A non-nil list means the normal answering view is still interactive.
     private var questionExclusions: [CGRect]?
     private let answerTap = UITapGestureRecognizer()
@@ -216,8 +226,18 @@ final class InkSurface: UIView, PKCanvasViewDelegate, PKToolPickerObserver {
             scroll.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
             scroll.addTarget(self, action: #selector(scrollQuestion))
             addGestureRecognizer(scroll)
+            pinch.allowedTouchTypes = scroll.allowedTouchTypes
+            pinch.delegate = self
+            pinch.addTarget(self, action: #selector(pinchQuestion))
+            addGestureRecognizer(pinch)
             if kind == "question" {
+                resetTap.numberOfTapsRequired = 2
+                resetTap.allowedTouchTypes = scroll.allowedTouchTypes
+                resetTap.delegate = self
+                resetTap.addTarget(self, action: #selector(resetQuestion))
+                addGestureRecognizer(resetTap)
                 answerTap.isEnabled = false
+                answerTap.delegate = self
                 answerTap.allowedTouchTypes = [UITouch.TouchType.direct, .indirectPointer].map { NSNumber(value: $0.rawValue) }
                 answerTap.addTarget(self, action: #selector(tapQuestion))
                 addGestureRecognizer(answerTap)
@@ -388,21 +408,58 @@ final class InkSurface: UIView, PKCanvasViewDelegate, PKToolPickerObserver {
         return super.hitTest(point, with: event)
     }
 
-    // UIKit can hit-test before populating allTouches. Forward finger taps
-    // and drags only in that case. The recognizers never accept the Pencil.
+    // UIKit can hit-test before populating allTouches. Forward finger gestures
+    // caught here to the same scrollport as touches that reached WebKit.
+    func gestureRecognizer(_ gesture: UIGestureRecognizer,
+                           shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+        (gesture === pinch && other === scroll) || (gesture === resetTap && other === answerTap)
+    }
+
+    // In answering mode a fallback finger tap selects an option. Do not also
+    // open PencilKit's selection menu over the next answer. Pencil contacts
+    // and explicit drawing mode never enter this recognizer.
+    func gestureRecognizer(_ gesture: UIGestureRecognizer,
+                           shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+        gesture === answerTap && other is UITapGestureRecognizer && other.view?.isDescendant(of: canvas) == true
+    }
+
     @objc private func tapQuestion() {
         onTap?(answerTap.location(in: canvas))
     }
 
+    @objc private func resetQuestion() {
+        onQuestionGesture?(QuestionGesture(center: resetTap.location(in: nil), reset: true))
+    }
+
     @objc private func scrollQuestion() {
-        let dy = scroll.translation(in: self).y
-        scroll.setTranslation(.zero, in: self)
-        if dy != 0 { onScroll?(-dy) }
+        let delta = scroll.translation(in: nil)
+        scroll.setTranslation(.zero, in: nil)
+        guard delta != .zero, pinchCenter == nil, !isDrawing else { return }
+        onQuestionGesture?(QuestionGesture(center: scroll.location(in: nil), translation: delta))
+    }
+
+    @objc private func pinchQuestion() {
+        guard pinch.state == .began || pinch.state == .changed else {
+            pinchCenter = nil
+            return
+        }
+        // The paper itself is moving. Track both fingers in window coordinates
+        // and include their pan exactly once, even if the pan recognizer fires.
+        let point = pinch.location(in: nil)
+        let previous = pinchCenter ?? point
+        pinchCenter = point
+        let factor = pinch.scale
+        pinch.scale = 1
+        guard factor.isFinite, factor > 0, !isDrawing else { return }
+        let delta = CGPoint(x: point.x - previous.x, y: point.y - previous.y)
+        onQuestionGesture?(QuestionGesture(center: point, translation: delta, factor: factor))
     }
 
     // The web view clips boards during scrolling, replay and modal dialogs.
     // A hidden board must release the window's tool palette as well.
     func setOnscreen(_ visible: Bool) {
+        // A pan can change the visible part without resizing the paper.
+        if visible, kind == "question", !isDrawing { refreshCompass() }
         guard visible != isOnscreen else { return }
         isOnscreen = visible
         if visible {
@@ -552,7 +609,13 @@ final class InkSurface: UIView, PKCanvasViewDelegate, PKToolPickerObserver {
     private func refreshCompass(_ preview: Compass? = nil, sweep: CGFloat = 0) {
         guard shape == .compass else { return }
         let zoom = canvas.zoomScale
-        compassGuide.frame = canvas.convert(canvas.bounds, to: self)
+        // The guide draws into a bitmap. A zoomed question can be 32,768
+        // points tall, so keep its backing store within the scrollport.
+        if kind == "question", let clip = superview {
+            compassGuide.frame = convert(clip.bounds, from: clip)
+        } else {
+            compassGuide.frame = canvas.convert(canvas.bounds, to: self)
+        }
         compassGuide.sweep = sweep
         compassGuide.compass = (preview ?? compass).map { state in
             var result = state
@@ -789,7 +852,8 @@ final class InkSurface: UIView, PKCanvasViewDelegate, PKToolPickerObserver {
         let enabled = canvas.drawingPolicy == .pencilOnly
         canvas.drawingPolicy = enabled ? .anyInput : .pencilOnly
         updateShapeInput()
-        scroll.isEnabled = !enabled
+        scroll.minimumNumberOfTouches = enabled ? 2 : 1
+        resetTap.isEnabled = !enabled
         if kind == "draft" { canvas.panGestureRecognizer.minimumNumberOfTouches = enabled ? 2 : 1 }
         buttons["finger"]?.accessibilityLabel = enabled ? "仅用 Apple Pencil 书写" : "允许手指书写"
         buttons["finger"]?.backgroundColor = enabled ? tintColor.withAlphaComponent(0.14) : .clear

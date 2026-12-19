@@ -297,6 +297,37 @@ final class HandwritingTests: XCTestCase {
         wait(for: [selected], timeout: 5)
     }
 
+    private func checkReadingSize(in web: XCUIElement, surface: XCUIElement) {
+        let controls = web.descendants(matching: .any)
+        let reading = controls["题目阅读大小"].firstMatch
+        let option = web.switches.matching(NSPredicate(format: "label BEGINSWITH 'D '")).firstMatch
+        let original = option.frame.height
+        let toolbar = reading.frame
+        surface.pinch(withScale: 1.6, velocity: 2)
+        XCTAssertGreaterThan(option.frame.height, original)
+        XCTAssertEqual(reading.frame, toolbar)
+
+        // A reading preference clears the temporary pinch and reflows the page.
+        reading.tap()
+        controls["130%"].firstMatch.tap()
+        XCTAssertTrue(surface.waitForExistence(timeout: 8))
+        let enlarged = option.frame.height
+        XCTAssertGreaterThan(enlarged, original)
+
+        // Use the zoom stepper so the same magnification runs on every iPad.
+        // Tap an actual answer through the transformed PencilKit overlay.
+        reading.tap()
+        web.buttons["放大局部"].firstMatch.tap()
+        web.buttons["关闭"].firstMatch.tap()
+        XCTAssertTrue(surface.waitForExistence(timeout: 8))
+        XCTAssertGreaterThan(option.frame.height, enlarged)
+        checkOption("D", in: web, tap: true)
+        snapshot("Answer while zoomed")
+        reading.tap()
+        controls["实际大小"].firstMatch.tap()
+        XCTAssertTrue(surface.waitForExistence(timeout: 8))
+    }
+
     func testStudyScene() throws {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .landscapeLeft
@@ -340,13 +371,21 @@ final class HandwritingTests: XCTestCase {
         controls["题目全屏"].firstMatch.tap()
         XCTAssertTrue(surface.waitForExistence(timeout: 10))
         XCTAssertGreaterThan(surface.frame.width, splitWidth)
+        checkReadingSize(in: web, surface: surface)
         checkOption("A", in: web, tap: true)
         controls["草稿纸"].firstMatch.tap()
         let draftWindow = web.buttons["收起草稿纸浮窗"]
         XCTAssertTrue(draftWindow.waitForExistence(timeout: 6))
         XCTAssertTrue(touch.waitForExistence(timeout: 8))
-        if !touch.isSelected { touch.tap() }
         let paper = app.descendants(matching: .any)["ink.draft.surface"].firstMatch
+        let original = paper.frame.size
+        let handle = web.buttons["调整草稿纸浮窗大小"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        handle.press(forDuration: 0.15, thenDragTo: handle.withOffset(CGVector(dx: -72, dy: -56)),
+                     withVelocity: .slow, thenHoldForDuration: 0.25)
+        let resized = paper.frame.size
+        XCTAssertLessThan(resized.width, original.width)
+        XCTAssertLessThan(resized.height, original.height)
+        if !touch.isSelected { touch.tap() }
         let start = paper.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.5))
         start.press(forDuration: 0.15, thenDragTo: start.withOffset(CGVector(dx: 65, dy: 35)))
         XCTAssertTrue(app.buttons["ink.draft.undo"].wait(for: \.isEnabled, toEqual: true, timeout: 8))
@@ -356,6 +395,8 @@ final class HandwritingTests: XCTestCase {
         app.launch()
         XCTAssertTrue(draftWindow.waitForExistence(timeout: 30))
         XCTAssertTrue(touch.waitForExistence(timeout: 8))
+        XCTAssertEqual(paper.frame.width, resized.width, accuracy: 1)
+        XCTAssertEqual(paper.frame.height, resized.height, accuracy: 1)
         controls["草稿纸全屏"].firstMatch.tap()
         XCTAssertTrue(draftWindow.waitForNonExistence(timeout: 5))
         XCTAssertTrue(web.buttons["回放草稿纸"].wait(for: \.isEnabled, toEqual: true, timeout: 8))

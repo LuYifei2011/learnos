@@ -31,6 +31,7 @@ import { useNativeInk, flushNativeInk } from './useNativeInk'
 import { fitPage, homeView, minZoom, maxZoom, strokeBounds } from './draftViewport'
 import { useDraftViewport } from './useDraftViewport'
 import { collectSamples, fitCircle } from './pen'
+import { questionZoom } from './questionZoom'
 import { anchorStroke, questionPlacement } from './questionInk'
 import { Annotations, Working } from './DraftReview'
 import { DraftRegionButton } from './DraftRegion'
@@ -589,7 +590,7 @@ export function Ink({
     const ctx = cached.current.getContext('2d')
     // Keep committed ink in its own buffer so extending a long proof only
     // rasterizes the new strokes. Undo and page changes can rewind the buffer.
-    const scale = (w * fit) / (question ? rect.width : canvas.clientWidth)
+    const scale = (w * fit) / (question ? rect.width / questionZoom(canvas) : canvas.clientWidth)
     const extendsPage =
       scale === pixelScale.current &&
       origin.left === renderedOrigin.current.left && origin.top === renderedOrigin.current.top &&
@@ -659,6 +660,22 @@ export function Ink({
     onEvent(stroke)
     return stroke
   }
+
+  // The fingers may land on different surfaces (e.g. a handwritten
+  // blank and the question). Drop only a pending touch stroke on pinch.
+  const cancelTouch = useEffectEvent(() => {
+    pan.current = null
+    if (current.current?.kind !== 'touch') return
+    current.current = null
+    setGuide(null)
+    paint()
+  })
+  useLayoutEffect(() => {
+    if (draft || !drawable) return
+    const plane = board.current.closest('.question-zoom-plane')
+    plane?.addEventListener('question-pinch-start', cancelTouch)
+    return () => plane?.removeEventListener('question-pinch-start', cancelTouch)
+  }, [draft, drawable])
 
   // The OS can interrupt a stroke without sending pointerup or even
   // lostpointercapture. Save real input and let the next contact start clean.
@@ -787,7 +804,7 @@ export function Ink({
         setGuide(null)
         current.current = null
         paint()
-        pan.current = { id: e.pointerId, y: e.clientY, scroller: canvas.closest('.question-scroll') }
+        pan.current = { id: e.pointerId, x: e.clientX, y: e.clientY, scroller: canvas.closest('.question-scroll') }
         return
       }
       if (scroll || !e.isPrimary) return
@@ -799,6 +816,7 @@ export function Ink({
     const shape = !erasing && shapes[tool] ? tool : null
     const rect = canvas.getBoundingClientRect()
     const scale = navigable ? view.scale : fit
+    const zoom = question ? questionZoom(canvas) : 1
     const stroke = {
       layer,
       page,
@@ -808,8 +826,8 @@ export function Ink({
       ...(kind === 'pen' && brush === 'pen' && !shape && { smooth: true }),
       color: styles[brush].color,
       size: styles[brush].size / scale,
-      width: question ? rect.width : canvas.clientWidth / scale,
-      height: question ? rect.height : canvas.clientHeight / scale,
+      width: question ? rect.width / zoom : canvas.clientWidth / scale,
+      height: question ? rect.height / zoom : canvas.clientHeight / scale,
       ...(draft && { paperX: view.left, paperY: view.top }),
       points: [],
     }
@@ -823,8 +841,9 @@ export function Ink({
   function move(e) {
     if (navigable && viewport.move(e)) return
     if (pan.current?.id === e.pointerId) {
-      const { scroller, y } = pan.current
-      if (scroller) scroller.scrollTop += y - e.clientY
+      const { scroller, x, y } = pan.current
+      scroller?.scrollBy(x - e.clientX, y - e.clientY)
+      pan.current.x = e.clientX
       pan.current.y = e.clientY
       return
     }

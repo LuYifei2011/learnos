@@ -55,6 +55,8 @@ import { hasAnswer, hasInk, missingChoice } from '../shared/worksheet'
 import { api, requestId } from './api'
 import { Attachments } from './Attachments'
 import { isCurrentSelection, RegionPreview, restoreSelection } from './DraftRegion'
+import { QuestionReading, measureChoices } from './QuestionReading'
+import { useQuestionZoom } from './useQuestionZoom'
 import { DraftWindow } from './DraftWindow'
 import { initialPracticeLayout } from './practiceScene'
 import { usePracticeScene, useTutorDraft } from './usePracticeScene'
@@ -104,13 +106,7 @@ function Choices({ q, value, onChange, onSubmit, submitTitle, readOnly, result, 
 
     // Measure the rendered labels, including the letter and reserved checkmark
     // space. CSS can then reflow the grid as the divider moves.
-    function measure() {
-      if (!options.offsetWidth) return
-      options.classList.add('measure-choices')
-      const width = Math.max(...Array.from(options.children, (choice) => choice.offsetWidth))
-      options.classList.remove('measure-choices')
-      options.style.setProperty('--choice-width', width + 2 + 'px')
-    }
+    const measure = () => measureChoices(options)
     // Set the grid before the first paint. A column change inside the
     // observer callback would also resize the parent handwriting surface.
     measure()
@@ -848,6 +844,9 @@ export function Practice({
   const boards = useRef([])
   const handwritten = state.handwritten ?? []
   const sheet = useRef()
+  const { visualZoom, setZoom, resetZoom } = useQuestionZoom(
+    sheet, item.id, mode, !!result, !bridge || !!window.learnOSQuestionZoom
+  )
   usePracticeScene(scene, sheet, draft.ready, {
     session, tab, mobileSide, expanded, attach, floating, front, questionExpanded, questionFloating, questionFront,
   })
@@ -1395,6 +1394,17 @@ export function Practice({
                   <span>标记</span>
                 </button>
               )}
+              <QuestionReading
+                session={session}
+                itemId={item.id}
+                sheet={sheet}
+                questionExpanded={questionExpanded}
+                ready={draft.ready}
+                onZoom={setZoom}
+                onResetZoom={resetZoom}
+                visualZoom={visualZoom}
+                notify={notify}
+              />
               {readOnly ? (
                 <button className="quiet" title="时间线" onClick={() => setModal('timeline')}>
                   <History />
@@ -1422,32 +1432,36 @@ export function Practice({
             {questionExpanded && sideTabs}
           </header>
           <div className="question-scroll" ref={sheet}>
-            <Ink
-              ref={questionRef}
-              layer="question"
-              onReplay={setQuestionReplay}
-              toolbarSlot={inkSlot}
-              active={drawing}
-              {...inkProps}
-            >
-              <div className={'question-body' + (!readOnly ? ' working' : '')}>
-                <div className="stem">
-                  <Content text={q.prompt} />
-                </div>
-                <div className={split ? 'split' : 'stack'}>
-                  {!!q.blocks?.length && (
-                    <div className="illustration">
-                      <Content
-                        blocks={q.blocks}
-                        values={state.values}
-                        onChange={readOnly ? undefined : (values) => update({ values })}
-                      />
+            <div className="question-zoom-frame">
+              <div className="question-zoom-plane" data-zoom="1">
+                <Ink
+                  ref={questionRef}
+                  layer="question"
+                  onReplay={setQuestionReplay}
+                  toolbarSlot={inkSlot}
+                  active={drawing}
+                  {...inkProps}
+                >
+                  <div className={'question-body' + (!readOnly ? ' working' : '')}>
+                    <div className="stem">
+                      <Content text={q.prompt} />
                     </div>
-                  )}
-                  {answer}
-                </div>
+                    <div className={split ? 'split' : 'stack'}>
+                      {!!q.blocks?.length && (
+                        <div className="illustration">
+                          <Content
+                            blocks={q.blocks}
+                            values={state.values}
+                            onChange={readOnly ? undefined : (values) => update({ values })}
+                          />
+                        </div>
+                      )}
+                      {answer}
+                    </div>
+                  </div>
+                </Ink>
               </div>
-            </Ink>
+            </div>
             {result && (
               <Feedback
                 item={item}

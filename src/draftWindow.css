@@ -19,7 +19,8 @@
   transform: translate(calc(-1 * var(--window-x, 0%)), calc(-1 * var(--window-y, 0%)));
   display: flex;
   flex-direction: column;
-  width: min(100%, clamp(330px, 36vw, 460px));
+  width: min(100%, var(--window-width, clamp(330px, 36vw, 460px)));
+  height: var(--window-height, auto);
   max-height: 100%;
   overflow: hidden;
   color: var(--text);
@@ -31,8 +32,11 @@
 .draft-window.front {
   z-index: 1;
 }
-.window-chat {
-  height: min(100%, 540px, max(390px, 66dvh));
+.draft-window.window-chat {
+  height: var(--window-height, clamp(390px, 66dvh, 540px));
+}
+.draft-window.window-question {
+  max-height: min(100%, var(--window-height, calc(45dvh + 44px)));
 }
 .window-bar,
 .window-grip {
@@ -62,10 +66,51 @@
 .window-grip:active {
   cursor: grabbing;
 }
+.window-resize {
+  position: absolute;
+  z-index: 1;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.window-resize:is([data-edge="n"], [data-edge="s"]) {
+  inset-inline: 10px;
+  height: 10px;
+  cursor: ns-resize;
+}
+.window-resize:is([data-edge="e"], [data-edge="w"]) {
+  inset-block: 10px;
+  width: 10px;
+  cursor: ew-resize;
+}
+.window-resize[data-edge="n"] { top: 0; }
+.window-resize[data-edge="s"] { bottom: 0; }
+.window-resize[data-edge="e"] { right: 0; }
+.window-resize[data-edge="w"] { left: 0; }
+.window-resize[data-edge="se"] {
+  right: 0;
+  bottom: 0;
+  width: 30px;
+  height: 30px;
+  cursor: nwse-resize;
+  color: var(--muted);
+  outline-offset: -4px;
+  border-radius: 8px;
+}
+.window-resize[data-edge="se"]::after {
+  content: "";
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  width: 14px;
+  height: 14px;
+  background: linear-gradient(135deg, transparent 36%, currentColor 37% 45%,
+    transparent 46% 61%, currentColor 62% 70%, transparent 71%);
+}
 .window-stem {
+  flex: auto;
   overflow: auto;
   overscroll-behavior: contain;
-  max-height: 45dvh;
   padding: 14px 16px;
   line-height: 1.65;
 }
@@ -157,12 +202,20 @@
   display: none;
 }
 .draft-window.window-draft {
-  width: min(100%, clamp(390px, 42vw, 620px));
-  height: min(100%, 540px, max(390px, 56dvh));
+  width: min(100%, var(--window-width, clamp(390px, 42vw, 620px)));
+  height: var(--window-height, clamp(390px, 56dvh, 540px));
 }
 .window-draft > .ink-draft {
   flex: 1;
+  /* Keep the PencilKit view out of the web resize handles' hit areas. */
+  margin: 0 10px 10px;
   --pane-bottom: 0px;
+}
+@container ink-panel (min-width: max(720px, 38em)) {
+  /* The page buttons move above the canvas in a wide floating draft. */
+  .window-draft .ink-area {
+    margin-bottom: 20px;
+  }
 }
 .window-bar {
   flex-shrink: 0;
@@ -226,7 +279,7 @@
     gap: 4px;
   }
 }
-@container panel (width < 790px) {
+@container panel (width < 890px) {
   .question-expanded .progress-head {
     position: relative;
     padding-top: max(var(--bar-height), 2rem);

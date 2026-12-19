@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { useAttachments } from './Attachments'
+import { questionZoom } from './questionZoom'
 import { savePracticeLayout } from './practiceScene'
 
 export function usePracticeScene(scene, sheet, ready, {
@@ -25,6 +26,7 @@ export function usePracticeScene(scene, sheet, ready, {
   useLayoutEffect(() => {
     if (!ready || expanded || (mobileSide && !questionExpanded)) return
     const panel = sheet.current
+    const plane = panel.querySelector('.question-zoom-plane')
     const name = questionExpanded ? 'question' : 'split'
     const positions = reading.current ??= { ...scene?.reading }
     // On the first visit to a layout, carry over the other view's progress.
@@ -33,7 +35,7 @@ export function usePracticeScene(scene, sheet, ready, {
     let width, range, applied
     const extent = () => Math.max(0, panel.scrollHeight - panel.clientHeight)
     const restore = () => {
-      if (!panel.clientWidth || !panel.clientHeight) return
+      if (questionZoom(plane) !== 1 || !panel.clientWidth || !panel.clientHeight) return
       width = panel.clientWidth
       range = extent()
       const position = positions[name]
@@ -44,12 +46,16 @@ export function usePracticeScene(scene, sheet, ready, {
     const remember = () => {
       // Layout can cause a scroll event before the resize observer runs.
       // Neither that clamp nor our own restoration is a new reading position.
-      if (!range || panel.clientWidth !== width || extent() !== range) return
+      if (questionZoom(plane) !== 1 || !range || panel.clientWidth !== width || extent() !== range) return
       const top = Math.max(0, Math.min(range, panel.scrollTop))
       if (top === applied) return
       applied = top
       positions[name] = { top, width, range }
       scene?.save({ scrollTop: top, reading: positions })
+    }
+    function unzoom() {
+      // A rotation can reflow the question while restoration is suspended.
+      if (questionZoom(plane) === 1 && (panel.clientWidth !== width || extent() !== range)) restore()
     }
     const observer = new ResizeObserver(restore)
     observer.observe(panel)
@@ -58,9 +64,11 @@ export function usePracticeScene(scene, sheet, ready, {
     restore()
     scene?.save({ reading: positions })
     panel.addEventListener('scroll', remember)
+    panel.addEventListener('question-zoom-change', unzoom)
     return () => {
       observer.disconnect()
       panel.removeEventListener('scroll', remember)
+      panel.removeEventListener('question-zoom-change', unzoom)
     }
   }, [scene, ready, sheet, expanded, mobileSide, questionExpanded])
 }

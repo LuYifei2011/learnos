@@ -16,6 +16,7 @@ if (window.webkit?.messageHandlers?.learnOSInk) {
     else if (distance) session?.scroll(distance)
     else session?.save()
   }
+  window.learnOSQuestionGesture = (token, detail) => sessions.get(token)?.gesture(detail)
 }
 
 export async function flushNativeInk() {
@@ -95,6 +96,8 @@ function track(board, tools, current, post, fail) {
   observer.observe(document.body, { subtree: true, childList: true, attributeFilter: ['hidden', 'class', 'open', 'inert'] })
   document.addEventListener('scroll', refresh, true)
   document.addEventListener('draft-window-move', refresh)
+  // CSS transforms affect client rectangles without resizing the paper.
+  panel?.addEventListener('question-zoom-change', refresh)
   viewport.addEventListener('resize', refresh)
   viewport.addEventListener('scroll', refresh)
   layout()
@@ -105,6 +108,7 @@ function track(board, tools, current, post, fail) {
       observer.disconnect()
       document.removeEventListener('scroll', refresh, true)
       document.removeEventListener('draft-window-move', refresh)
+      panel?.removeEventListener('question-zoom-change', refresh)
       viewport.removeEventListener('resize', refresh)
       viewport.removeEventListener('scroll', refresh)
       cancelAnimationFrame(frame)
@@ -188,9 +192,10 @@ export function useNativeInk({ native, enabled, board, content, layer, page, log
         req.width = node.clientWidth || 480
         req.height = Math.max(1664, 4 * req.width, node.clientHeight)
       } else if (!req.id && layer !== 'draft') {
-        const rect = node.getBoundingClientRect()
-        req.width = Math.max(1, rect.width || 500)
-        req.height = Math.max(1, rect.height || 136)
+        // A blank may be opened after pinching. Store unscaled paper units
+        // so changing zoom doesn't resize the nib or alter the saved drawing.
+        req.width = node.clientWidth || 500
+        req.height = node.clientHeight || 136
       }
       const result = await post(sketch ? 'mountSketch' : 'mount', {
         ...req, dark, ...(!sketch && { item }),
@@ -205,8 +210,16 @@ export function useNativeInk({ native, enabled, board, content, layer, page, log
       sessions.set(token, {
         flush, save: () => flush(true).catch(notify),
         raise: () => node.closest('.draft-window.window-draft:not([hidden])')?.dispatchEvent(new Event('draft-window-focus')),
-        tap: ([x, y]) => question && content.current && tapQuestion(content.current, x, y),
+        tap: ([x, y]) => question && content.current && tapQuestion(content.current, x, y, req),
         scroll: dy => node.closest('.question-scroll')?.scrollBy(0, dy),
+        gesture: detail => {
+          const panel = node.closest('.question-scroll')
+          if (!panel || node.closest('[inert], [hidden]')) return
+          const { offsetLeft, offsetTop } = window.visualViewport
+          panel.dispatchEvent(new CustomEvent('native-question-gesture', {
+            detail: { ...detail, x: detail.x + offsetLeft, y: detail.y + offsetTop },
+          }))
+        },
       })
       tracking.current = track(node, slot, current, post, fail)
       setMounted({ key, backdrop: paper.backdrop })

@@ -55,15 +55,20 @@ export async function restorePracticeScene(saved, sessions, api) {
 
 function floatingState(value, panel) {
   const positions = {}
+  const sizes = {}
   for (const name of [panel, 'chat']) {
     const point = value?.positions?.[name]
     if (Number.isFinite(point?.x) && Number.isFinite(point?.y)) {
       const clamp = (n) => Math.max(0, Math.min(1, n))
       positions[name] = { x: clamp(point.x), y: clamp(point.y) }
     }
+    const size = value?.sizes?.[name]
+    if (Number.isFinite(size?.width) && size.width > 0 && Number.isFinite(size?.height) && size.height > 0) {
+      sizes[name] = { width: size.width, height: size.height }
+    }
   }
   const visible = typeof value?.[panel] === 'boolean' ? value[panel] : panel === 'question'
-  return { [panel]: visible, chat: value?.chat === true, positions }
+  return { [panel]: visible, chat: value?.chat === true, positions, ...(Object.keys(sizes).length && { sizes }) }
 }
 
 // This preference survives leaving a question. Keep it separate from the
