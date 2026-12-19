@@ -8,9 +8,9 @@ import {
   Circle,
   DraftingCompass,
   Eraser,
+  Focus,
   Highlighter,
   Hand,
-  Maximize,
   Minus,
   CirclePlay,
   MessageSquareText,
@@ -1074,7 +1074,7 @@ export function Ink({
                 {fit < 0.005 ? '<1' : Math.round(fit * 100)}%
               </button>
               <Tool icon={Plus} label={'放大' + label} disabled={fit >= maxZoom} onClick={() => viewport.zoom(1.25)} />
-              <Tool icon={Maximize} label="显示全部笔迹" onClick={() => viewport.setView(overview)} />
+              <Tool icon={Focus} label="显示全部笔迹" onClick={() => viewport.setView(overview)} />
             </div>
           )}
           {!sketch && (

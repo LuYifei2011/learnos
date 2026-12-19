@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowRight, ChevronDown, ChevronLeft, ChevronRight, FileScan, Maximize, Minimize, X } from 'lucide-react'
+import { ArrowRight, ChevronDown, ChevronLeft, ChevronRight, FileScan, Maximize2, Minimize2, X } from 'lucide-react'
 import { api } from './api'
 import { Rich } from './Rich'
 import {
@@ -510,7 +510,7 @@ function MapView({ space, openSetup, exam, places, placeKey, ...actions }) {
           </button>
           {(nodes.length > 0 || fullscreen) && (
             <button ref={toggleRef} className="link" onClick={() => setFullscreen(value => !value)}>
-              {fullscreen ? <Minimize /> : <Maximize />}
+              {fullscreen ? <Minimize2 /> : <Maximize2 />}
               {fullscreen ? '退出全屏' : '全屏'}
             </button>
           )}

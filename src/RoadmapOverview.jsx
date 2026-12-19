@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { ChevronDown, ChevronRight, ChevronLeft, Maximize, Minus, Plus, Search } from 'lucide-react'
+import { ChevronDown, ChevronRight, ChevronLeft, Focus, Minus, Plus, Search } from 'lucide-react'
 import { fitPage, homeView, moveView } from './draftViewport'
 import { statusLabel, subjectLabel } from './TopicTree'
 import './roadmapOverview.css'
@@ -234,7 +234,7 @@ export function RoadmapOverview({ nodes, index, subject, active, select }) {
         <button aria-label="缩小知识点图" onClick={() => zoom(0.8)}><Minus /></button>
         <output>{Math.round(view.scale * 100)}%</output>
         <button aria-label="放大知识点图" onClick={() => zoom(1.25)}><Plus /></button>
-        <button title="适应画布" aria-label="适应画布" onClick={fit}><Maximize /></button>
+        <button title="适应画布" aria-label="适应画布" onClick={fit}><Focus /></button>
       </div>
     </div>
     <div ref={viewport} className="overview-viewport" tabIndex={0} role="region" aria-label="知识点图，可用方向键平移"
