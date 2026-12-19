@@ -1,5 +1,6 @@
 import { AIOverlayProvider, useAIOverlay } from './AIOverlay'
 import { AIActivity } from './AIActivity'
+import { PracticeTopics, MixOptions } from './PracticeTopics'
 import { TopicPicker } from './TopicPicker'
 import { SuggestInput } from './SuggestInput'
 import React, { lazy, Suspense, useState, useEffect, useRef, useMemo } from 'react'
@@ -32,7 +33,10 @@ import './style.css'
 import { api, identify } from './api'
 import { Modal, sourceLabels, adaptiveEndLabel } from './ui'
 import { defaultLimit, mainGoal, repairGoal, repairLimit } from '../shared/adaptive'
-import { aliasResolver, canUseTopicCatalog, catalogBatches, usesTopicCatalog, skillOf, topicKey, topicsOf, practiceTopics } from '../shared/topics'
+import {
+  aliasResolver, canUseTopicCatalog, catalogBatches, usesTopicCatalog, skillOf,
+  topicKey, topicsOf, practiceTopics, topicSelection, bankScope,
+} from '../shared/topics'
 import { Assistant } from './Assistant'
 import { useMaterialRefs } from './MaterialRefs'
 import { useAttachments } from './Attachments'
@@ -672,7 +676,12 @@ function Setup({ spaceId, materials, initial, provider, start, retry, example, o
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [proposal, setProposal] = useState(null)
-  const change = (patch) => setConfig((s) => ({ ...s, ...patch }))
+  const initialSubject = useRef('')
+  // Typing the first subject may take several keystrokes after free-form topics.
+  const change = (patch, keepTopics = false) => setConfig(s => {
+    const switched = patch.subject !== undefined && s.subject.trim() && s.subject.trim() !== patch.subject.trim()
+    return { ...s, ...(switched && !keepTopics && { topics: undefined, topic: '' }), ...patch }
+  })
   const files = useAttachments(initial?.attachments, busy)
   const refs = useMaterialRefs(materials, initial?.materialIds)
   const generate = config.source === 'generate'
@@ -681,9 +690,17 @@ function Setup({ spaceId, materials, initial, provider, start, retry, example, o
   useAIOverlay(busy && !suggesting && planning && !proposal && '正在规划试卷')
   const activity = config.source === 'select' ? '正在选题'
     : planning ? '正在规划' : worksheet ? '正在准备首题' : '正在出题'
-  const adaptive = generate && !worksheet && !!config.adaptive
+  const selection = useMemo(() => topicSelection(materials, config.subject), [materials, config.subject])
+  const committed = selection.unique(config.topics || [])
+  const selected = selection.unique([...committed, config.topic])
+  const multi = selected.length > 1
+  const adaptive = generate && !worksheet && !!config.adaptive && !multi
   const scope = {
     ...config, worksheet, adaptive, planning,
+    topic: multi ? '' : selected[0] || '',
+    topics: multi ? selected : undefined,
+    mix: multi ? config.mix : undefined,
+    topicOrder: undefined,
     examRef: planning ? config.examRef : undefined,
     examSources: planning ? config.examSources : undefined,
     examMode: planning ? config.examMode : undefined,
@@ -731,7 +748,17 @@ function Setup({ spaceId, materials, initial, provider, start, retry, example, o
     }
     return node => [node.topic, ...node.aliases].find(name => available.has(topicKey(node.subject, name)))
   }, [generate, materials, topicNames])
-  const topics = subjects.filter((m) => !config.topic || topicNames(m).includes(config.topic))
+  const topicItems = generate ? primaryTopics : subjects.flatMap(topicNames)
+  const topics = subjects.filter(bankScope(materials, scope, topicNames, selection).matches)
+  const knownTopics = useMemo(() => new Set(primaryTopics.map(t => t.normalize('NFKC'))), [primaryTopics])
+  function pickTopics(subject, names, draft = '') {
+    if (!subject.trim() && names.length) {
+      const matches = new Set(pool.filter(m => topicNames(m).includes(names[0])).map(m => m.subject))
+      if (matches.size === 1) subject = [...matches][0]
+    }
+    change({ subject, topics: names, topic: draft, adaptive: false, ...(!generate && { kind: '' }) })
+    setError('')
+  }
   const available = topics.filter(
     (m) =>
       m.question &&
@@ -749,11 +776,11 @@ function Setup({ spaceId, materials, initial, provider, start, retry, example, o
       onChange: (e) => change({ [field]: e.target.value, ...reset }),
     }
     return (
-      <label className="field">
+      <label className="field" onFocusCapture={field === 'subject' ? () => { initialSubject.current = config.subject.trim() } : undefined}>
         {title}
         {free ? (
           <SuggestInput items={values} value={config[field]} aria-label={title}
-            onValueChange={value => change({ [field]: value })}
+            onValueChange={value => change({ [field]: value }, field === 'subject' && !initialSubject.current)}
             required={adaptive && field === 'topic'}
             placeholder={adaptive && field === 'topic' ? '填写一个主线知识点' : '自由输入'} />
         ) : (
@@ -784,6 +811,7 @@ function Setup({ spaceId, materials, initial, provider, start, retry, example, o
   function submit(e) {
     e.preventDefault()
     if (needsAI || (!generate && !available)) return
+    if (multi && !config.subject.trim()) return setError('多选知识点时，请填写一个学科。')
     prepare(async () => {
       const options = {
         ...scope,
@@ -863,22 +891,18 @@ function Setup({ spaceId, materials, initial, provider, start, retry, example, o
         </small>
       )}
       <div className="pair">
-        {!range && <>{list(
-          'subject',
-          '学科',
-          pool.map((m) => m.subject),
-          { topic: '', kind: '' }
-        )}
-        <div>
-          {list(
-            'topic',
-            adaptive ? '主线知识点（必填）' : '知识点',
-            generate ? primaryTopics : subjects.flatMap(topicNames),
-            { kind: '' }
-          )}
-          <TopicPicker spaceId={spaceId} subject={config.subject} value={config.topic} getValue={bankTopics}
-            onPick={(subject, topic) => change({ subject, topic, ...(!generate && { kind: '' }) })} />
-        </div></>}
+        {!range && <div className="practice-scope">
+          {list('subject', '学科', pool.map(m => m.subject), { kind: '' })}
+          {adaptive ? <div>
+            {list('topic', '主线知识点（必填）', primaryTopics)}
+            <TopicPicker spaceId={spaceId} subject={config.subject} value={config.topic}
+              onPick={(subject, topic) => change({ subject, topic })} />
+          </div> : <PracticeTopics spaceId={spaceId} subject={config.subject} selected={selected}
+            draft={config.topic} committed={committed} items={topicItems} getValue={bankTopics}
+            pick={pickTopics} edit={topic => change({ topic, ...(!generate && { kind: '' }) })} />}
+          {multi && <MixOptions {...{ generate, change, selected }} mix={config.mix}
+            count={generate ? config.count : Math.min(config.count, available)} />}
+        </div>}
         {list(
           'kind',
           '题型',
@@ -888,13 +912,13 @@ function Setup({ spaceId, materials, initial, provider, start, retry, example, o
         <div className="field">
           <div className="count-label">
             <label htmlFor="question-count">{adaptive ? '题量上限' : planning ? '题量（可留空）' : '题量'}</label>
-            {generate && !worksheet && !range && (
+            {generate && !worksheet && !range && !multi && (
               <label>
                 <input
                   type="checkbox"
                   aria-label="自动题量"
                   checked={adaptive}
-                  onChange={(e) => change({ adaptive: e.target.checked })}
+                  onChange={(e) => change({ adaptive: e.target.checked, topics: undefined, topic: scope.topic })}
                 />
                 自动
               </label>
@@ -943,10 +967,9 @@ function Setup({ spaceId, materials, initial, provider, start, retry, example, o
           </small>
         </div>
       )}
-      {generate && !planning && config.topic.trim() &&
-        !primaryTopics.some(t => t.normalize('NFKC') === config.topic.trim().normalize('NFKC')) && (
+      {generate && !planning && selected.some(name => !knownTopics.has(name.normalize('NFKC'))) && (
           <small className="source-help muted" role="status">
-            知识库未匹配到这个主考点。按此名称出题后，学习地图会标为「库外」。
+            未匹配到知识库的主考点会在学习地图中标为「库外」。
           </small>
         )}
       {config.source !== 'bank' && (

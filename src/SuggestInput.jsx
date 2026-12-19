@@ -7,7 +7,7 @@ export const stages = ['小学', '初中', '高中', '大学']
 
 const normalize = text => text.trim().normalize('NFKC').toLowerCase()
 
-export function SuggestInput({ items, value, onValueChange, ...props }) {
+export function SuggestInput({ items, value, onValueChange, onCommit, ...props }) {
   const id = useId()
   const input = useRef(null)
   const menu = useRef(null)
@@ -36,7 +36,8 @@ export function SuggestInput({ items, value, onValueChange, ...props }) {
   }
   function choose(item) {
     search(null)
-    if (item !== value) onValueChange(item)
+    if (onCommit) onCommit(item)
+    else if (item !== value) onValueChange(item)
   }
 
   useLayoutEffect(() => {
@@ -90,6 +91,8 @@ export function SuggestInput({ items, value, onValueChange, ...props }) {
       search(null)
     } else if (e.key === 'Enter' && matches[active]) {
       choose(matches[active])
+    } else if (e.key === 'Enter' && onCommit && value.trim()) {
+      choose(value.trim())
     } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       if (!open && !items.some(Boolean)) return
       if (!open) search('')

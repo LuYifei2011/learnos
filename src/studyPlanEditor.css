@@ -102,47 +102,6 @@
   color: var(--red);
   align-self: flex-start;
 }
-.plan-scope {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 8px;
-}
-.plan-scope label {
-  cursor: pointer;
-  gap: 6px;
-}
-.plan-scope input[type=checkbox] {
-  flex: none;
-  width: 16px;
-  height: 16px;
-  margin: 0;
-}
-.plan-catalog {
-  border: 1px solid var(--stroke);
-  border-radius: 8px;
-}
-.plan-catalog .road-topics {
-  height: clamp(152px, 33dvh, 340px);
-  max-height: none;
-  padding: 4px;
-  overscroll-behavior: contain;
-}
-.plan-catalog p {
-  padding: 10px;
-}
-.plan-catalog .road-topic {
-  min-height: 40px;
-}
-.plan-catalog .road-topic span {
-  display: block;
-}
-.plan-catalog .road-topic:has(:checked) {
-  background: var(--tint);
-  color: var(--blue);
-}
-.plan-catalog .road-fold:focus-visible {
-  outline-offset: -2px;
-}
 @media (max-width: 27em) {
   .plan-goal-edit .pair { grid-template-columns: minmax(0, 1fr); }
   .plan-goal-edit > button { flex-wrap: wrap; }

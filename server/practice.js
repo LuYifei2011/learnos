@@ -5,6 +5,7 @@ import { gradingTopics } from './parents.js'
 import { paperFor } from './paperFor.js'
 import { checkEvidence, worksheetSources } from './worksheetSources.js'
 import { maxExamItems } from '../shared/examSources.js'
+import { mixSettings, prepareMix } from './topicMix.js'
 import { generationCatalog } from './roadmap.js'
 import { linkStudyTask } from './studyPlan.js'
 import { canUseTopicCatalog, catalogLimit } from '../shared/topics.js'
@@ -87,7 +88,9 @@ export function practiceSettings(config = {}) {
       catalogTopics.join('').length + subject.trim().length <= catalogLimit.characters, '请检查目录练习的考点范围')
   }
   expect(worksheet || !plan, '出题方案仅适用于整份练习')
+  const groups = plan && worksheetPlan(plan, count)
   return {
+    ...mixSettings(config, subject.trim(), topic.trim(), groups),
     subject: subject.trim(),
     topic: topic.trim(),
     level: level.trim(),
@@ -103,7 +106,7 @@ export function practiceSettings(config = {}) {
     attachments: config.attachments ?? [],
     adaptive,
     ...(worksheet && { worksheet: true }),
-    ...(plan && { plan: worksheetPlan(plan, count) }),
+    ...(groups && { plan: groups }),
     ...worksheetSources(config),
     localGrading: !adaptive && config.localGrading === true,
     prefetch: !worksheet && source === 'generate' && config.prefetch === true,
@@ -807,6 +810,8 @@ export function initPractice(app, db, core, ai) {
     const { spaceId } = req.params
     const userId = req.user.id
     const config = practiceSettings(req.body.config)
+    expect(!config.topics || !req.body.materialId, '多选练习不能固定首题')
+    prepareMix(db, core, userId, spaceId, config)
     expect(!config.catalogTopics || !req.body.materialId, '目录练习需要按所选考点出题')
     const result = await exclusive(userId + spaceId, () => config.worksheet
       ? startWorksheet(userId, spaceId, config)

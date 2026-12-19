@@ -21,3 +21,72 @@
 .topic-picker .road-topic span { display: block; }
 .topic-picker button:focus-visible { outline-offset: -2px; }
 .topic-picker .row { flex-wrap: wrap; font-size: var(--type-13); }
+
+.multi-directory, .topic-mix {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  font-size: var(--type-14);
+}
+.multi-directory { gap: 12px; }
+.multi-directory .plan-catalog .road-topics { height: clamp(168px, 43dvh, 460px); }
+.multi-directory .road-topic { min-height: 44px; }
+.multi-directory select { max-width: 100%; justify-self: start; }
+.multi-directory .link { min-height: 32px; }
+.practice-scope {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: 12px;
+  align-items: start;
+}
+.practice-topics .browse-topics { min-height: 30px; margin-block: -7px; }
+.practice-topics .row { gap: 4px; }
+.topic-entry {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  min-height: 38px;
+  max-height: 144px;
+  overflow: auto;
+  padding: 3px 4px;
+  gap: 4px;
+  border: 1px solid var(--stroke);
+  border-radius: 8px;
+  background: var(--surface);
+  cursor: text;
+}
+.topic-entry:focus-within {
+  border-color: var(--blue);
+  box-shadow: 0 0 0 3px var(--tint);
+}
+.topic-typing { display: flex; align-items: center; flex: 1 1 110px; min-width: 0; }
+.topic-typing .suggest-input { flex: 1; }
+.topic-typing .iconBtn { min-height: 30px; height: 30px; }
+.topic-typing input {
+  border: 0;
+  padding: 3px 6px;
+  min-height: 30px;
+  box-shadow: none;
+}
+.topic-chip {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  color: var(--blue);
+  background: var(--tint);
+  font-size: var(--type-13);
+  font-weight: 500;
+  padding: 4px 7px;
+  border-radius: 5px;
+  min-height: 30px;
+  text-align: left;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+.topic-chip svg { flex: none; }
+@media (max-width: 28em) {
+  .practice-scope { grid-template-columns: minmax(0, 1fr); }
+}
+.topic-mix { grid-column: 1 / -1; }
+.topic-mix small { font-size: var(--type-13); }

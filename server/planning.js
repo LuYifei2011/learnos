@@ -1,4 +1,5 @@
 import { answerAssistant } from './assistant.js'
+import { prepareMix } from './topicMix.js'
 import { practiceSettings } from './practice.js'
 import { paperFor, planningExams } from './paperFor.js'
 import { checkEvidence, examInstructions, worksheetFiles } from './worksheetSources.js'
@@ -40,6 +41,14 @@ export function initPlanning(app, db, core, ai) {
     const { topic, kind, level, count, request, examMode, examExpand } = config
     const subject = config.subject || paper?.items[0].subject || ''
     const requirements = { subject, topic, kind, level, count: decideCount ? null : count, request, examMode, examExpand }
+    let mixTask = ''
+    if (config.topics) {
+      prepareMix(db, core, userId, spaceId, config, decideCount ? 20 : count)
+      requirements.topics = config.topics
+      requirements.order = config.topicOrder.map(i => config.topics[i])
+      mixTask = '本次限选 requirements.topics。requirements.order 逐题列出主考点，取实际总题量对应的前缀，原样复制考点名，可合并同一主考点并调整顺序，保持各考点题量。' +
+        (config.mix === 'integrated' ? '每题还应实际运用另一个所选考点，在 goal 中说明。' : '')
+    }
     if (!Array.isArray(config.materialIds)) throw fail('请检查知识库资料选择。')
     const attached = worksheetFiles(core, userId, config, paper)
     function bank() {
@@ -48,7 +57,7 @@ export function initPlanning(app, db, core, ai) {
     }
     const materials = bank()
     const required = requiredSources(materials, config.materialIds)
-    if (!paper && !request && !topic && !required.length && !attached.files.length)
+    if (!paper && !request && !topic && !config.topics && !required.length && !attached.files.length)
       throw fail('请填写知识点或练习要求，也可选择考卷、资料或附件。')
     const deep = { ask: (id, options) => ai.ask(id, { ...options, deep: true }) }
     const check = () => {
@@ -59,8 +68,8 @@ export function initPlanning(app, db, core, ai) {
     const scope = config.examSources ? examInstructions(config, 'paper.sources') :
       paper ? '仅围绕 paper.items 出变式，先验证疑点，再回测原考点。每组必须引用对应原题号，不添加卷号，尽量覆盖各错因。' : ''
     const { response, sources, retrieval } = await answerAssistant({
-      instructions: instructions + scope, required, bank: materials, search: true,
-      message: [topic, request, ...new Set(paper?.items.map(i => i.topic))].join(' '),
+      instructions: instructions + scope + mixTask, required, bank: materials, search: true,
+      message: [topic, ...(config.topics || []), request, ...new Set(paper?.items.map(i => i.topic))].join(' '),
       refresh() { check(); return bank() },
       respond(task, sources, queries) {
         const urls = assetURLs([required, sources]).slice(0, 12)
@@ -85,6 +94,11 @@ export function initPlanning(app, db, core, ai) {
         ...config, subject: subject || response.practice.subject, materialIds, plan,
         count: decideCount ? plan.reduce((total, g) => total + g.count, 0) : count,
       })
+      if (config.topics) {
+        const expected = requirements.order.slice(0, proposal.count).sort()
+        const actual = proposal.plan.flatMap(g => Array(g.count).fill(g.topic)).sort()
+        if (expected.some((name, i) => actual[i] !== name)) throw Error()
+      }
       checkEvidence(proposal, paper)
       if (!proposal.subject || !proposal.plan?.length || proposal.plan.some(g => !g.goal ||
         (kind && kind !== g.kind) || (level && level !== g.level)))

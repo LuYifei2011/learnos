@@ -10,7 +10,7 @@ import { parentCatalog, parentTask } from './parents.js'
 import { roadmap } from './roadmap.js'
 import { studyLookup, studyContext, studyPracticeSource, studyTask } from './assistantStudy.js'
 import { initProgress, progressDraft, progressTask } from './assistantProgress.js'
-import { practiceTopics } from '../shared/topics.js'
+import { bankScope } from '../shared/topics.js'
 import { compareReviews, reviewQueue } from '../shared/review.js'
 
 const fail = (message, status = 400) => Object.assign(new Error(message), { status })
@@ -259,12 +259,12 @@ function suggestion(value, { materials, allowed, required, citations, attachment
     return
   }
   if (config.source === 'select') {
-    const topics = practiceTopics(materials)
+    const scope = bankScope(materials, config)
     const count = materials.filter(
       (m) =>
         m.question &&
         (!config.subject || m.subject === config.subject) &&
-        (!config.topic || topics(m).includes(config.topic)) &&
+        scope.matches(m) &&
         (!config.kind || m.question.kind === config.kind) &&
         (!config.level || m.question.level === config.level)
     ).length

@@ -100,7 +100,7 @@ export function catalogBatches({ subject, catalogTopics }) {
 
 // A chosen topic, document or paper already defines the scope of a practice.
 export function canUseTopicCatalog(config) {
-  return config.source === 'generate' && !text(config.topic) && !config.materialIds?.length &&
+  return config.source === 'generate' && !text(config.topic) && !config.topics && !config.materialIds?.length &&
     !config.attachments?.length && !config.examRef && !config.examSources?.length &&
     !config.followupOf && !config.plan && !config.planning
 }
@@ -134,4 +134,34 @@ export function searchMaterials(items, query) {
         item.body,
       ].some(includes) || includes(JSON.stringify(item.meta ?? {}))
   )
+}
+
+export const mixLabels = { balanced: '均衡练习', weak: '薄弱优先', integrated: '综合运用' }
+
+// Resolve only within the selected subject. Keep the first spelling so a
+// typed name and its directory entry can be removed as one selection.
+export function topicSelection(materials, subject) {
+  const { resolve } = aliasResolver(materials.map(skillOf))
+  const identity = name => resolve(subject.trim(), name.trim()).normalize('NFKC')
+  function unique(names) {
+    const result = new Map()
+    for (const name of names) {
+      if (!name.trim()) continue
+      const id = identity(name)
+      if (!result.has(id)) result.set(id, name.trim())
+    }
+    return [...result.values()]
+  }
+  return { identity, unique }
+}
+
+// Both the form's available count and the server use the same union.
+// A question covering several selected topics is still one candidate.
+export function bankScope(materials, config, names = practiceTopics(materials, config.primaryOnly), selection) {
+  if (!config.topics) return { matches: m => !config.topic || names(m).includes(config.topic) }
+  const { identity } = selection || topicSelection(materials, config.subject)
+  const selected = new Set(config.topics.map(identity))
+  const matches = m => names(m).some(name => selected.has(identity(name)))
+  const hits = m => new Set(names(m).map(identity).filter(t => selected.has(t)))
+  return { matches, hits, identity }
 }

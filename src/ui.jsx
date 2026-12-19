@@ -105,7 +105,7 @@ export function sessionProgress(session) {
   return { writing, count, complete }
 }
 export function sessionName({ config }) {
-  const topics = [...new Set(config.plan?.map(group => group.topic))]
+  const topics = config.topics || [...new Set(config.plan?.map(group => group.topic))]
   const name = config.topic || (topics.slice(0, 2).join('、') + (topics.length > 2 ? '等' : ''))
   return [config.subject, name].filter(Boolean).join(' · ') || '综合练习'
 }

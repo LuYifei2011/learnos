@@ -1,105 +1,11 @@
-import { useMemo, useState } from 'react'
-import { ChevronRight, Plus, Search, Trash2 } from 'lucide-react'
+import { useState } from 'react'
+import { ChevronRight, Plus, Trash2 } from 'lucide-react'
 import { EditorModal } from './ui'
 import { requestId } from './api'
-import { statusLabel, topicIndex } from './TopicTree'
-import { learningDirectory, routeSteps } from '../shared/directory'
-import { bookLabels } from '../shared/chapters'
-import { searchText } from '../shared/topics'
+import { TopicChecklist } from './TopicChecklist'
 import { isRestDay, shiftDate, weekStart } from '../shared/studyDays'
 import './roadmap.css'
 import './studyPlanEditor.css'
-
-function Scope({ nodes, topicIds, update }) {
-  const [query, setQuery] = useState('')
-  const [onlySelected, setOnlySelected] = useState(false)
-  const [folds, setFolds] = useState(new Map())
-  const index = useMemo(() => topicIndex(nodes), [nodes])
-  const labels = useMemo(() => bookLabels(new Set(nodes.flatMap(n => n.books))), [nodes])
-  const routes = useMemo(() => routeSteps(nodes), [nodes])
-  const selected = useMemo(() => new Set(topicIds), [topicIds])
-  const filter = onlySelected ? selected : null
-  const search = searchText(query.trim()).toLowerCase()
-  const { roots } = useMemo(() => {
-    const matches = new Set(nodes.filter(n => (!filter || filter.has(n.id)) &&
-      (!search || [n.subject, n.topic, n.stage, ...n.aliases, ...n.books, ...n.books.map(b => labels.get(b)), ...n.chapters]
-        .some(label => label && searchText(label).toLowerCase().includes(search)))))
-    return learningDirectory({ routes, index, matches, labels, search })
-  }, [nodes, routes, index, labels, search, filter])
-  const missing = topicIds.filter(id => !index.has(id)).length
-  const skipped = topicIds.filter(id => index.get(id)?.node.excluded).length
-
-  function select(points, checked) {
-    const next = new Set(selected)
-    for (const node of points) {
-      if (checked) next.add(node.id)
-      else next.delete(node.id)
-    }
-    update([...next])
-  }
-  function branch(row, depth) {
-    const { node, children, key } = row
-    const title = node ? node.topic : row.title
-    const points = node ? [node] : [...row.nodes]
-    const count = points.filter(n => selected.has(n.id)).length
-    const expanded = folds.get(key) ?? (!!search || onlySelected || depth < 2 || !!node)
-    return (
-      <li key={key} style={{ '--depth': Math.min(depth, 6) }}>
-        <div className="road-row">
-          {!!children.length && (
-            <button type="button" className="road-fold" aria-expanded={expanded}
-              aria-label={(expanded ? '收起' : '展开') + title}
-              onClick={() => setFolds(new Map(folds).set(key, !expanded))}>
-              <ChevronRight size={16} />
-            </button>
-          )}
-          <label className={'road-topic' + (node ? '' : ' road-group')} data-context={row.context}>
-            <input type="checkbox" checked={count === points.length} disabled={row.context}
-              ref={el => { if (el) el.indeterminate = count > 0 && count < points.length }}
-              onChange={e => select(points, e.target.checked)} />
-            <span>{title}</span>
-            <small>{node ? row.context ? '上位' : statusLabel(node) : count + ' / ' + points.length}</small>
-          </label>
-        </div>
-        {expanded && children.length > 0 && <ul>{children.map(child => branch(child, depth + 1))}</ul>}
-      </li>
-    )
-  }
-  return (
-    <div className="plan-scope">
-      <div className="row spread wrap">
-        <strong>考试范围 · 已选 {selected.size} 个知识点</strong>
-        <label className="row">
-          <input type="checkbox" checked={onlySelected} onChange={e => {
-            setOnlySelected(e.target.checked)
-            setFolds(new Map())
-          }} />只看已选
-        </label>
-      </div>
-      <div className="plan-catalog">
-        <label className="road-search">
-          <Search size={16} />
-          <input type="search" value={query} aria-label="搜索考试范围" placeholder="搜索学科、教材、章节或知识点"
-            onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) e.preventDefault() }}
-            onChange={e => { setQuery(e.target.value); setFolds(new Map()) }} />
-        </label>
-        <div className="road-topics">
-          {roots.length ? <ul>{roots.map(row => branch(row, 0))}</ul> :
-            <p className="muted">{!nodes.length ? '学习地图暂无可选知识点。' :
-              onlySelected && !selected.size ? '还没选择知识点。' : '没有匹配的知识点。'}</p>}
-        </div>
-      </div>
-      <small className="muted">{search || onlySelected ? '批选仅作用于筛选结果。' : '勾选学科、教材或章节可批量选择，重复考点只计一次。'}
-        {skipped > 0 && '其中 ' + skipped + ' 个标为未学，暂不安排练习。'}</small>
-      {missing > 0 && <div className="row wrap">
-        <small className="review">{missing} 个知识点已不在学习地图中。</small>
-        <button type="button" className="link" onClick={() => update(topicIds.filter(id => index.has(id)))}>
-          移除失效项
-        </button>
-      </div>}
-    </div>
-  )
-}
 
 const newGoal = () => ({ id: requestId(), name: '', date: '', topicIds: [] })
 
@@ -335,7 +241,7 @@ export function StudyPlanEditor({ settings, nodes, today, calendar, save, onClos
                         onChange={e => update({ date: e.target.value })} />
                     </label>
                   </div>
-                  <Scope nodes={nodes} topicIds={goal.topicIds} update={topicIds => update({ topicIds })} />
+                  <TopicChecklist nodes={nodes} topicIds={goal.topicIds} update={topicIds => update({ topicIds })} />
                   <button type="button" className="link error" onClick={() => {
                     setError('')
                     setGoals(goals.filter(g => g !== goal))

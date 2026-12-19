@@ -125,9 +125,13 @@ export function PlanPreview({ proposal, setProposal, submit, busy, error, back, 
             <div className="pair">
               {[['topic', '考点'], ['count', '题量'], ['kind', '题型'], ['level', '难度']].map(([key, name]) => (
                 <label key={key} className="field">{name}
-                  <input value={group[key] || ''} type={key === 'count' ? 'number' : 'text'}
-                    min={1} max={20} maxLength={120}
-                    onChange={e => update(i, { [key]: key === 'count' ? +e.target.value : e.target.value })} />
+                  {key === 'topic' && config.topics ?
+                    <select value={group.topic} onChange={e => update(i, { topic: e.target.value })}>
+                      {config.topics.map(topic => <option key={topic}>{topic}</option>)}
+                    </select> :
+                    <input value={group[key] || ''} type={key === 'count' ? 'number' : 'text'}
+                      min={1} max={20} maxLength={120}
+                      onChange={e => update(i, { [key]: key === 'count' ? +e.target.value : e.target.value })} />}
                 </label>
               ))}
             </div>

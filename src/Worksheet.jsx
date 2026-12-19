@@ -230,7 +230,7 @@ export function Worksheet({
               <li key={i}>
                 <button className="muted" onClick={() => open(i)} aria-label={'等待第 ' + (i + 1) + ' 题'}>
                   <b>{i + 1}</b>
-                  <span>{groups?.[i]?.topic || config.topic || '第 ' + (i + 1) + ' 题'}</span>
+                  <span>{groups?.[i]?.topic || config.topics?.[config.topicOrder?.[i]] || config.topic || '第 ' + (i + 1) + ' 题'}</span>
                   <strong>待出题</strong>
                   <ChevronRight size={15} />
                 </button>

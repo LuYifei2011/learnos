@@ -5,7 +5,7 @@ import { projectAnnotations } from './draftAnnotations.js'
 import { boardTask, redoxTask, boardActions, teachingContext, workBlocks } from './teaching.js'
 import { optionTask, optionNotes } from './optionNotes.js'
 import { historyAt } from '../shared/ink.js'
-import { topicsOf, practiceTopics } from '../shared/topics.js'
+import { topicsOf, practiceTopics, bankScope } from '../shared/topics.js'
 import { parentTask } from './parents.js'
 import { worksheetStream } from './worksheetStream.js'
 import { examInstructions, worksheetFiles } from './worksheetSources.js'
@@ -90,7 +90,7 @@ export function requiredSources(materials, materialIds = []) {
 const scopeKey = (label) => (label ?? '').trim().normalize('NFKC')
 const hasTopic = (entry, topic) => entry.tags.some((tag) => scopeKey(tag) === topic)
 
-function practiceHistory(config, history, currentItems, required) {
+function practiceHistory(config, history, currentItems, required, inScope) {
   const topic = scopeKey(config.topic)
   const subject = scopeKey(config.subject)
   const reviewHistory = /上次|上回|错题|做错|薄弱|弱项|学习记录|待巩固|近期表现/.test(config.request)
@@ -98,6 +98,7 @@ function practiceHistory(config, history, currentItems, required) {
   const scoped = history.filter((h) => {
     if (subject && scopeKey(h.subject) !== subject) return false
     if (config.adaptive && current.has(h.id)) return true
+    if (config.topics) return inScope(h)
     if (topic) return hasTopic(h, topic)
     if (config.source !== 'generate' || current.has(h.id)) return true
     if (required.length || config.attachments.length)
@@ -160,7 +161,31 @@ const catalogTask =
   'topicCatalog 按学科列出本次允许的主知识点，必须从中选择。逐字复制对应的学科到 subject、主知识点到 tags[0]。' +
   '先选考点再设计对应题目，不要把目录之外的题贴上相近的标签。组内优先覆盖不同考点，结合既往作答安排复习。'
 
+const integratedTask =
+  '综合运用：每道题必须同时考查指定主考点和 config.topics 中至少一个不同的关联考点。' +
+  '让解题必须用到两者，解析说明各自的作用，不可只在背景中提及。tags[0] 写指定主考点，后续标签逐字列出实际考查的其他所选考点。'
+
+// Narrow the pool before the AI sees its bounded shortlist. If that point
+// runs out, keep the rest of the selected union available.
+function prioritizeBank(candidates, config, scope, focus) {
+  const target = scope.identity(focus)
+  let best = -1
+  let pool = []
+  for (const item of candidates) {
+    const hits = scope.hits(item)
+    const rank = Number(hits.has(target)) + (config.mix === 'integrated' && hits.size > 1 ? 2 : 0)
+    if (rank > best) {
+      pool = []
+      best = rank
+    }
+    if (rank === best) pool.push(item)
+  }
+  return pool
+}
+
 export async function pickQuestion({ ai, core, userId, spaceId, config, materials, history, currentItems, materialId, path, catalog }) {
+  const focus = config.topics?.[config.topicOrder?.[currentItems.length]]
+  if (focus && config.source === 'generate') config = { ...config, topic: focus }
   const mainTopic = config.topic
   if (config.adaptive) {
     config = { ...config, subject: config.subject || currentItems[0]?.subject || '' }
@@ -170,15 +195,17 @@ export async function pickQuestion({ ai, core, userId, spaceId, config, material
   const used = new Set(currentItems.map((item) => item.materialId))
   const pool = config.source === 'generate' && !materialId ? [] : materials
   const topics = practiceTopics(pool, config.primaryOnly)
+  const scope = bankScope(materials, config, topics)
   const bank = pool.filter(
     (m) =>
       m.question &&
       (!config.subject || config.subject === m.subject) &&
-      (!config.topic || topics(m).includes(config.topic)) &&
+      scope.matches(m) &&
       (!config.kind || m.question.kind === config.kind) &&
       (!config.level || m.question.level === config.level)
   )
-  const candidates = config.source === 'generate' ? [] : bank.filter((m) => !used.has(m.id))
+  let candidates = bank.filter((m) => !used.has(m.id))
+  if (focus && candidates.length) candidates = prioritizeBank(candidates, config, scope, focus)
   const fromBank = (m) => ({
     title: m.title,
     subject: m.subject,
@@ -196,7 +223,7 @@ export async function pickQuestion({ ai, core, userId, spaceId, config, material
   if (config.source !== 'generate' && !candidates.length) {
     throw Object.assign(new Error('当前范围内没有更多题目。可以调整练习设置，或使用 AI 出题。'), { status: 400 })
   }
-  const prior = practiceHistory(config, history, currentItems, required)
+  const prior = practiceHistory(config, history, currentItems, required, scope.matches)
     .filter(h => !catalog || catalog.lookup(h.subject, h.tags[0] || ''))
   // Review recent weaknesses before repeating mastered items. Start new learners in authored order.
   const scores = new Map()
@@ -228,7 +255,10 @@ export async function pickQuestion({ ai, core, userId, spaceId, config, material
     elapsedSeconds: config.target && h.result && !h.predicted ? Math.round(h.elapsed / 1000) : undefined,
   }))
   const attached = core.fileContext(userId, config.attachments)
-  const context = { config: { ...config, catalogTopics: undefined }, records, required, files: attached.files, ...(config.adaptive ? { path, mainTopic } : {}) }
+  const context = {
+    config: { ...config, catalogTopics: undefined, topicOrder: undefined }, records, required, files: attached.files,
+    ...(config.adaptive ? { path, mainTopic } : {}),
+  }
   const sourceTask =
     '本次练习以 config 的学科 subject、知识点 topic、题型 kind、难度 level 和具体要求 request 为准。' +
     'required 和 files 是学生主动指定的参考资料和附件，请结合正文、图片和练习要求使用。' +
@@ -239,10 +269,11 @@ export async function pickQuestion({ ai, core, userId, spaceId, config, material
     return structured(ai, userId, sourceTask + task, { ...context, ...data, urls }, images)
   }
   if (config.source === 'select') {
-    const choices = candidates.slice(0, 80).map((m) => ({
+    const shortlist = candidates.slice(0, 80)
+    const choices = shortlist.map((m) => ({
       id: m.id,
       title: m.title,
-      tags: m.tags,
+      tags: config.topics ? topicsOf(m) : m.tags,
       kind: m.question.kind,
       level: m.question.level,
       prompt: m.question.prompt.slice(0, 200),
@@ -252,7 +283,7 @@ export async function pickQuestion({ ai, core, userId, spaceId, config, material
       { choices },
       assetURLs(required)
     )
-    const selected = candidates.find((m) => m.id === id)
+    const selected = shortlist.find((m) => m.id === id)
     if (!selected) badResponse()
     return fromBank(selected)
   }
@@ -267,6 +298,7 @@ export async function pickQuestion({ ai, core, userId, spaceId, config, material
     `这一轮只生成第 ${questionNumber} 题。config.count 和 request 中的题量、顺序描述整组安排，按当前题号选取要求。直接返回这道题的对象，不要用 items 包装或输出其他题。` +
     (catalog ? catalogTask : 'sources 是可选参考，知识库和历史记录不限定出题范围。没有匹配资料也应根据自身知识出题，除非学生明确限定来源。') +
     (config.adaptive ? adaptiveTask(path) : '') +
+    (config.mix === 'integrated' ? integratedTask : '') +
     'subject、tags[0]（主要知识点）、question.kind、question.level 分别原样使用 config 中非空的 subject、topic、kind、level。' +
     generationTask
   async function generate(correction = '') {
@@ -344,6 +376,13 @@ function generatedSnapshot(item, { core, config, urls, sources, required, catalo
     item = { ...item, subject: match.subject, tags: [...new Set([match.topic, ...item.tags.slice(1)])] }
   }
   checkScope(config, item, question)
+  if (config.topics) {
+    const tags = new Set(item.tags.slice(1).map(scopeKey))
+    const related = config.topics.filter(t => t !== config.topic && tags.has(scopeKey(t)))
+    if (config.mix === 'integrated' && !related.length)
+      throw new OutputFormatError('综合题缺少另一个已选知识点，请在题目中实际运用并在 tags 中列出')
+    item = { ...item, subject: config.subject, tags: [config.topic, ...related] }
+  }
   if (chemistry(item.subject)) formatChemistryQuestion(question)
   const references = [...required, ...sources].map(({ id, title }) => ({ id, title, manual: required.length > 0 }))
   const snapshot = { title: item.title, subject: item.subject, tags: item.tags, question, references, source: 'generate' }
@@ -359,7 +398,7 @@ export async function generateWorksheet({ ai, core, userId, spaceId, config, pre
   const required = requiredSources(materials, config.materialIds)
   const attached = worksheetFiles(core, userId, config, paper)
   const { subject, topic, request, count, level, kind, target } = config
-  const groups = config.plan || [{ topic, count }]
+  const groups = config.plan || config.topicOrder?.map(i => ({ topic: config.topics[i], count: 1 })) || [{ topic, count }]
   const slots = groups.flatMap((group) => Array.from({ length: group.count }, () => ({
     subject, topic: group.topic, level: group.level || level, kind: group.kind || kind,
     goal: group.goal, evidence: group.evidence,
@@ -367,6 +406,7 @@ export async function generateWorksheet({ ai, core, userId, spaceId, config, pre
   const task =
     '按 config.request 和 slots 的顺序原创一份练习。各题独立，按整卷题号一题一题生成，每题检查完成即输出该对象。' +
     'slots 给出本批每题的题号、考点、题型、难度、训练目标和可选来源题号。题目标记 subject、tags[0]（主要知识点）、question.kind、question.level 分别原样使用该 slot 非空的 subject、topic、kind、level。' +
+    (config.mix === 'integrated' ? integratedTask : '') +
     '学生可能修改过方案。题量和各组要求以 slots 为准，保留 request 中与之相容的要求。' +
     (catalog ? catalogTask : 'required 和 files 是学生指定的素材，sources 是可选参考。没有合适资料时按目标使用通用知识，除非学生明确限定来源。') +
     (paper ? 'examItems 为本批次引用的原卷题目，按每个 slot.evidence 对应的完整 number 匹配。' +
@@ -392,7 +432,7 @@ export async function generateWorksheet({ ai, core, userId, spaceId, config, pre
     function publish(item) {
       const i = delivered.length
       const original = JSON.stringify(item)
-      const settings = { ...batch[i], worksheet: true }
+      const settings = { ...batch[i], topics: config.topics, mix: config.mix, worksheet: true }
       const snapshot = generatedSnapshot(item, { core, config: settings, urls, sources, required, catalog })
       if (seen.has(snapshot.questionKey))
         throw Object.assign(new Error('AI 返回了重复的题目，请重新生成。'), { status: 502 })
@@ -407,7 +447,7 @@ export async function generateWorksheet({ ai, core, userId, spaceId, config, pre
       if (delivered.length < batch.length - 1) publish(item)
     })
     const { items } = await structured(ai, userId, task, {
-      config: { subject, topic, request, count, target, examMode: config.examMode, examExpand: config.examExpand },
+      config: { subject, topic, topics: config.topics, request, count, target, examMode: config.examMode, examExpand: config.examExpand },
       slots: batch, topicCatalog: catalog?.choices, previous: covered,
       examItems: paper?.items.filter((item) => numbers.has(item.number)), examSources: paper?.sources,
       sources, required, files: attached.files, urls,

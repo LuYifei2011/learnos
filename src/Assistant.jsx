@@ -15,7 +15,7 @@ import {
   Trash2,
 } from 'lucide-react'
 import { api, requestId } from './api'
-import { DiscardChanges, Modal, sourceLabels } from './ui'
+import { DiscardChanges, Modal, sourceLabels, sessionName } from './ui'
 import { Attachments, useAttachments } from './Attachments'
 import { SketchAttachment } from './SketchAttachment'
 import { useMaterialRefs } from './MaterialRefs'
@@ -94,7 +94,7 @@ function Retrieval({ retrieval, open }) {
 }
 
 function PracticeCard({ config, openSetup }) {
-  const title = [config.subject, config.topic].filter(Boolean).join(' · ') || '综合练习'
+  const title = sessionName({ config })
   const details = [
     sourceLabels[config.source],
     config.worksheet && '深入规划',

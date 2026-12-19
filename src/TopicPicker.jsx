@@ -6,7 +6,8 @@ import { Modal } from './ui'
 import { TopicIndex, topicIndex, subjectLabel } from './TopicTree'
 import { learningDirectory, routeSteps } from '../shared/directory'
 import { bookLabels } from '../shared/chapters'
-import { searchText } from '../shared/topics'
+import { TopicChecklist } from './TopicChecklist'
+import { searchText, catalogLimit } from '../shared/topics'
 import './roadmap.css'
 import './topicPicker.css'
 
@@ -79,6 +80,50 @@ function Directory({ nodes, subject, value, getValue, choose, fixedSubject }) {
   )
 }
 
+function MultiDirectory({ nodes, subject, values, getValue, choose, close }) {
+  const [filter, setFilter] = useState(subject.trim())
+  const [selected, setSelected] = useState(values)
+  const choices = useMemo(() => nodes.filter(n => (!getValue || getValue(n)) &&
+    (!filter || n.subject === filter)), [nodes, filter, getValue])
+  const byName = new Map()
+  const byId = new Map()
+  for (const node of choices) {
+    for (const name of [node.topic, ...node.aliases]) byName.set(name.normalize('NFKC'), node.id)
+    byId.set(node.id, getValue ? getValue(node) : node.topic)
+  }
+  // Keep typed topics and secondary bank tags even if they have no map node.
+  const extra = []
+  const ids = selected.map(name => {
+    const id = byName.get(name.normalize('NFKC')) || 'custom:' + name
+    if (!byId.has(id)) extra.push({ id, subject: filter, topic: name, aliases: [], books: [], chapters: [],
+      materials: [], status: 'unseen' })
+    byId.set(id, name)
+    return id
+  })
+  function update(next, subjectName) {
+    if (next.length && !filter) setFilter(subjectName)
+    setSelected(next.map(id => byId.get(id)))
+  }
+  const over = selected.length > catalogLimit.count || selected.join('').length + filter.length > catalogLimit.characters
+  return (
+    <div className="multi-directory">
+      <select aria-label="按学科筛选" value={filter} disabled={!!selected.length && !!filter}
+        onChange={e => setFilter(e.target.value)}>
+        <option value="">全部学科</option>
+        {[...new Set([filter, ...nodes.map(n => n.subject)])].filter(Boolean).map(s => <option key={s}>{s}</option>)}
+      </select>
+      <TopicChecklist nodes={extra.length ? choices.concat(extra) : choices} topicIds={ids}
+        update={update} onClear={() => setSelected([])} />
+      {over && <small className="error" role="alert">最多选 256 个知识点，含学科最多 6000 字。</small>}
+      <div className="row">
+        <button type="button" className="link ml" onClick={close}>取消</button>
+        <button type="button" className="btn primary" disabled={over}
+          onClick={() => choose(filter, selected)}>确定（{selected.length}）</button>
+      </div>
+    </div>
+  )
+}
+
 function PickerDialog({ spaceId, close, ...props }) {
   const [nodes, setNodes] = useState(null)
   const [error, setError] = useState('')
@@ -96,7 +141,9 @@ function PickerDialog({ spaceId, close, ...props }) {
     <Modal title="浏览全部知识点" onClose={close}>
       {error ? <p role="alert">{error} <button type="button" className="link"
         onClick={() => { setError(''); setAttempt(attempt + 1) }}>重试</button></p>
-        : nodes ? <Directory nodes={nodes} {...props} /> : <p role="status">正在加载学习地图…</p>}
+        : !nodes ? <p role="status">正在加载学习地图…</p>
+        : props.values ? <MultiDirectory nodes={nodes} {...props} close={close} />
+        : <Directory nodes={nodes} {...props} />}
     </Modal>
   )
 }
