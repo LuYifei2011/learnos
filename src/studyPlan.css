@@ -14,6 +14,13 @@
 .day-head .link,
 .day-tasks .link { min-height: 40px; }
 .day-content { display: flex; }
+.day-cards {
+  border-top: 1px solid var(--line);
+  padding: 6px 20px;
+  gap: 2px 12px;
+}
+.day-cards > div { gap: 4px 12px; }
+.day-cards .link { min-height: 40px; }
 .day-content aside {
   order: 1;
   width: 32%;
@@ -107,7 +114,7 @@
   }
 }
 @container (max-width: 530px) {
-  .day-head, .day-empty, .day-tasks, .day-content aside { padding-inline: 12px; }
+  .day-head, .day-empty, .day-tasks, .day-content aside, .day-cards { padding-inline: 12px; }
   .day-head { padding-top: 14px; gap: 0; }
   .day-head > .row { gap: 6px 12px; }
   .day-task { gap: 8px; }

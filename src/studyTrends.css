@@ -114,7 +114,8 @@
 .trend-summary small { display: block; margin-top: 4px; }
 .trend-summary p { margin-top: 10px; line-height: 1.75; white-space: pre-wrap; }
 .trend-summary .btn { color: var(--blue); }
-.trend-table > :is(small, button:not(.link)),
+.trend-recall { display: block; margin-top: 10px; line-height: 1.6; }
+.trend-table > :is(small, div, button:not(.link)),
 .trend-source {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(25%, 6em) minmax(20%, 4.5em) 16px;
@@ -184,7 +185,7 @@
   .trend-measures button { padding: 12px; }
   .trend-measures button > div { gap: 0 6px; margin-block: 4px 0; }
   .trend-measures small, .trend-bars button, .trend-table > small { font-size: var(--type-12); }
-  .trend-table > :is(small, button:not(.link)), .trend-source { gap: 6px; }
+  .trend-table > :is(small, div, button:not(.link)), .trend-source { gap: 6px; }
   .trend-summary { padding: 12px; }
   .trend-source .row { flex-wrap: wrap; gap: 4px; }
 }

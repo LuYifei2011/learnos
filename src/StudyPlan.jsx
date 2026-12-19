@@ -30,6 +30,12 @@ export function useStudyDay(spaceId) {
     update('/day').catch(e => setError(e.message))
   }
   useEffect(() => {
+    const cards = data.plan?.cards
+    if (!spaceId || !cards?.retryAt) return
+    const timer = setTimeout(reload, cards.retryAt - cards.now + 100)
+    return () => clearTimeout(timer)
+  }, [spaceId, data.plan?.cards])
+  useEffect(() => {
     if (!spaceId) return
     reload()
     let date = new Date().toDateString()
@@ -137,7 +143,7 @@ function TaskList({ tasks, exams, busy, ...actions }) {
   )
 }
 
-export function StudyPlan({ day, ...actions }) {
+export function StudyPlan({ day, recall, ...actions }) {
   const { plan, map, error, reload, update } = day
   const [editor, setEditor] = useState(null)
   const nodes = useMemo(() => map?.nodes.filter(n => n.planExcluded != null)
@@ -147,7 +153,7 @@ export function StudyPlan({ day, ...actions }) {
     <button className="link" onClick={reload}>重新加载计划和地图</button>
   </div>
   if (!plan) return warning || <p className="muted">正在读取今日计划和学习地图…</p>
-  const { settings, tasks, today, calendar } = plan
+  const { settings, tasks, today, calendar, cards } = plan
   const monday = weekStart(today)
   const rest = isRestDay(today, settings.dayOverrides, calendar.days)
   const holiday = calendar.days[today]
@@ -170,7 +176,7 @@ export function StudyPlan({ day, ...actions }) {
         <div className="row wrap">
           <h2 className="row"><CalendarDays size={19} />今日计划</h2>
           <small>{source && source + ' · '}{rest ? '非工作日' : '工作日'} · 可用 {plan.minutes} 分钟</small>
-          {tasks.length > 0 && <small>{done === tasks.length ? '今日已完成' : '已完成 ' + done + ' / ' + tasks.length + ' 项'} · 预计 {minutes} 分钟</small>}
+          {tasks.length > 0 && <small>{done === tasks.length ? '练习已完成' : '已完成 ' + done + ' / ' + tasks.length + ' 项'} · 预计 {minutes} 分钟</small>}
         </div>
         <div className="row wrap">
           {settings.weekOverrides[monday] && <button type="button" className="link" onClick={() => setEditor({ week: 'current' })}>
@@ -194,6 +200,14 @@ export function StudyPlan({ day, ...actions }) {
             : nodes.length ? '暂无可安排的练习，请检查学习地图中的未学标记。'
               : '导入带知识点的资料或完成练习后，即可自动安排每日任务，也可以按考试范围备考。'}</p>}
       </div>
+      {cards && <div className="day-cards row spread wrap">
+        <div className="row wrap">
+          <strong>主动回忆</strong>
+          <small>到期 {cards.due} · 新卡 {cards.fresh} · 已自评 {cards.reviewed} 张</small>
+          {cards.retryAt && <small>下次重试 {new Date(cards.retryAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}</small>}
+        </div>
+        {!!(cards.due || cards.fresh) && <button className="link" onClick={recall}>开始回忆<ChevronRight /></button>}
+      </div>}
       {editor?.week ? <WeekPlanEditor day={day} current={editor.week === 'current'} onClose={() => setEditor(null)} /> :
         editor && <StudyPlanEditor {...editor} {...{ nodes, today, calendar, save }} onClose={() => setEditor(null)} />}
     </section>

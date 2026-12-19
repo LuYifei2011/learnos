@@ -48,7 +48,8 @@ if (window.webkit?.messageHandlers?.learnOS) document.documentElement.dataset.ip
 
 const StudyTrends = lazy(() => import('./StudyTrends').then(module => ({ default: module.StudyTrends })))
 const MistakeCauses = lazy(() => import('./MistakeCauses'))
-const reports = { trends: '学习趋势与周报', causes: '错因分析与追踪' }
+const MemoryCards = lazy(() => import('./MemoryCards'))
+const reports = { trends: '学习趋势与周报', causes: '错因分析与追踪', cards: '记忆卡片' }
 
 const pages = [
   ['dashboard', LayoutGrid, '学习概览'],
@@ -62,6 +63,7 @@ function App() {
   const [account, setAccount] = useState()
   const [spaceId, setSpaceId] = useState()
   const [page, setPage] = useState('dashboard')
+  const [startRecall, setStartRecall] = useState(false)
   const [focus, setFocus] = useState(false)
   const [modal, setModal] = useState('')
   const [menu, setMenu] = useState('')
@@ -169,6 +171,7 @@ function App() {
     localStorage.setItem('space/' + info.user.id, id)
     setAccount(info)
     setSpaceId(id)
+    setStartRecall(!!target?.recall)
     setPage(next)
   }
   async function refreshAI() {
@@ -218,8 +221,8 @@ function App() {
     setModal('')
   })
   const practiceMaterial = (m) => run(() => start({ count: 1, subject: m.subject, topic: topicsOf(m)[0] || '' }, m.id))
-  const material = (id) => run(async () => {
-    setPreview(await api('/spaces/' + spaceId + '/materials/' + id))
+  const material = (id, onCardSaved) => run(async () => {
+    setPreview({ item: await api('/spaces/' + spaceId + '/materials/' + id), onCardSaved })
     setModal('material')
   })
   const exam = (target, id = spaceId) => run(async () => {
@@ -471,6 +474,11 @@ function App() {
               adjustPlan={() => setModal('weekPlan')} />
           </Suspense>
         )}
+        {page === 'cards' && (
+          <Suspense fallback={<p className="muted">正在打开记忆卡片…</p>}>
+            <MemoryCards key={user.id + spaceId} {...{ spaceId, navigate, openSetup, startRecall }} />
+          </Suspense>
+        )}
         {page === 'causes' && (
           <Suspense fallback={<p className="muted">正在整理错题…</p>}>
             <MistakeCauses key={user.id + spaceId} {...{ spaceId, busy, openSetup, navigate }}
@@ -486,6 +494,7 @@ function App() {
             historyPlaces={historyPlaces.current}
             placeKey={user.id + '/' + spaceId}
             {...{ page, sessions, resume, setup, navigate, space, material, exam, openSetup, busy, configureAI }}
+            recall={() => run(() => load('cards', spaceId, account, { recall: true }))}
             ready={provider.ready}
             suggest={() => openSetup(undefined, true)}
             retry={(itemIds, taskKey) => run(() => retry(itemIds, taskKey))}
@@ -496,7 +505,7 @@ function App() {
       </main>
       {modal === 'weekPlan' && <WeekPlan spaceId={spaceId} onClose={() => setModal('')} />}
       {modal === 'material' && (
-        <Preview item={preview} onClose={() => setModal('')} ask={askMaterial} practice={practiceMaterial} />
+        <Preview {...preview} onClose={() => setModal('')} ask={askMaterial} practice={practiceMaterial} />
       )}
       {['setup', 'setupAI'].includes(modal) && (
         <Setup

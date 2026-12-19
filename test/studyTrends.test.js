@@ -4,6 +4,16 @@ import { setup } from '../fixtures/server.js'
 
 const clock = { timeZone: 'Asia/Shanghai' }
 
+async function card(user, space, subject) {
+  return user('/cards/' + space, {
+    card: { kind: 'basic', subject, topic: '私有考点', front: '私有问题', back: '私有答案' },
+  })
+}
+
+function review(user, space, { id, revision }, rating) {
+  return user('/cards/' + space + '/' + id + '/review', { ...clock, revision, rating })
+}
+
 async function answer(user, space, title, topic, value, elapsed, { subject = '数学', help, self } = {}) {
   const question = self ? { kind: '简答', mode: 'text', prompt: title, answer: '略' }
     : { kind: '判断', mode: 'single', prompt: title, options: ['对', '错'], answer: 'A' }
@@ -69,6 +79,32 @@ test('weekly comparisons use local days and independent new questions across the
   await assert.rejects(read({ week: '2026-12-15' }), { status: 400 })
 })
 
+test('weekly recall counts the first rating per card and local day separately from practice', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-13T22:00+08:00') })
+  const { client } = await setup(t)
+  const user = client()
+  const { id } = (await user('/me')).spaces[0]
+  const read = (more = {}) => user('/study/' + id + '/trends', { ...clock, ...more })
+  const forgotten = await review(user, id, await card(user, id, '数学'), 'again')
+  t.mock.timers.tick(3600000)
+  const retried = await review(user, id, forgotten, 'good')
+  t.mock.timers.tick(3600000)
+  await review(user, id, retried, 'hard')
+  await review(user, id, await card(user, id, '物理'), 'good')
+
+  const { weeks, subjects, earliestWeek } = await read()
+  assert.equal(earliestWeek, '2026-12-07')
+  assert.ok(subjects.includes('物理'))
+  assert.deepEqual(weeks.at(-2).recall, { total: 1, hits: 0, hard: 0, again: 1 })
+  assert.deepEqual(weeks.at(-1).recall, { total: 2, hits: 1, hard: 1, again: 0 })
+  assert.equal(weeks.at(-1).count, 0)
+  assert.equal(weeks.at(-1).independent.total, 0)
+  const math = { subject: '数学' }
+  assert.equal((await read(math)).weeks.at(-1).recall.hits, 0)
+  assert.deepEqual((await read({ ...math, timeZone: 'UTC' })).weeks.at(-1).recall,
+    { total: 1, hits: 0, hard: 0, again: 1 })
+})
+
 test('a private weekly summary sends only aggregate statistics and rejects a stale report', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-14T10:00+08:00') })
   const calls = []
@@ -87,16 +123,19 @@ test('a private weekly summary sends only aggregate statistics and rejects a sta
   const path = '/study/' + id + '/trends'
   const summary = path + '/summary'
   const { sessionId, itemId, revision } = await answer(owner, id, '私有题面', '私有考点', 'B', 12000)
+  await review(owner, id, await card(owner, id, '数学'), 'good')
   await assert.rejects(other(summary, clock), { status: 404 })
   await other('/join', await owner('/spaces/' + id + '/invite', { role: 'viewer' }))
-  assert.equal((await other(path, clock)).records.length, 0)
+  const shared = await other(path, clock)
+  assert.equal(shared.records.length, 0)
+  assert.equal(shared.weeks.at(-1).recall.total, 0)
   await assert.rejects(other(summary, clock), { status: 400 })
   assert.equal((await owner(path, clock)).records[0].sessionId, sessionId)
   assert.equal(calls.length, 0)
   assert.equal((await owner(summary, { ...clock, subject: '数学', records: ['私有内容'] })).summary, '建议隔天换一道新题。')
   assert.equal(calls[0].selected.independent.total, 1)
   const prompt = JSON.stringify(calls[0])
-  assert.doesNotMatch(prompt, /私有|数学|共享空间|参考答案/)
+  assert.doesNotMatch(prompt, /私有|数学|共享空间|参考答案|recall/)
   assert.ok(!prompt.includes(sessionId) && !prompt.includes(itemId))
   duringSummary = () => owner('/items/' + itemId + '/correction', {
     revision, action: 'report', category: '参考答案', excluded: true,

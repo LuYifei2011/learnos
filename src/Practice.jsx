@@ -20,6 +20,7 @@ import {
   CloudOff,
   RefreshCw,
   Grid3X3,
+  Layers,
   MessageSquareWarning,
   Bookmark,
   PencilLine,
@@ -40,6 +41,7 @@ import { Ink } from './Ink'
 import { Blanks } from './Blanks'
 import { OptionNote } from './OptionNote'
 import { QuestionCorrection } from './QuestionCorrection'
+import { MakeCard } from './MakeCard'
 import { CauseEditor, CauseSummary } from './CauseFields'
 import { Modal, time, sourceName, masteryLabels, adaptiveEndLabel, phaseLabels } from './ui'
 import { LearningPath } from './LearningPath'
@@ -465,7 +467,7 @@ function CauseFeedback({ item, edit }) {
   )
 }
 
-function Feedback({ item, session, summary, review, self, retry, correct, editCause, openBoard, openAnnotations }) {
+function Feedback({ item, session, summary, review, self, retry, correct, editCause, makeCard, openBoard, openAnnotations }) {
   const { question: q, result: r } = item
   const pages = [...new Set(r.annotations?.map((a) => a.page))].sort((a, b) => a - b)
   return (
@@ -536,6 +538,7 @@ function Feedback({ item, session, summary, review, self, retry, correct, editCa
           </button>
         )}
         <button className="link" onClick={correct}><MessageSquareWarning />题目纠错</button>
+        <button className="link" aria-haspopup="dialog" onClick={makeCard}><Layers />制成记忆卡</button>
       </div>
       {item.canSelfAssess && (
         <div className="row wrap">
@@ -1313,6 +1316,7 @@ export function Practice({
                 retry={retry}
                 correct={correct}
                 editCause={editCause}
+                makeCard={() => asking ? notify('助教还在回答，请稍后再制卡。') : run(() => setModal('card'))}
                 openBoard={openBoard}
                 openAnnotations={(page) => {
                   openTab('draft')
@@ -1449,6 +1453,12 @@ export function Practice({
         save={saveCorrection} onClose={() => setModal('')} />}
       {modal === 'cause' && <CauseEditor cause={item.result.cause} value={item.attribution}
         save={saveAttribution} onClose={() => setModal('')} />}
+      {modal === 'card' && result && <MakeCard item={item} spaceId={session.spaceId}
+        correction={item.correction} onClose={() => setModal('')}
+        onSaved={() => {
+          setModal('')
+          notify('已保存记忆卡，可从学习概览开始复习。')
+        }} />}
       {draft.recovery && (
         <Modal title="发现两份进度">
           <div className="stack">

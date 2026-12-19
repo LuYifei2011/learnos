@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowRight, BookOpen, ChartNoAxesCombined, CheckCheck, ChevronRight, ListFilter, NotebookPen, NotebookTabs, Plus, Sparkles, Target, Timer } from 'lucide-react'
+import { ArrowRight, BookOpen, ChartNoAxesCombined, CheckCheck, ChevronRight, Layers, ListFilter, NotebookPen, NotebookTabs, Plus, Sparkles, Target, Timer } from 'lucide-react'
 import { api } from './api'
 import { Rich } from './Rich'
 import { sessionName, sourceName, sessionProgress, studyDate, phaseLabels } from './ui'
@@ -227,7 +227,7 @@ function Statistics({ records }) {
 
 export function Report({
   page, space, sessions, practice, example, resume, retry, busy, setup, suggest, navigate, openSetup, exam, material,
-  places, historyPlaces, placeKey, ready, configureAI,
+  places, historyPlaces, placeKey, ready, configureAI, recall,
 }) {
   const overview = page === 'dashboard'
   const day = useStudyDay(overview && space.id)
@@ -252,6 +252,7 @@ export function Report({
           <button className="link" onClick={() => navigate('causes')}>
             <ListFilter />错因分析与追踪
           </button>
+          <button className="link report-cards" onClick={() => navigate('cards')}><Layers />记忆卡片</button>
           {mistakes > 0 && (
             <button className="link report-shortcut" onClick={() => openHistory('mistakes')}>
               <NotebookTabs />错题 {mistakes}<ChevronRight />
@@ -270,12 +271,13 @@ export function Report({
         </div>
       </div>
       {!overview && <History places={historyPlaces} {...{ placeKey, records, resume, retry, busy }} />}
-      {overview && <StudyPlan {...{ day, sessions, ready, configureAI, busy, practice, resume, retry }} />}
+      {overview && <StudyPlan {...{ day, sessions, ready, configureAI, busy, practice, resume, retry, recall }} />}
       {active && <ContinuePractice session={active} resume={resume} />}
       {overview && !sessions.length && (day.error || day.plan && !day.plan.goals.some(g => g.days >= 0)) &&
         <FirstPractice {...{ space, practice, example, navigate }} />}
       {overview && records.length > 0 && <Statistics records={records} />}
-      {day.map && <Roadmap {...{ day, space, sessions, openSetup, resume, exam, material, places, placeKey }} />}
+      {day.map && <Roadmap {...{ day, space, sessions, openSetup, resume, exam, places, placeKey }}
+        material={id => material(id, day.reload)} />}
       {overview && <PathStats sessions={sessions} />}
       {overview && recent.length > 0 && (
         <div>

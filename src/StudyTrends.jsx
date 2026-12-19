@@ -97,16 +97,10 @@ function Bars({ rows, max, select }) {
   )
 }
 
-function Charts({ data, metric, choose, load, inspect }) {
-  const { weeks, days, week, earliestWeek, today, subject } = data
-  const ratios = metric in metrics
-  const current = weeks.at(-1)
-  const daily = days.map((d, i) => ({
-    value: d.elapsed, label: dayNames[i], text: d.count ? duration(d.elapsed) : '—',
-    sample: d.date > today ? '' : d.count + '题',
-    active: d.date === today, disabled: !d.count,
-    title: dateLabel(d.date) + ' · ' + d.count + ' 题 · ' + duration(d.elapsed),
-  }))
+function WeekBars({ data, metric, load }) {
+  const { weeks, week, earliestWeek, subject } = data
+  const ratios = metric in metrics || metric === 'recall'
+  const label = metric === 'recall' ? '卡片自评记住了' : charts[metric]
   const weekly = weeks.map(w => {
     const rate = w[metric]
     const text = ratios ? percent(rate) : metric === 'count' ? w.count + '题' : duration(w.elapsed)
@@ -115,9 +109,22 @@ function Charts({ data, metric, choose, load, inspect }) {
     return {
       value: ratios ? rate.total ? rate.hits / rate.total : 0 : rate, text, label: dateLabel(w.week),
       sample, active: w.week === week, disabled: w.week === week || w.week < earliestWeek,
-      title: w.week + ' 起 · ' + charts[metric] + ' ' + text + ' ' + sample,
+      title: w.week + ' 起 · ' + label + ' ' + text + ' ' + sample,
     }
   })
+  return <Bars rows={weekly} max={ratios ? 1 : Math.max(...weekly.map(w => w.value))}
+    select={i => load(weeks[i].week, subject)} />
+}
+
+function Charts({ data, metric, choose, load, inspect }) {
+  const { weeks, days, today } = data
+  const current = weeks.at(-1)
+  const daily = days.map((d, i) => ({
+    value: d.elapsed, label: dayNames[i], text: d.count ? duration(d.elapsed) : '—',
+    sample: d.date > today ? '' : d.count + '题',
+    active: d.date === today, disabled: !d.count,
+    title: dateLabel(d.date) + ' · ' + d.count + ' 题 · ' + duration(d.elapsed),
+  }))
   return (
     <div className="trend-columns trend-charts">
       <section>
@@ -127,8 +134,7 @@ function Charts({ data, metric, choose, load, inspect }) {
             {Object.entries(charts).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
           </select>
         </div>
-        <Bars rows={weekly} max={ratios ? 1 : Math.max(...weekly.map(w => w.value))}
-          select={i => load(weeks[i].week, subject)} />
+        <WeekBars {...{ data, metric, load }} />
       </section>
       <section>
         <div className="row spread wrap">
@@ -144,6 +150,33 @@ function Charts({ data, metric, choose, load, inspect }) {
 
 function Rate({ rate }) {
   return <span>{percent(rate)}{!!rate.total && <small>{rate.hits}/{rate.total}</small>}</span>
+}
+
+function Recall({ data, current, previous, load }) {
+  const { total, hits, hard, again } = current.recall
+  return (
+    <div className="trend-columns">
+      <section>
+        <div className="row spread wrap">
+          <h2>主动回忆与综合应用</h2>
+          <small>每张卡每天只计首次自评</small>
+        </div>
+        <div className="trend-table">
+          <small><span>学习方式</span><span>所选周</span><span>前一周</span></small>
+          <div><span>卡片 · 记住了</span><Rate rate={current.recall} /><Rate rate={previous.recall} /></div>
+          <div><span>独立新题 · 答对</span><Rate rate={current.independent} /><Rate rate={previous.independent} /></div>
+        </div>
+        {!!total && <small className="trend-recall">所选周 · 记住了 {hits} 次，模糊 {hard} 次，忘了 {again} 次</small>}
+      </section>
+      <section>
+        <div className="row spread wrap">
+          <h2 className="row"><ChartNoAxesCombined size={19} />六周回忆趋势</h2>
+          <small>自评「记住了」的比例</small>
+        </div>
+        <WeekBars {...{ data, load }} metric="recall" />
+      </section>
+    </div>
+  )
 }
 
 function Results({ current, previous, inspect }) {
@@ -268,7 +301,8 @@ function Definitions({ close }) {
         <p><b>作答方式</b>　按使用助教、自评、原题重复、独立新题的顺序分组，每次作答只算一组。对照题量和样本数一起看，小样本的百分比波动较大。</p>
         <p><b>隔日、隔周保持率</b>　同一主考点上次独立新题答对后，间隔 1–6 天或至少 7 天再做独立新题的答对比例。</p>
         <p><b>错题复发率</b>　同一主考点上次独立新题答错后，再做独立新题时又出错的比例。</p>
-        <p><b>掌握状态变化</b>　按学习地图规则比较周初和周末的状态，包含已确认的考卷。其他指标只统计练习。</p>
+        <p><b>主动回忆</b>　每张卡每天只取首次自评，按当时的学科统计「记住了」的比例。卡片自评单独统计，不影响练习正确率和学习地图。</p>
+        <p><b>掌握状态变化</b>　按学习地图规则比较周初和周末的状态，包含已确认的考卷。</p>
       </div>
     </Modal>
   )
@@ -298,7 +332,7 @@ function Summary({ ready, configureAI, path, data, busy }) {
       <div className="row spread wrap">
         <div>
           <h2 className="row"><Sparkles size={18} />AI 周报总结</h2>
-          <small>仅向 OpenAI 发送所选周及前一周的汇总统计，不含原题、作答和考点名称。</small>
+          <small>仅向 OpenAI 发送所选周及前一周的练习和地图汇总统计，不含卡片、原题、作答和考点名称。</small>
         </div>
         <button className="btn" disabled={busy || pending} onClick={summarize}>
           {pending ? <AIActivity>正在总结</AIActivity> : !ready ? '连接 AI' : summary ? '重新总结' : '生成 AI 总结'}
@@ -340,6 +374,7 @@ export function StudyTrends({ spaceId, ready, configureAI, openEvidence, adjustP
   const current = data?.weeks.at(-1)
   const previous = data?.weeks.at(-2)
   const practice = data?.weeks.some(w => w.count)
+  const recall = data?.weeks.some(w => w.recall?.total)
   const compare = !!(current?.count || previous?.count)
   const close = () => setDetail(null)
   return (
@@ -359,7 +394,7 @@ export function StudyTrends({ spaceId, ready, configureAI, openEvidence, adjustP
           <button className="link" onClick={() => setDetail('help')}><CircleHelp />统计说明</button>
         </div>
         <div className="trend-report" aria-busy={loading} inert={busy || loading} key={data.week + data.subject}>
-          {!current.count && <section className="trend-empty" role="status">
+          {!current.count && !current.recall?.total && <section className="trend-empty" role="status">
             <ChartNoAxesCombined size={28} />
             <div>
               <h2>所选周还没有可统计的练习</h2>
@@ -368,6 +403,7 @@ export function StudyTrends({ spaceId, ready, configureAI, openEvidence, adjustP
           </section>}
           {compare && <Measures {...{ current, previous, inspect }} />}
           {practice && <Charts {...{ data, metric, load, inspect }} choose={key => { place.metric = key; setMetric(key) }} />}
+          {recall && <Recall {...{ data, current, previous, load }} />}
           {!!(current.count || data.changes.length) && <Summary {...{ ready, configureAI, path, data, busy }} />}
           {(compare || data.changes.length > 0 || previous.transitions.length > 0) && <div className="trend-columns">
             {compare && <div>

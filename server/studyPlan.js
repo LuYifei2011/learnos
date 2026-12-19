@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { canSchedule, covered, dailySchedule, unstudied } from './dailySchedule.js'
 import { dailyMinutes, isWeekend, shiftDate, weekStart } from '../shared/studyDays.js'
 import { holidayCalendar } from './holidayCalendar.js'
+import { cardOverview } from './cardSchedule.js'
 
 function check(valid, message, status = 400) {
   if (!valid) throw Object.assign(new Error(message), { status })
@@ -195,6 +196,7 @@ export function initStudyPlan(db, ai, holidays) {
     })
     settings.swappedDates = Object.keys(settings.dayOverrides).filter(date =>
       (settings.dayOverrides[date] === 'rest') !== isWeekend(date))
-    return { map, plan: { today, minutes, calendar, settings, version, tasks: progress, goals } }
+    const cards = cardOverview(db, userId, spaceId, format, now)
+    return { map, plan: { today, minutes, calendar, settings, version, tasks: progress, goals, cards } }
   }
 }

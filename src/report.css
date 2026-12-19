@@ -60,6 +60,7 @@
     justify-self: end;
   }
   .report-heading:not(:has(.report-shortcut)) h1 { grid-column: 1 / -1; }
+  .report-actions:has(.btn:not(.report-shortcut)) .report-cards { grid-column: 1 / -1; }
 }
 .example-preview {
   display: grid;

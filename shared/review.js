@@ -1,5 +1,10 @@
 const day = 24 * 60 * 60 * 1000
 
+// Recall uses calendar days, while the map measures elapsed 24-hour periods.
+export function reviewDaysAfterGap(days) {
+  return days >= 7 ? 21 : days >= 1 ? 7 : 1
+}
+
 // Evidence is newest first. Expand the interval only after a new correct
 // answer following a break. Doing extra questions in one sitting doesn't
 // demonstrate retention.
@@ -8,8 +13,8 @@ function interval(records) {
   let last = records[0].at
   for (const item of records) {
     if (item.outcome !== 'correct') break
-    if (last - item.at >= 7 * day) return 21
-    if (last - item.at >= day) days = 7
+    days = Math.max(days, reviewDaysAfterGap((last - item.at) / day))
+    if (days === 21) return days
     last = item.at
   }
   return days

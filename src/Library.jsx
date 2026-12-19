@@ -9,6 +9,7 @@ import {
   FileQuestionMark,
   FileText,
   KeyRound,
+  Layers,
   Pencil,
   Plus,
   Search,
@@ -20,6 +21,7 @@ import { api } from './api'
 import { Modal } from './ui'
 import { Rich } from './Rich'
 import { MaterialEditor } from './MaterialEditor'
+import { MakeCard } from './MakeCard'
 import './library.css'
 
 const roles = { owner: '所有者', editor: '编辑者', viewer: '阅读者' }
@@ -272,7 +274,8 @@ function MapDescription({ value }) {
   )
 }
 
-export function Preview({ item, onClose, practice, edit, remove, ask }) {
+export function Preview({ item, onClose, practice, edit, remove, ask, onCardSaved }) {
+  const [card, setCard] = useState('')
   const q = item.question
   const meta = Object.entries(item.meta).filter(([key]) => key !== 'order')
   return (
@@ -317,6 +320,9 @@ export function Preview({ item, onClose, practice, edit, remove, ask }) {
               练这道题
             </button>
           )}
+          <button type="button" className="btn" aria-haspopup="dialog" onClick={() => setCard('editing')}>
+            <Layers size={16} />制成记忆卡
+          </button>
           {edit && (
             <>
               <button className="btn" onClick={edit}>
@@ -330,7 +336,10 @@ export function Preview({ item, onClose, practice, edit, remove, ask }) {
             </>
           )}
         </div>
+        {card === 'saved' && <small className="muted" role="status">已保存记忆卡，可从学习概览开始复习。</small>}
       </div>
+      {card === 'editing' && <MakeCard item={item} spaceId={item.spaceId}
+        onClose={() => setCard('')} onSaved={() => { setCard('saved'); onCardSaved?.() }} />}
     </Modal>
   )
 }

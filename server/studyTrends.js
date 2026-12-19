@@ -3,6 +3,7 @@ import { weekStart, shiftDate } from '../shared/studyDays.js'
 import { topicKey } from '../shared/topics.js'
 import { roadmap } from './roadmap.js'
 import { calendar } from './studyPlan.js'
+import { recallHistory } from './recallHistory.js'
 import { structured } from './tutor.js'
 
 const fail = (message, status = 400) => Object.assign(new Error(message), { status })
@@ -21,6 +22,7 @@ function weekStats(week) {
     week, count: 0, elapsed: 0, activeDays: 0,
     independent: sample(), repeat: sample(), assisted: sample(), self: sample(),
     day: sample(), weekRetention: sample(), recurrence: sample(),
+    recall: { hits: 0, total: 0, hard: 0, again: 0 },
   }
 }
 
@@ -30,7 +32,7 @@ function link({ kind, title, at, sessionId, position, threadId, requestId, numbe
 
 // The device's local dates determine both week boundaries and retest intervals.
 // Use the complete history for repeats and baselines, including before the chart.
-function report(db, core, userId, spaceId, input) {
+function report(db, core, userId, spaceId, input, includeRecall) {
   const format = calendar(input?.timeZone)
   const today = format.format(Date.now())
   const currentWeek = weekStart(today)
@@ -118,6 +120,15 @@ function report(db, core, userId, spaceId, input) {
   }
 
   roadmap(db, core, userId, spaceId, undefined, { practice, change })
+  const reviews = includeRecall ? recallHistory(db, userId, spaceId, format) : []
+  for (const { subject, date, rating } of reviews) {
+    if (!matches(subject, date) || date < weeks[0].week) continue
+    const { recall } = weeks.findLast(w => w.week <= date)
+    recall.total++
+    if (rating === 'good') recall.hits++
+    else if (rating === 'hard') recall.hard++
+    else recall.again++
+  }
   for (const stats of weeks) {
     const counts = new Map()
     for (const { from, to } of transitions.get(stats.week).values()) {
@@ -160,8 +171,8 @@ function summaryData({ weeks, days, today }) {
 
 export function initStudyTrends(app, db, core, ai) {
   const path = '/api/study/:spaceId/trends'
-  const read = req => report(db, core, req.user.id, req.params.spaceId, req.body)
-  app.post(path, core.auth, (req, res) => res.json(read(req)))
+  const read = (req, includeRecall = false) => report(db, core, req.user.id, req.params.spaceId, req.body, includeRecall)
+  app.post(path, core.auth, (req, res) => res.json(read(req, true)))
   app.post(path + '/summary', core.auth, async (req, res) => {
     const data = summaryData(read(req))
     if (!data.selected.count && !data.selected.transitions.length) throw fail('本周暂无可以总结的记录。')

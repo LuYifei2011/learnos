@@ -1,0 +1,104 @@
+.modal.wide:has(.card-editor) {
+  width: min(640px, calc(100% - 24px));
+}
+.card-editor,
+.card-editor > .stack {
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+.card-editor .pair {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+}
+.card-editor .segment button {
+  min-height: 38px;
+}
+.card-editor .link {
+  min-height: 34px;
+  font-size: var(--type-13);
+}
+.card-editor .link:disabled {
+  color: var(--muted);
+  opacity: .65;
+}
+.card-editor .link svg {
+  width: 16px;
+  height: 16px;
+}
+.card-formula-tools,
+.card-preview-tools {
+  margin-top: -6px;
+  gap: 4px 12px;
+}
+.card-editor-preview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  padding: 12px 16px;
+  background: var(--bar);
+  border-radius: 10px;
+}
+.card-editor-preview small {
+  font-weight: 550;
+  color: var(--blue);
+}
+.card-editor-preview small:nth-of-type(2) {
+  border-top: 1px solid var(--line);
+  margin-top: 6px;
+  padding-top: 10px;
+}
+.card-editor-preview .rich {
+  overflow-x: auto;
+}
+.card-picture-editor {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+.card-picture-editor > .row {
+  gap: 4px 10px;
+}
+.card-picture {
+  position: relative;
+  isolation: isolate;
+  margin-inline: auto;
+  /* Constrain the frame itself so the percentages match the image at every aspect ratio. */
+  width: min(100%, 760px, calc(min(52dvh, 520px) * var(--picture-ratio, 1)));
+  background: white;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.card-picture.drawing {
+  cursor: crosshair;
+  touch-action: none;
+}
+.card-picture img {
+  display: block;
+  width: 100%;
+  height: auto;
+  pointer-events: none;
+}
+.card-picture > span {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  background: var(--tint);
+  box-shadow: inset 0 0 0 1.5px var(--blue);
+  color: var(--blue);
+  font: 600 var(--type-13)/1 'DM Sans Variable', sans-serif;
+  pointer-events: none;
+  overflow: hidden;
+}
+.card-picture > .revealed,
+.card-picture > .selecting {
+  background: transparent;
+  box-shadow: 0 0 0 2px #2b5be0, 0 0 0 3px #fff;
+}
+.card-picture > .selecting {
+  background: #2b5be033;
+}
+@media (width < 24em) {
+  .card-editor .pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
