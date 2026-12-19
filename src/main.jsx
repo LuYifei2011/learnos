@@ -3,7 +3,7 @@ import { AIActivity } from './AIActivity'
 import { TopicInput, MixOptions } from './TopicInput'
 import { TopicPicker } from './TopicPicker'
 import { SuggestInput } from './SuggestInput'
-import React, { lazy, Suspense, useState, useEffect, useRef, useMemo } from 'react'
+import React, { lazy, Suspense, useState, useEffect, useLayoutEffect, useRef, useMemo } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Monitor, Sun, Moon } from 'lucide-react'
 import { useDark, setTheme, themeSetting } from './theme'
@@ -47,8 +47,10 @@ import { pages, titles, sectionFor, SectionNav } from './Navigation'
 import { WeekPlan } from './WeekPlan'
 import { needsReview } from '../shared/worksheet'
 import { usePageHistory } from './usePageHistory'
+import { clearPracticeScene, editablePractice, practiceScene, readPracticeScene, restorePracticeScene } from './practiceScene'
 
-if (window.webkit?.messageHandlers?.learnOS) document.documentElement.dataset.ipad = ''
+const native = window.webkit?.messageHandlers?.learnOS
+if (native) document.documentElement.dataset.ipad = ''
 
 const StudyTrends = lazy(() => import('./StudyTrends').then(module => ({ default: module.StudyTrends })))
 const MistakeCauses = lazy(() => import('./MistakeCauses'))
@@ -124,6 +126,16 @@ function App() {
   }, [menu])
   const user = account?.user
   const space = account?.spaces.find((s) => s.id === spaceId)
+  const editing = native && answering && editablePractice(practice.session, practice.item)
+  const scene = useMemo(() => editing ? practiceScene(practice.session, practice.item) : undefined,
+    [editing, practice?.item.id])
+  useLayoutEffect(() => {
+    if (!native || !user) return
+    if (scene) scene.save({ focus })
+    // A second interruption while choosing between a local draft and a
+    // remote submission must still lead back to the conflict dialog.
+    else if (!practice?.recoveringDraft) clearPracticeScene()
+  }, [user, scene, focus, practice?.recoveringDraft])
   const { origin, back } = usePageHistory({
     page, visit, spaceId, userId: user?.id, spaces: account?.spaces, practice, busy, lessonId: lesson?.id,
     restore: (target) => run(async () => {
@@ -175,7 +187,13 @@ function App() {
       setExamTarget(null)
     } else if (['dashboard', 'history', 'mistakes', 'practice'].includes(next)) {
       const list = await api('/study/' + id)
-      if (next === 'practice') {
+      if (target?.scene) {
+        const view = await restorePracticeScene(target.scene, list, api)
+        if (view) {
+          setPractice(view)
+          setFocus(!!target.scene.focus)
+        } else next = 'dashboard'
+      } else if (next === 'practice') {
         const selected = list.find(s => s.id === target?.session)
         if (target?.studyLink && (!selected || target.position != null && !selected.items[target.position]))
           throw new Error('这条练习记录已不可用')
@@ -212,8 +230,15 @@ function App() {
       const selected = saved?.spaceId ?? localStorage.getItem('space/' + info.user.id)
       const route = initial && Object.keys(titles).find(key => location.hash === '#' + key)
       const query = new URLSearchParams(location.search)
+      const id = info.spaces.find((s) => s.id === selected)?.id || info.spaces[0].id
+      const bookmark = native && initial && !location.search && readPracticeScene(info.user.id, id)
+      // A new WebKit process starts at the site root. On reload, defer to
+      // explicit browser history unless it identifies this exact exercise.
+      const restore = bookmark && ((!saved && !location.hash) || (route === 'practice' &&
+        saved?.session === bookmark.session && saved.position === bookmark.position))
       await refreshAI()
-      await load(route || 'dashboard', info.spaces.find((s) => s.id === selected)?.id || info.spaces[0].id, info, saved)
+      if (restore) await load('practice', id, info, { scene: bookmark })
+      else await load(route || 'dashboard', id, info, saved)
       setError('')
       if (query.has('oauth_error')) notify(query.get('oauth_error'))
       if (query.has('oauth_plan')) setModal('consent')
@@ -332,7 +357,6 @@ function App() {
   const mapRef = showMap ? focusMap : undefined
   const returnPage = practice?.session.diagnosticGoalId ? 'dashboard' : origin || 'dashboard'
   const report = returnPage === origin ? back : () => navigate('dashboard')
-  const native = window.webkit?.messageHandlers?.learnOS
   const serverSettings = native && (
     <button className={error ? 'btn' : undefined} onClick={() => run(() => native.postMessage({ action: 'settings' }))}>
       <Server />
@@ -498,6 +522,7 @@ function App() {
             <Practice
               key={practice.item.id + ':' + practice.item.revision}
               {...practice}
+              scene={scene}
               {...{ provider, configureAI, setup, resume, notify, beforeLeave, run, busy, focus, setFocus, followup, exam }}
               blocking={busy || !!modal}
               menuOpen={Boolean(menu)}

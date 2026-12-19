@@ -1,0 +1,115 @@
+.side-panels {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+.draft-desktop {
+  position: absolute;
+  inset: 48px 10px calc(50px + var(--pane-bottom)) 10px;
+  pointer-events: none;
+  z-index: 5;
+}
+.draft-window:not([hidden]) {
+  pointer-events: auto;
+  position: absolute;
+  left: var(--window-x, 0%);
+  top: var(--window-y, 0%);
+  transform: translate(calc(-1 * var(--window-x, 0%)), calc(-1 * var(--window-y, 0%)));
+  display: flex;
+  flex-direction: column;
+  width: min(100%, clamp(330px, 36vw, 460px));
+  max-height: 100%;
+  overflow: hidden;
+  color: var(--text);
+  background: var(--surface);
+  border-radius: 14px;
+  border: 1px solid var(--stroke);
+  box-shadow: var(--shadow);
+}
+.draft-window.front {
+  z-index: 1;
+}
+.window-chat {
+  height: min(100%, 540px, max(390px, 66dvh));
+}
+.window-bar,
+.window-grip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--bar);
+}
+.window-bar {
+  padding-right: 6px;
+  border-bottom: 1px solid var(--line);
+}
+.window-grip {
+  flex: 1;
+  padding: 0 14px;
+  min-height: 40px;
+  font-size: var(--type-14);
+  font-weight: 600;
+  cursor: grab;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.window-grip svg {
+  color: var(--muted);
+}
+.window-grip:active {
+  cursor: grabbing;
+}
+.window-stem {
+  overflow: auto;
+  overscroll-behavior: contain;
+  max-height: 45dvh;
+  padding: 14px 16px;
+  line-height: 1.65;
+}
+.window-stem .options {
+  margin-top: 12px;
+}
+.window-chat .chat-scroll {
+  padding: 12px 14px;
+}
+.window-chat .composer {
+  margin: 4px 10px 10px;
+  max-height: calc(100% - 58px);
+  overflow-y: auto;
+}
+.window-chat .welcome img {
+  width: 72px;
+}
+.window-chat .suggestions {
+  margin-top: 12px;
+  gap: 6px;
+}
+.window-chat .suggestions button {
+  padding: 9px;
+}
+.side.expanded .side-tabs {
+  display: flex;
+}
+@media (width < 46.25em) {
+  .side-panels:has(.ink-navigation) .draft-desktop {
+    bottom: calc(94px + var(--pane-bottom));
+  }
+  .mobile-switch .expand-draft {
+    width: 42px;
+    flex-shrink: 0;
+  }
+  .expanded .side-tabs {
+    padding: 0 8px;
+    gap: 8px;
+  }
+}
+.side.expanded {
+  display: flex;
+}
+.message-region {
+  display: block;
+  font-weight: 600;
+}

@@ -50,7 +50,10 @@ import { mainGoal, repairGoal } from '../shared/adaptive'
 import { isMistake } from '../shared/study'
 import { hasAnswer, hasInk, missingChoice } from '../shared/worksheet'
 import { api, requestId } from './api'
-import { Attachments, useAttachments } from './Attachments'
+import { Attachments } from './Attachments'
+import { isCurrentSelection, RegionPreview, restoreSelection } from './DraftRegion'
+import { DraftWindow } from './DraftWindow'
+import { usePracticeScene, useTutorDraft } from './usePracticeScene'
 import { flushNativeInk } from './useNativeInk'
 import { useDraft } from './useDraft'
 import { usePracticeKeys, primaryShortcut, primaryModifier, primaryAriaShortcut } from './usePracticeKeys'
@@ -285,9 +288,8 @@ function DraftToggle({ attach, setAttach, disabled }) {
   )
 }
 
-function Tutor({ item, active, send, sending, busy, attach, setAttach, inputRef, openBoard }) {
-  const [message, setMessage] = useState('')
-  const files = useAttachments([], sending)
+function Tutor({ item, scene, active, send, sending, busy, attach, setAttach, inputRef, openBoard, composer, region, clearRegion }) {
+  const { message, setMessage, files } = composer
   const locked = busy || sending || files.uploading
   const bottom = useRef()
   const lastShown = useRef()
@@ -298,12 +300,23 @@ function Tutor({ item, active, send, sending, busy, attach, setAttach, inputRef,
   ]
   useLayoutEffect(() => {
     const latest = sending || item.chat.at(-1)?.requestId
-    if (!active || latest === lastShown.current) return
-    bottom.current.scrollTop = bottom.current.scrollHeight
+    if (!active || !latest || latest === lastShown.current) return
+    const restore = !lastShown.current && scene?.chat?.latest === latest
+    bottom.current.scrollTop = restore ? scene.chat.top : bottom.current.scrollHeight
     lastShown.current = latest
-  }, [item.chat, sending, active])
+  }, [item.chat, sending, active, scene])
+  function rememberChat(e) {
+    const latest = item.chat.at(-1)?.requestId
+    if (scene && active && !sending && latest && e.currentTarget.clientHeight) {
+      const { scrollTop, scrollHeight, clientHeight } = e.currentTarget
+      // At the end, follow new content and any change in the keyboard height.
+      const chat = scrollHeight - clientHeight - scrollTop > 4 ? { latest, top: scrollTop } : undefined
+      if (scene.chat?.top !== chat?.top || scene.chat?.latest !== chat?.latest) scene.save({ chat })
+    }
+  }
   function ask(text = message) {
     if (locked) return
+    if (region && !text.trim()) text = '请帮我检查框选的这一步。'
     if (!text.trim()) {
       if (!files.attachments.length) return
       text = '请结合附件回答。'
@@ -316,13 +329,13 @@ function Tutor({ item, active, send, sending, busy, attach, setAttach, inputRef,
   }
   return (
     <>
-      <div className="chat-scroll" ref={bottom}>
+      <div className="chat-scroll" ref={bottom} onScroll={rememberChat}>
         {!item.chat.length && !sending && (
           <div className="welcome">
             <img src="/tutor.webp" alt="" />
             <h2>你好，我是 AI 助教</h2>
             <p>遇到难题，我们一起想想。</p>
-            {!message && !files.attachments.length && (
+            {!region && !message && !files.attachments.length && (
               <div className="suggestions">
                 {prompts.map(([Icon, label]) => (
                   <button key={label} disabled={locked} onClick={() => ask(label)}>
@@ -338,6 +351,7 @@ function Tutor({ item, active, send, sending, busy, attach, setAttach, inputRef,
         {item.chat.map((pair) => (
           <div className="message-pair" key={pair.requestId}>
             <div className="message">
+              {pair.draftSelection && <small className="message-region">草稿第 {pair.draftSelection.page} 页选区</small>}
               {pair.message}
               <Attachments attachments={pair.attachments} />
             </div>
@@ -365,6 +379,7 @@ function Tutor({ item, active, send, sending, busy, attach, setAttach, inputRef,
           ask()
         }}
       >
+        {region && <RegionPreview region={region} onRemove={sending ? undefined : clearRegion} />}
         {!sending && files.previews}
         <textarea
           ref={inputRef}
@@ -385,12 +400,12 @@ function Tutor({ item, active, send, sending, busy, attach, setAttach, inputRef,
         <div className="row spread tutor-actions">
           <div className="row">
             {files.picker}
-            <DraftToggle {...{ attach, setAttach }} disabled={sending || !active} />
+            <DraftToggle {...{ attach, setAttach }} disabled={sending || !active || !!region} />
           </div>
           <button
             className="send"
             aria-label="发送问题"
-            disabled={locked || (!message.trim() && !files.attachments.length)}
+            disabled={locked || (!region && !message.trim() && !files.attachments.length)}
           >
             <ArrowUp />
           </button>
@@ -729,6 +744,7 @@ export function Practice({
   menuOpen,
   focus,
   setFocus,
+  scene,
 }) {
   const { position, question: q, result } = item
   const { config, items, progress } = session
@@ -741,16 +757,14 @@ export function Practice({
   const waiting = modal === 'wait'
   const generation = useWorksheetGeneration({ session, show, waiting })
   const [submitError, setSubmitError] = useState(worksheetError)
-  const [tab, setTab] = useState('draft')
-  const [mobileSide, setMobileSide] = useState(false)
+  const [expanded, setExpanded] = useState(!!scene?.expanded)
+  const [tab, setTab] = useState(scene?.tab ?? 'draft')
+  const [mobileSide, setMobileSide] = useState(compactPractice.matches && (expanded || !!scene?.mobileSide))
   useEffect(() => {
-    const reset = () => {
-      setMobileSide(false)
-      setExpanded(false)
-    }
+    const reset = () => setMobileSide(compactPractice.matches && expanded)
     compactPractice.addEventListener('change', reset)
     return () => compactPractice.removeEventListener('change', reset)
-  }, [])
+  }, [expanded])
   const [drawing, setDrawing] = useState(false)
   async function toggleDrawing() {
     if (bridge) {
@@ -761,10 +775,28 @@ export function Practice({
   const [showNotes, setShowNotes] = useState(true)
   const [questionReplay, setQuestionReplay] = useState(false)
   const [inkSlot, setInkSlot] = useState(null)
-  const [expanded, setExpanded] = useState(false)
+  const [floating, setFloating] = useState(scene?.floating ?? { question: true, chat: false, positions: {} })
+  const [front, setFront] = useState(scene?.front ?? 'chat')
+  const bridge = window.webkit?.messageHandlers?.learnOSInk
+  const desktop = expanded && tab === 'draft' && (!bridge || !!window.learnOSInstantInk)
+  const chatVisible = desktop ? floating.chat : tab === 'chat'
+  const windows = { floating: desktop, state: floating, setState: setFloating, front, setFront }
+  function toggleWindow(name) {
+    setFront(name)
+    setFloating(previous => ({ ...previous, [name]: !previous[name] }))
+  }
   const [operation, setOperation] = useState('')
   const [asking, setAsking] = useState(false)
-  const [attach, setAttach] = useState(false)
+  const [attach, setAttach] = useState(!!scene?.attach)
+  const composer = useTutorDraft(scene, asking)
+  const [region, setRegion] = useState(null)
+  function chooseRegion(value) {
+    setRegion(value)
+    if (scene) {
+      const { image, ...metadata } = value ?? {}
+      scene.save({ selection: value ? metadata : undefined, request: undefined })
+    }
+  }
   const tutorInput = useRef()
   const [failed, setFailed] = useState(false)
   const [recoveryError, setRecoveryError] = useState('')
@@ -775,11 +807,22 @@ export function Practice({
   const boards = useRef([])
   const handwritten = state.handwritten ?? []
   const sheet = useRef()
+  usePracticeScene(scene, sheet, draft.ready, { tab, mobileSide, expanded, attach, floating, front })
+  const restored = useRef(false)
+  useLayoutEffect(() => {
+    if (!draft.ready || restored.current || !scene?.selection || draft.recovery) return
+    restored.current = true
+    const previous = restoreSelection(scene.selection, events)
+    setRegion(previous)
+    if (!previous) {
+      scene.save({ selection: undefined })
+      notify('草稿已变化，请重新框选要问的步骤。')
+    }
+  }, [draft.ready, draft.recovery, scene])
   const request = useRef()
   const readOnly = !!result || submitted
   const summary = result && feedbackSummary(item, worksheet)
   const localGrading = config.localGrading || !provider.ready
-  const bridge = window.webkit?.messageHandlers?.learnOSInk
   const inkProps = {
     events, onEvent: (e, edit) => update({}, e, edit), readOnly,
     native: bridge && draft.ready && !draft.recovery && {
@@ -821,6 +864,11 @@ export function Practice({
     />
   )
   function openTab(name) {
+    if (desktop && name === 'chat') {
+      setFront('chat')
+      setFloating(previous => ({ ...previous, chat: true }))
+      return
+    }
     setTab(name)
     if (compactPractice.matches) setMobileSide(true)
   }
@@ -828,9 +876,12 @@ export function Practice({
     openTab('draft')
     draftRef.current.showBoard(source, page)
   }
-  function askFromDraft() {
+  function askFromDraft(selection, prompt) {
+    if (asking) return notify('请等助教回答后再追问。')
     // Focus while the tap still has permission to open a mobile keyboard.
     flushSync(() => {
+      chooseRegion(selection ?? null)
+      if (prompt) composer.setMessage(text => text.trim() ? (text + '\n' + prompt).slice(0, 8000) : prompt)
       setAttach(true)
       openTab('chat')
     })
@@ -937,19 +988,24 @@ export function Practice({
     setAsking(true)
     let response
     await run(async () => {
-      const draftPage = includeDraft ? draftRef.current.page : undefined
+      if (region && !isCurrentSelection(region, latestDraft.current.events))
+        throw new Error('这页草稿已变动，请重新框选，或移除选区后提问。')
+      const draftPage = includeDraft ? (region?.page ?? draftRef.current.page) : undefined
       // run() flushes the current buffers and saves the attempt before calling us.
       const captures = includeDraft ? await capture() : []
       const key = JSON.stringify([
         message,
         includeDraft,
         draftPage,
+        region && [region.page, region.count, region.at, region.left, region.top, region.width, region.height],
         attachments.map((file) => file.id),
         captures.map(({ layer, page, at }) => [layer, page, at]),
       ])
       if (request.current?.key !== key) request.current = { key, id: requestId() }
       // Freeze the evidence only for capture. The learner can keep writing while the tutor replies.
+      scene?.save({ request: request.current.id })
       response = api('/items/' + item.id + '/chat', {
+        draftSelection: region ?? undefined,
         requestId: request.current.id,
         message,
         attachments,
@@ -963,6 +1019,9 @@ export function Practice({
       const chat = await response
       request.current = null
       show((view) => (view?.item.id === item.id ? { ...view, item: { ...view.item, chat } } : view))
+      // An answer may arrive after the learner left this exercise. Do not
+      // recreate its bookmark or replace a different exercise's draft.
+      if (tutorInput.current) chooseRegion(null)
       done()
     } catch (e) {
       notify(e.message)
@@ -1270,7 +1329,7 @@ export function Practice({
               ) : (
                 <button
                   className="quiet draw-toggle"
-                  title={drawing ? '完成圈画' : '圈画'}
+                  title={drawing ? '完成圈画' : window.learnOSInstantInk ? '展开圈画工具（Apple Pencil 可直接圈画）' : '圈画'}
                   aria-label={drawing ? '完成圈画' : '圈画'}
                   aria-pressed={drawing}
                   onClick={toggleDrawing}
@@ -1398,11 +1457,17 @@ export function Practice({
         <Divider />
         <aside className={'side' + (expanded ? ' expanded' : '')}>
           <div className="side-tabs">
-            <button className={tab === 'draft' ? 'current' : ''} onClick={() => openTab('draft')}>
-              <NotebookPen />
-              草稿纸{events.some((e) => e.layer === 'draft') && <span className="dot" />}
-            </button>
-            <button className={tab === 'chat' ? 'current' : ''} onClick={() => openTab('chat')}>
+            {desktop ? (
+              <button className={floating.question ? 'current' : ''} aria-pressed={floating.question}
+                onClick={() => toggleWindow('question')}><FileText />题目</button>
+            ) : (
+              <button className={tab === 'draft' ? 'current' : ''} onClick={() => openTab('draft')}>
+                <NotebookPen />
+                草稿纸{events.some((e) => e.layer === 'draft') && <span className="dot" />}
+              </button>
+            )}
+            <button className={chatVisible ? 'current' : ''} aria-pressed={desktop ? chatVisible : undefined}
+              onClick={() => desktop ? toggleWindow('chat') : openTab('chat')}>
               <Sparkles />
               AI 助教{item.chat.length > 0 && <span className="dot" />}
             </button>
@@ -1414,30 +1479,44 @@ export function Practice({
               {expanded ? <Minimize2 /> : <Maximize2 />}
             </button>
           </div>
-          <div className="side-content" hidden={tab !== 'chat'}>
-            <Tutor
-              {...{ item, send, busy, attach, setAttach, openBoard }}
-              active={tab === 'chat'}
-              sending={asking}
-              inputRef={tutorInput}
-            />
-          </div>
-          <div className="side-content" hidden={tab !== 'draft'}>
-            <Ink
-              layer="draft"
-              annotations={result?.annotations}
-              work={result?.work}
-              result={result}
-              chat={item.chat}
-              timeline={item.timeline}
-              onAsk={askFromDraft}
-              ref={draftRef}
-              active={tab === 'draft'}
-              {...inkProps}
-            />
+          <div className="side-panels">
+            <div className={desktop ? 'draft-desktop' : 'side-content'} hidden={!desktop && !chatVisible}>
+              {desktop && floating.question && (
+                <DraftWindow {...windows} name="question" label="题目">
+                  <div className="window-stem">
+                    <Content text={q.prompt} blocks={q.blocks} values={state.values ?? {}} />
+                    {Answer === Choices && <Choices q={q} value={state.answer} readOnly />}
+                  </div>
+                </DraftWindow>
+              )}
+              <DraftWindow {...windows} name="chat" label="AI 助教" hidden={!chatVisible}>
+                <Tutor
+                  {...{ item, scene, send, busy, attach, setAttach, openBoard, composer, region }}
+                  clearRegion={() => chooseRegion(null)}
+                  active={chatVisible}
+                  sending={asking}
+                  inputRef={tutorInput}
+                />
+              </DraftWindow>
+            </div>
+            <div className="side-content" hidden={tab !== 'draft'}>
+              <Ink
+                layer="draft"
+                annotations={result?.annotations}
+                work={result?.work}
+                result={result}
+                chat={item.chat}
+                timeline={item.timeline}
+                onAsk={askFromDraft}
+                onAskRegion={askFromDraft}
+                ref={draftRef}
+                active={tab === 'draft'}
+                {...inkProps}
+              />
+            </div>
           </div>
         </aside>
-        <div className="mobile-switch">
+        <div className="mobile-switch" inert={expanded}>
           <button className={!mobileSide ? 'current' : ''} onClick={() => setMobileSide(false)}>
             <FileText />
             题目
@@ -1450,6 +1529,11 @@ export function Practice({
             <Sparkles />
             AI 助教
           </button>
+          {mobileSide && tab === 'draft' && (
+            <button className="expand-draft" aria-label="全屏草稿纸" onClick={() => setExpanded(true)}>
+              <Maximize2 />
+            </button>
+          )}
         </div>
       </div>
       {modal === 'correction' && <QuestionCorrection {...{ item, configureAI }} spaceId={session.spaceId} ready={provider.ready}
