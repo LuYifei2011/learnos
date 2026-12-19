@@ -1,3 +1,4 @@
+import { redoxDiagram } from './chemistry.js'
 import { boardEntries, boardTurns } from '../shared/boardHistory.js'
 import { draftMaps } from './draftAnnotations.js'
 
@@ -11,14 +12,19 @@ export const boardTask =
   'side=above/below/left/right，tone=red 订正、blue 讲解、green 肯定。标签通常 4–14 字，公式用 $...$。' +
   '每个动作标注 role。root 只圈出最早且能确定的关键错误，圈旁用短语直接订正或提示自查，同一错因只圈一次。若学生在别处用对了同一规则，优先提示对照那一步，别凭空推断原因。' +
   'consequence 是由此引起的后续错误，只选必要处用 strike 加简短订正，避免逐项涂改。correct 只用 label 标一个小勾肯定可对照的正确步骤。reasoning 用于必要的推导。conclusion 仅用于必要的新结论。' +
-  'connect 必须另给 standalone，写一条含两端对象和变化的独立推导或完整公式，连线放不下时才展示。同一反应的两条桥分别写明对应的半反应及电子得失，避免重复整条反应。不要把不同反应的符号连在一起。' +
-  '例如标出同一行中对应的词语、几何量、移项或化合价，再用带标签的连线演示关系。双线桥先在反应前后各对应元素上方标价，再从反应物元素指向产物的同种元素，一条在上、一条在下，注明得失和电子数。' +
+  '普通 connect 另给 standalone，写一条含两端对象和变化的独立推导，连线放不下时才展示。氧化还原的双线桥使用专用 redox 动作。' +
   '没有可定位的笔迹时也可在纸上写讲解。用 write 的 text 写一个清晰的推理或运算步骤（Markdown 和公式），通常 1–4 步。' +
   'graph 用 block:{expression:"x^2",x:[-3,3],y:[-1,9],points:[{x:0,y:0,label:"顶点"}],alt}，也可用 expressions 数组画多条曲线。alt 只描述图上给定的信息，不透露待求结论。' +
   'diagram 用 block:{svg:"带 viewBox 的简短 SVG，仅基本图形、线和文字",alt:"图意、标注及其关系"}。' +
-  '步骤或配图与学生某一行相关时，用 anchor 和 side 指定它附近的空白。write/graph/diagram 可无 anchor，其余必须有。不要猜测模糊笔迹或填写整页坐标。不要向学生提及内部的 R 编号。' +
+  '步骤或配图与学生某一行相关时，用 anchor 和 side 指定它附近的空白。write/graph/diagram 可无 anchor，redox 在得失电子的两组数据内定位，其余必须有 anchor。不要猜测模糊笔迹或填写整页坐标。不要向学生提及内部的 R 编号。' +
   '如果学生已经写出式子或画了图，优先在原稿上标出需要澄清或修改的部分。草稿有改动时，重读新图，按需重新定位仍然有用的讲解。' +
   'previousBoard 表示当前可见的讲解，旧版仅在对话里保留文字摘要。只用本次快照中的编号定位。每轮最多 24 个动作。'
+
+export const redoxTask =
+  '有手写氧化还原分析且化合价、氧化剂、还原剂或氧化性强弱判断出错时，务必针对出错的反应画双线桥。请求演示双线桥时也这样做。每个反应只用一个 board 动作，禁止用两个 connect、半反应文字或 SVG 代替。' +
+  '格式示例 {type:"redox",page:1,equation:"2Na + Cl2 = 2NaCl",electrons:2,gain:{element:"Cl",fromVal:0,toVal:-1,anchor:"R2",to:"R5"},loss:{element:"Na",fromVal:0,toVal:1,anchor:"R1",to:"R4"}}。' +
+  'equation 必须是配平的完整反应式，纯文本，数字直接写，离子电荷如 Fe^3+，反应条件另写 condition。electrons 是转移电子总数。gain 为得电子的元素，loss 为失电子的元素。fromVal、toVal 是反应前后化合价。' +
+  'anchor 和 to 分别精确定位同一反应物、产物中的同种元素（可用 span 和 yRange，仅框元素符号，不含上方化合价或下方箭头）。元素多次出现时可给 occurrence:[左侧第几次,右侧第几次]，从 1 开始。笔迹不清时省略定位，仍须提供完整 redox 供下方重画。'
 
 const interval = (v) => Array.isArray(v) && v.length === 2 && v.every(Number.isFinite) && v[0] < v[1]
 const fraction = (v) => interval(v) && v[0] >= 0 && v[1] <= 1
@@ -84,7 +90,7 @@ function visual(type, b) {
 const tones = new Map([
   ['root', 'red'], ['consequence', 'red'], ['correct', 'green'], ['reasoning', 'blue'], ['conclusion', 'green'],
 ])
-const actions = ['label', 'circle', 'underline', 'strike', 'connect', 'path', 'write', 'diagram', 'graph']
+const actions = ['redox', 'label', 'circle', 'underline', 'strike', 'connect', 'path', 'write', 'diagram', 'graph']
 const sides = ['above', 'below', 'left', 'right']
 function boardText(value, limit, format) {
   if (typeof value === 'string' && value.trim() && value.length <= limit && !/!\[|\]\(|<img\b/i.test(value))
@@ -100,6 +106,15 @@ export function boardActions(raw, { maps, counts, page: current }, format) {
     const { type, page = current } = v
     if (!counts.has(page)) continue
     const boxes = maps.get(page)
+    if (type === 'redox') {
+      const reaction = redoxDiagram(v)
+      if (!reaction) continue
+      const links = [v.gain, v.loss].map((c) => ({ anchor: anchor(c.anchor, boxes), to: anchor(c.to, boxes) }))
+      if (links.every(({ anchor, to }) => anchor && to && anchor[0] < to[0])) reaction.links = links
+      board.push({ type, page, count: counts.get(page), role: 'reasoning', tone: 'blue', reaction })
+      if (board.length === 24) break
+      continue
+    }
     const source = anchor(v.anchor ?? v, boxes)
     const to = type === 'connect' ? anchor(v.to, boxes) : undefined
     if (!source && !['write', 'diagram', 'graph'].includes(type)) continue
@@ -163,7 +178,9 @@ export function workBlocks(raw, format) {
     .filter(Boolean)
 }
 
-function content({ text, block }) {
+function content({ text, block, reaction }) {
+  if (reaction) return reaction.equation + '，' + reaction.changes.map(({ element, values }) =>
+    element + ' ' + values.join('→')).join('，') + '，转移' + reaction.electrons + '个电子'
   return [text, block?.alt, block?.expression, block?.expressions?.join(', ')]
     .filter(Boolean)
     .join(' ')

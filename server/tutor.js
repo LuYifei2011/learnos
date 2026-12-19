@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { retrieveMaterials } from './retrieval.js'
 import { formatReactions } from './chemistry.js'
 import { projectAnnotations } from './draftAnnotations.js'
-import { boardTask, boardActions, teachingContext, workBlocks } from './teaching.js'
+import { boardTask, redoxTask, boardActions, teachingContext, workBlocks } from './teaching.js'
 import { optionTask, optionNotes } from './optionNotes.js'
 import { historyAt } from '../shared/ink.js'
 import { topicsOf, practiceTopics } from '../shared/topics.js'
@@ -574,7 +574,7 @@ export async function hint({
     (current.handwritten.length ? blankTask : '') +
     '用 reply 字段回答当前提问，Markdown 格式。' +
     (includeDraft
-      ? boardTask +
+      ? boardTask + (chemistry(item.subject) ? redoxTask : '') +
         '默认只追加新讲解，不重复板上内容。需要替换或订正原板书时设置 replaceBoard:true，重绘所涉及页全部需要保留的内容。'
       : '本轮不查看草稿，不写板书。') +
     (item.result
@@ -693,7 +693,7 @@ export async function grade({ item, config, core, ai, userId, topics, captures: 
     'uncertain=true 表示学生在交卷时不确定，即使答案正确也标记 review，并讲解判断依据或解题关键。返回 {correct:boolean|null,reasoningValid:boolean|null,mastery:"mastered"|"review"|"unknown",feedback:"具体依据、错因与改进建议"}。'
   const teaching =
     (captures.some((c) => c.layer === 'draft') || data.previousBoard?.length
-      ? boardTask
+      ? boardTask + (chemistry(item.subject) ? redoxTask : '')
       : '需要示范时可在空白草稿上加 board:[{type:"write",text:"关键推导，支持公式"}]。也可用 graph 的 block:{expression,x,y,alt} 或 diagram 的 block:{svg,alt} 画图。alt 只描述图上给定的信息，不透露待求结论。') +
     (choice && exact !== true ? optionTask : '') +
     '输出紧凑 JSON。已掌握时只用一句 feedback 写判断依据，省略板书和选项批注。需纠错时 feedback 只说明根本错因和下次如何自查，board 在原稿上演示必要的订正和推导，两者不重复。选择题界面已标明正确选项，避免在各区重复答案、完整排序或选项字母。previousBoard 和 previousTeaching 是助教演示，不能算作学生独立完成。'

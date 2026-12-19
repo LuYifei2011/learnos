@@ -2,9 +2,10 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ArrowRight } from 'lucide-react'
 import { strokeBounds } from './draftViewport'
 import { useDark } from './theme'
+import { Redox } from './Redox'
 import { Rich } from './Rich'
 import { buffer, drawStroke, pageBounds } from './inkHistory'
-import { layoutBoard } from './teacherLayout'
+import { layoutBoard, expandBridges } from './teacherLayout'
 import './teacherBoard.css'
 
 // An integral alpha mask makes every "would this cover handwriting?" test
@@ -16,12 +17,17 @@ function handwriting(strokes, fit, width, origin, dark) {
   const scale = Math.min(1, 1536 / Math.max(width, height))
   const canvas = buffer(Math.ceil(width * scale), Math.ceil(height * scale))
   const ctx = canvas.getContext('2d')
-  const ranges = []
+  const boxes = []
   for (const stroke of strokes) {
     drawStroke(ctx, stroke, fit * scale, dark, Infinity, undefined, origin)
     if (stroke.tool === 'eraser') continue
-    const { top, bottom } = strokeBounds(stroke)
-    ranges.push([(top - origin.top) * fit, (bottom - origin.top) * fit])
+    const { left, top, right, bottom } = strokeBounds(stroke)
+    boxes.push([
+      (left - origin.left) * fit,
+      (top - origin.top) * fit,
+      (right - origin.left) * fit,
+      (bottom - origin.top) * fit,
+    ])
   }
   const w = canvas.width,
     h = canvas.height
@@ -45,7 +51,8 @@ function handwriting(strokes, fit, width, origin, dark) {
   return {
     canvas,
     scale,
-    ranges,
+    boxes,
+    ranges: boxes.map((box) => [box[1], box[3]]),
     top: bottom ? top / scale : 0,
     bottom: bottom / scale,
     occupied([left, top, right, bottom]) {
@@ -120,7 +127,8 @@ function Marks({ item }) {
   )
 }
 
-export function TeacherBoard({ entries, strokes, fit, width, left, top: paperTop, onBounds }) {
+export function TeacherBoard({ entries: steps, strokes, fit, width, left, top: paperTop, onBounds }) {
+  const entries = useMemo(() => expandBridges(steps), [steps])
   const root = useRef()
   const [sizes, setSizes] = useState([])
   const dark = useDark()
@@ -128,7 +136,7 @@ export function TeacherBoard({ entries, strokes, fit, width, left, top: paperTop
     () => handwriting(strokes, fit, width, { left, top: paperTop }, dark),
     [strokes, fit, width, left, paperTop, dark]
   )
-  const { items, top, bottom, gaps } = useMemo(
+  const { items, top, bottom, gaps, extra } = useMemo(
     () => layoutBoard(entries, sizes, fit, width, ink, left, paperTop),
     [entries, sizes, fit, width, ink, left, paperTop]
   )
@@ -153,8 +161,8 @@ export function TeacherBoard({ entries, strokes, fit, width, left, top: paperTop
     return () => observer.disconnect()
   }, [entries, width])
   useLayoutEffect(() => {
-    onBounds({ top, bottom, gaps })
-  }, [top, bottom, gaps, onBounds])
+    onBounds({ top, bottom, gaps, extra })
+  }, [top, bottom, gaps, extra, onBounds])
 
   return (
     <div className="teacher-board" aria-label="AI 板书" ref={root} style={{ '--teacher-width': width + 'px' }}>
@@ -168,7 +176,7 @@ export function TeacherBoard({ entries, strokes, fit, width, left, top: paperTop
             className="teacher-item"
             data-role={e.role}
             data-tone={e.tone}
-            data-type={e.type}
+            data-type={e.reaction ? 'redox' : e.type}
             data-source={e.source}
             data-teacher-index={i}
             key={i}
@@ -184,9 +192,11 @@ export function TeacherBoard({ entries, strokes, fit, width, left, top: paperTop
                 <Rich text={e.text} blocks={e.block ? [e.block] : undefined} />
               </div>
             )}
-            {separate && (
+            {separate && (!e.reaction || e.side === 'above') && (
               <div className="teacher-separate" style={position} data-measure={!item.detached || undefined}>
-                {e.standalone ? (
+                {e.reaction ? (
+                  <Redox reaction={e.reaction} />
+                ) : e.standalone ? (
                   <Rich text={e.standalone} />
                 ) : (
                   <>

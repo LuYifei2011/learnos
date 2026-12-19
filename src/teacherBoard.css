@@ -82,3 +82,80 @@
   visibility: hidden;
   pointer-events: none;
 }
+
+.teacher-item[data-type='redox'] .teacher-separate {
+  border: 0;
+  padding: 0;
+}
+.redox {
+  position: relative;
+  width: max-content;
+  padding: 62px 24px 48px;
+  font: 1.25em/1.35 'Times New Roman', serif;
+  white-space: pre;
+  color: var(--text);
+}
+.redox > span,
+.redox-equals {
+  display: inline-block;
+  position: relative;
+}
+.redox-equals {
+  min-width: 1.6em;
+  text-align: center;
+}
+.redox :is(sub, sup) {
+  font-size: 0.68em;
+  line-height: 0;
+}
+.redox small {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: 100%;
+  font-size: 0.72em;
+  color: var(--blue);
+}
+.redox-rail {
+  position: absolute;
+  color: var(--blue);
+  height: 16px;
+  border: 1.7px solid currentColor;
+  font-size: 0.8em;
+}
+.redox-rail.gain {
+  top: 25px;
+  border-bottom: 0;
+}
+.redox-rail.loss {
+  bottom: 25px;
+  border-top: 0;
+}
+.redox-rail::after {
+  content: '';
+  position: absolute;
+  right: -4px;
+  width: 7px;
+  height: 7px;
+  border: solid currentColor;
+  border-width: 0 1.7px 1.7px 0;
+}
+.redox-rail.gain::after {
+  bottom: 0;
+  transform: rotate(45deg);
+}
+.redox-rail.loss::after {
+  top: 0;
+  transform: rotate(225deg);
+}
+.redox-rail > span {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+}
+.redox-rail.gain > span {
+  bottom: calc(100% + 2px);
+}
+.redox-rail.loss > span {
+  top: calc(100% + 2px);
+}

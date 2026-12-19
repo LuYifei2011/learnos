@@ -10,6 +10,24 @@ const expand = ([x, y, r, b], n) => [x - n, y - n, r + n, b + n]
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x))
 const segment = (a, b) => union([...a, ...a], [...b, ...b])
 
+export const valence = (n) => (n > 0 ? '+' + n : String(n).replace('-', '−'))
+
+// Keep the reaction as one saved teaching step. Only the layout engine
+// needs two individually measured labels and four handwriting anchors.
+export function expandBridges(entries) {
+  return entries.flatMap((entry) => {
+    if (entry.type !== 'redox') return entry
+    const { changes, electrons, links } = entry.reaction
+    return changes.map(({ values }, i) => ({
+      ...entry,
+      ...links?.[i],
+      type: 'connect',
+      side: i ? 'below' : 'above',
+      text: values.map(valence).join(' → ') + '，' + (i ? '失' : '得') + ' $' + electrons + 'e^-$',
+    }))
+  })
+}
+
 // Place a measured label outside the requested edge of a rectangle.
 function beside(r, [w, h], side, width, distance, shift = 0) {
   const pos = [center(r, 0) - w / 2, center(r, 1) - h / 2]
@@ -22,17 +40,17 @@ function beside(r, [w, h], side, width, distance, shift = 0) {
 
 // A cut must be clear across the whole sheet. Protect the full span of a
 // stroke, diagram, or link, including whitespace between its two anchors.
-function rowsFor(items, ink) {
+function rowsFor(items, ink, clearance = 12) {
   const ranges = [...(ink.ranges ?? [[ink.top, ink.bottom]])]
   for (const item of items) {
     if (!item.a) continue
-    const box = item.b ? union(item.a, item.b) : item.a
+    const box = item.span
     ranges.push([box[1], box[3], item])
   }
   const rows = []
   for (const [top, bottom, item] of ranges.sort((a, b) => a[0] - b[0])) {
     let row = rows.at(-1)
-    if (!row || top - row.bottom >= 12) {
+    if (!row || top - row.bottom >= clearance) {
       row = { top, bottom, items: [] }
       rows.push(row)
     } else row.bottom = Math.max(row.bottom, bottom)
@@ -63,45 +81,39 @@ export function layoutBoard(entries, sizes, fit, width, ink, left = 0, top = 0) 
     size: sizes[i] ?? [0, 0],
     lines: [],
   }))
-  const rows = rowsFor(items, ink)
-  const gaps = []
-  let shift = 0,
-    start = ink.top,
-    end = -Infinity
-  for (const [i, row] of rows.entries()) {
-    // First try the remaining whitespace, then allow this row to grow at
-    // either edge. Only the actual shortfall moves subsequent handwriting.
-    const above = end - shift + 3
-    const below = (rows[i + 1]?.top ?? Infinity) - 3
-    if (!row.items.length && row.top >= above) {
-      end = row.bottom + shift
-      continue
+  // A reaction is indivisible. Both bridges must bind to the same row.
+  for (const item of items) {
+    if (item.a) item.span = item.b ? union(item.a, item.b) : item.a
+    if (item.a && item.entry.reaction && ink.boxes) {
+      // Keep nearby superscripts attached when the local gutter is thin.
+      for (const box of ink.boxes) {
+        if (box[3] - box[1] > 20) continue
+        if ([item.a, item.b].some((a) => box[0] < a[2] && box[2] > a[0] && box[3] < a[1] && box[3] >= a[1] - 8))
+          item.span[1] = Math.min(item.span[1], box[1])
+      }
     }
-    let placed = placeRow(row, ink, width, above, below)
-    if (placed.missing && rows.length > 1) {
-      const expanded = placeRow(row, ink, width, -Infinity, Infinity)
-      if (expanded.missing < placed.missing) placed = expanded
+    if (item.entry.reaction && item.side === 'below') {
+      const upper = items[item.index - 1]
+      if (!upper.span || !item.span || !sameEquation(upper, item)) {
+        upper.a = item.a = undefined
+      } else upper.span = item.span = union(upper.span, item.span)
     }
-    const add = Math.ceil(above - placed.top)
-    if (i && add > 0) {
-      gaps.push({ at: (rows[i - 1].bottom + row.top) / 2, height: add })
-      shift += add
-    }
-    for (const item of placed.items) {
-      translate(item, shift)
-      items[item.index] = item
-    }
-    start = Math.min(start, placed.top + shift)
-    end = placed.bottom + shift
   }
-  end = Math.max(end, ink.bottom + shift)
+  const { gaps, top: start, bottom, placed, extra } = packRows(rowsFor(items, ink), ink, width)
+  for (const item of placed) items[item.index] = item
+  let end = bottom
   for (const item of items) {
     // The alternate may include the original symbols or a longer formula.
     // Its dimensions must not influence whether the inline version fits.
     if (!item.text && (item.type !== 'connect' || !item.lines.length)) {
+      if (item.entry.reaction && item.side === 'below') {
+        item.detached = true
+        item.box = [0, 0, 0, 0]
+        continue
+      }
       const [, , w, h] = item.size
       const [tw, th] = w && h ? [w, h] : item.size
-      item.detached = !!item.a && (tw > 0 || item.type === 'connect')
+      item.detached = item.type === 'connect' || (!!item.a && tw > 0)
       if (tw && th) {
         end += 9
         item.text = [12, end, 12 + tw, end + th]
@@ -111,10 +123,138 @@ export function layoutBoard(entries, sizes, fit, width, ink, left = 0, top = 0) 
     }
     item.box ??= item.text ?? [0, 0, 0, 0]
   }
-  return { items, gaps, top: Math.floor(start), bottom: Math.ceil(end) }
+  return { items, gaps, extra, top: Math.floor(start), bottom: Math.ceil(end) }
 }
 
-function placeRow(row, ink, width, above, below) {
+function sameEquation(upper, lower) {
+  const boxes = [upper.a, upper.b, lower.a, lower.b]
+  const ys = boxes.map((box) => center(box, 1))
+  const height = Math.max(...boxes.map((box) => box[3] - box[1]))
+  return (
+    Math.max(...ys) - Math.min(...ys) <= Math.max(14, height) &&
+    Math.max(upper.a[0], lower.a[0]) < Math.min(upper.b[2], lower.b[2])
+  )
+}
+
+function better(candidate, current) {
+  return (
+    candidate.unrouted < current.unrouted ||
+    (candidate.unrouted === current.unrouted && candidate.missing < current.missing)
+  )
+}
+
+function packRows(rows, ink, width, column) {
+  const gaps = [],
+    placed = []
+  let shift = 0,
+    top = ink.top,
+    end = -Infinity,
+    missing = 0,
+    unrouted = 0,
+    extra = 0
+  for (const [i, row] of rows.entries()) {
+    const above = end - shift + 3
+    const below = (rows[i + 1]?.top ?? Infinity) - 3
+    let layout = placeRow(row, ink, width, above, below, column)
+    if (layout.missing && rows.length > 1) {
+      const expanded = placeRow(row, ink, width, -Infinity, Infinity, column)
+      if (better(expanded, layout)) layout = expanded
+    }
+    if (!column && ink.boxes && layout.unrouted) {
+      const local = splitColumns(row, ink, width)
+      if (local && better(local, layout)) layout = local
+    }
+    const add = Math.ceil(above - layout.top)
+    if (i && add > 0) {
+      gaps.push({ at: (rows[i - 1].bottom + row.top) / 2, height: add, ...column })
+      shift += add
+    }
+    // Column offsets end at the bottom of this row. Don't count their
+    // whitespace again when moving the following full-width row.
+    extra = Math.max(extra, shift + (layout.extra ?? 0))
+    if (layout.gaps) gaps.push(...layout.gaps)
+    for (const item of layout.items) {
+      translate(item, shift)
+      placed.push(item)
+    }
+    top = Math.min(top, layout.top + shift)
+    end = layout.bottom + shift
+    missing += layout.missing
+    unrouted += layout.unrouted
+  }
+  return { placed, gaps, extra, top, bottom: Math.max(end, ink.bottom + shift), missing, unrouted }
+}
+
+// An unrelated calculation to the right may fill the entire horizontal
+// gutter. Look for vertical seams through this row only. No seam may cut
+// through a stroke, a diagram or the span of a pair of linked elements.
+function splitColumns(row, ink, width) {
+  const boxes = ink.boxes.filter((b) => b[1] <= row.bottom && b[3] >= row.top)
+  const spans = boxes.concat(row.items.map((item) => item.span)).sort((a, b) => a[0] - b[0])
+  const edges = [0]
+  let right = spans[0][2]
+  for (const box of spans) {
+    if (box[0] - right >= 14) edges.push((box[0] + right) / 2)
+    right = Math.max(right, box[2])
+  }
+  edges.push(width)
+  const result = { items: [], gaps: [], top: row.top, bottom: row.bottom, missing: 0, unrouted: 0, extra: 0 }
+  for (let i = 1; i < edges.length; i++) {
+    const left = edges[i - 1],
+      right = edges[i]
+    const inside = (box) => center(box, 0) >= left && center(box, 0) < right
+    const items = row.items.filter((item) => inside(item.span))
+    if (!items.length) continue
+    const ranges = boxes.filter(inside).map((b) => [b[1], b[3]])
+    const local = { ...ink, ranges, top: row.top, bottom: row.bottom }
+    const rows = rowsFor(items, local, items.some((item) => item.type === 'connect') ? 4 : 12)
+    const packed = packRows(rows, local, width, { left, right, until: row.bottom + 1 })
+    result.extra = Math.max(result.extra, packed.extra)
+    result.top = Math.min(result.top, packed.top)
+    result.bottom = Math.max(result.bottom, packed.bottom)
+    result.missing += packed.missing
+    result.unrouted += packed.unrouted
+    result.items.push(...packed.placed)
+    result.gaps.push(...packed.gaps)
+  }
+  if (result.items.length === row.items.length) return result
+}
+
+// Slice only the final composited image, so erasing, replay and snapshots
+// stay in paper coordinates. Local offsets stop at their row's lower edge.
+export function paintGaps(ctx, source, ratio, gaps) {
+  const { width, height } = source
+  const px = (n) => Math.round(n * ratio)
+  const edges = new Set([0, width])
+  for (const gap of gaps)
+    if (gap.until != null) {
+      edges.add(px(gap.left))
+      edges.add(px(gap.right))
+    }
+  let x = 0
+  for (const end of [...edges].sort((a, b) => a - b)) {
+    if (end <= x) continue
+    const offsets = []
+    for (const gap of gaps) {
+      if (gap.until != null) {
+        if (x < px(gap.left) || x >= px(gap.right)) continue
+        offsets.push([px(gap.until), -gap.height])
+      }
+      offsets.push([px(gap.at), gap.height])
+    }
+    let y = 0,
+      shift = 0
+    offsets.push([height, 0])
+    for (const [bottom, delta] of offsets.sort((a, b) => a[0] - b[0])) {
+      if (bottom > y) ctx.drawImage(source, x, y, end - x, bottom - y, x, y + px(shift), end - x, bottom - y)
+      shift += delta
+      y = bottom
+    }
+    x = end
+  }
+}
+
+function placeRow(row, ink, width, above, below, column) {
   const occupied = []
   let extent = [0, row.top, width, row.bottom]
   const items = row.items.map((item) => ({ ...item, lines: [] })).sort((a, b) => a.index - b.index)
@@ -125,7 +265,7 @@ function placeRow(row, ink, width, above, below) {
     return r
   }
   function clear(r) {
-    if (r[0] < 0 || r[2] > width || r[1] < above || r[3] > below) return false
+    if (r[0] < (column?.left ?? 0) || r[2] > (column?.right ?? width) || r[1] < above || r[3] > below) return false
     if (occupied.some((b) => overlap(b, r))) return false
     const t = Math.max(r[1], row.top),
       b = Math.min(r[3], row.bottom)
@@ -162,9 +302,9 @@ function placeRow(row, ink, width, above, below) {
 
   // Prefer a short, direct label. On a crowded page, try local whitespace
   // on neighboring sides before extending the page above or below the ink.
-  for (const item of items) {
+  function label(item) {
     const { side, a, size, type } = item
-    if (!a || !size[0] || type === 'connect') continue
+    if (!a || !size[0] || type === 'connect') return
     const bounds = footprint(a)
     let best
     for (const s of sides) {
@@ -183,7 +323,7 @@ function placeRow(row, ink, width, above, below) {
         }
       }
     }
-    if (!best) continue
+    if (!best) return
     const { r, d, s, pointer, p, q } = best
     if (pointer) line(item, [p, q], false, true)
     item.text = reserve(item, r)
@@ -196,11 +336,29 @@ function placeRow(row, ink, width, above, below) {
     }
   }
 
-  function ports(a, side, gap) {
+  // A handwritten oxidation number belongs to the atom immediately below.
+  // When necessary, start above that superscript instead of crossing it.
+  function aboveSymbol(a) {
+    let y = footprint(a)[1]
+    const maxHeight = Math.min(28, Math.max(12, a[3] - a[1]))
+    for (const box of [...(ink.boxes ?? []), ...outlines.values()]) {
+      if (
+        box[1] < row.top - 7 ||
+        box[1] >= y ||
+        box[1] < a[1] - maxHeight ||
+        box[3] < a[1] - 10 ||
+        box[3] > center(a, 1)
+      )
+        continue
+      if (box[0] < a[2] && box[2] > a[0]) y = box[1]
+    }
+    return y
+  }
+  function ports(a, side, gap, lift) {
     const i = axis(side)
     return [0.5, 0.22, 0.78].map((t) => {
       const p = [a[0] + t * (a[2] - a[0]), a[1] + t * (a[3] - a[1])]
-      p[i] = footprint(a)[edge(side)] + sign(side) * gap
+      p[i] = (lift ?? footprint(a)[edge(side)]) + sign(side) * gap
       return p
     })
   }
@@ -217,11 +375,13 @@ function placeRow(row, ink, width, above, below) {
     for (const s of order) {
       const i = axis(s),
         dir = sign(s)
+      const y1 = s === 'above' && item.entry.reaction ? aboveSymbol(a) : undefined
+      const y2 = s === 'above' && item.entry.reaction ? aboveSymbol(b) : undefined
       for (const d of [14, 9, 7, 6, 24, 36, 48, 60]) {
         const gap = d === 6 ? 2 : d < 14 ? 2.5 : 5
         const padding = d === 6 ? 1 : 2
-        const starts = ports(a, s, gap),
-          ends = ports(b, s, gap)
+        const starts = ports(a, s, gap, y1),
+          ends = ports(b, s, gap, y2)
         const base = dir < 0 ? Math.min(starts[0][i], ends[0][i]) : Math.max(starts[0][i], ends[0][i])
         const rail = base + d * dir
         if (!i && (rail < 4 || rail > width - 4)) continue
@@ -241,16 +401,44 @@ function placeRow(row, ink, width, above, below) {
       }
     }
   }
-  for (const item of items) {
-    if (item.type !== 'connect' || !item.a || !item.b) continue
-    const route = bridge(item)
-    if (!route) continue
-    line(item, route.points, true)
-    if (route.text) item.text = reserve(item, route.text)
+  // Only small oxidation numbers attached to an endpoint may precede a
+  // bridge. Ordinary captions and corrections must fit around the routes.
+  const links = items
+    .filter((item) => item.type === 'connect')
+    .sort((a, b) => Number(!!b.entry.reaction) - Number(!!a.entry.reaction))
+  const numbers = new Set(
+    items.filter(
+      (item) =>
+        item.type === 'label' &&
+        item.size[0] < 40 &&
+        links.some((link) => String(link.a) === String(item.a) || String(link.b) === String(item.a))
+    )
+  )
+  for (const item of numbers) label(item)
+  function route(item) {
+    const path = bridge(item)
+    if (!path) return false
+    line(item, path.points, true)
+    if (path.text) item.text = reserve(item, path.text)
+    return true
   }
-
-  const missing = items.filter((item) =>
-    item.type === 'connect' ? !item.lines.length : item.size[0] && !item.text
-  ).length
-  return { items, missing, top: extent[1], bottom: extent[3] }
+  for (const item of links) {
+    if (!item.entry.reaction) {
+      route(item)
+      continue
+    }
+    if (item.side !== 'above') continue
+    const partner = links.find((other) => other.entry.reaction === item.entry.reaction && other.side === 'below')
+    const before = occupied.length,
+      bounds = extent
+    if (partner && route(item) && route(partner)) continue
+    occupied.length = before
+    extent = bounds
+    item.lines = []
+    item.text = item.box = undefined
+  }
+  for (const item of items) if (!numbers.has(item)) label(item)
+  const unrouted = links.filter((item) => !item.lines.length).length
+  const missing = unrouted + items.filter((item) => item.type !== 'connect' && item.size[0] && !item.text).length
+  return { items, missing, unrouted, top: extent[1], bottom: extent[3] }
 }

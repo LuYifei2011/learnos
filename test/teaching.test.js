@@ -195,3 +195,45 @@ test('the cause can be reviewed before the related corrections, derivation and f
   assert.equal(derivation.entries.at(-1).standalone, '溴分子得电子生成溴离子')
   assert.equal(full.entries.at(-1).text, '溴的氧化性更强')
 })
+
+test('a missing ink reference preserves both changes in a balanced redox diagram', () => {
+  const redox = {
+    type: 'redox',
+    equation: 'Br₂ + 2KI = 2KBr + I₂',
+    electrons: 2,
+    gain: { element: 'Br', fromVal: 0, toVal: -1, anchor: 'R1', to: 'R3' },
+    loss: { element: 'I', fromVal: -1, toVal: 0, anchor: 'R2', to: 'R4' },
+  }
+  const refs = new Map([
+    ['R1', [20, 30, 35, 55]],
+    ['R2', [90, 30, 99, 55]],
+    ['R3', [160, 30, 177, 55]],
+  ])
+  const targets = { page: 1, maps: new Map([[1, refs]]), counts: new Map([[1, 10]]) }
+  const [fallback] = boardActions([redox], targets)
+  assert.equal(fallback.reaction.links, undefined)
+  assert.equal(fallback.reaction.equation, 'Br2+2KI=2KBr+I2')
+  assert.deepEqual(
+    fallback.reaction.changes.map((c) => c.indices),
+    [
+      [0, 10],
+      [6, 13],
+    ]
+  )
+  refs.set('R4', [253, 30, 266, 55])
+  const [inline] = boardActions([redox], targets)
+  assert.deepEqual(
+    inline.reaction.links.map((link) => link.to),
+    [refs.get('R3'), refs.get('R4')]
+  )
+  assert.equal(
+    boardActions(
+      [
+        { ...redox, electrons: 1 },
+        { ...redox, equation: 'Br2 + KI = KBr + I2' },
+      ],
+      targets
+    ).length,
+    0
+  )
+})

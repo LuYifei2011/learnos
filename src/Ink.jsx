@@ -33,6 +33,7 @@ import { useDraftViewport } from './useDraftViewport'
 import { collectSamples, fitCircle } from './pen'
 import { anchorStroke, questionPlacement } from './questionInk'
 import { Annotations, Working } from './DraftReview'
+import { paintGaps } from './teacherLayout'
 import { TeacherBoard } from './TeacherBoard'
 import { boardTurns, boardEntries, boardStages } from '../shared/boardHistory'
 import { resolveLegacyMarks } from './inkHistory'
@@ -485,7 +486,7 @@ export function Ink({
     if (lesson) {
       // Only inserted whitespace grows the ink surface. The independent
       // explanation below it remains in HTML, outside the raster buffer.
-      if (gaps) layout.height += gaps.reduce((n, gap) => n + gap.height, 0)
+      layout.height += extents?.extra ?? 0
       const top = Math.min(trim.top * fit, extents?.top ?? 0)
       layout.maxWidth = 'none'
       layout.overflow = 'visible'
@@ -501,23 +502,8 @@ export function Ink({
     const live = stroke === current.current?.stroke && current.current?.live
     if (!extend || !live) {
       ctx.clearRect(0, 0, canvas.width, canvas.height)
-      if (gaps?.length) {
-        // Split the composited image, never the journal. Erasers and native
-        // masks have already been applied at the original coordinates.
-        const ratio = pixelScale.current / fit
-        let start = 0, shift = 0
-        function drawUntil(end) {
-          const height = end - start
-          const y = start + Math.round(shift * ratio)
-          if (height > 0) ctx.drawImage(cached.current, 0, start, canvas.width, height, 0, y, canvas.width, height)
-          start = end
-        }
-        for (const gap of gaps) {
-          drawUntil(Math.round(gap.at * ratio))
-          shift += gap.height
-        }
-        drawUntil(canvas.height)
-      } else ctx.drawImage(cached.current, 0, 0)
+      if (gaps?.length) paintGaps(ctx, cached.current, pixelScale.current / fit, gaps)
+      else ctx.drawImage(cached.current, 0, 0)
       if (live) {
         live.drawn = 0
         const view = renderedOrigin.current
