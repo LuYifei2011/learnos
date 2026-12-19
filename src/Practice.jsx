@@ -57,6 +57,7 @@ import { isMistake } from '../shared/study'
 import { hasAnswer, hasInk, missingChoice } from '../shared/worksheet'
 import { api, requestId } from './api'
 import { Attachments } from './Attachments'
+import { ReferencePicker, useDraftReferences } from './DraftReferences'
 import { OriginalSheet, isCurrentSelection, RegionPreview, restoreSelection } from './DraftRegion'
 import { QuestionExcerpt } from './QuestionExcerpt'
 import { QuestionReading, measureChoices } from './QuestionReading'
@@ -292,7 +293,7 @@ function DraftToggle({ attach, setAttach, disabled }) {
   )
 }
 
-function Tutor({ showOriginal, order, item, scene, active, send, sending, busy, attach, setAttach, inputRef, openBoard, composer, region, clearRegion }) {
+function Tutor({ notes, pin, insert, showOriginal, order, item, scene, active, send, sending, busy, attach, setAttach, inputRef, openBoard, composer, region, clearRegion }) {
   const { message, setMessage, files } = composer
   const locked = busy || sending || files.uploading
   const bottom = useRef()
@@ -362,6 +363,12 @@ function Tutor({ showOriginal, order, item, scene, active, send, sending, busy, 
               <Attachments attachments={pair.attachments} />
             </div>
             <Content text={pair.reply} />
+            <div className="reply-notes">
+              <button type="button" aria-pressed={notes.pin?.source === pair.requestId} onClick={() => pin(pair.requestId)}>
+                {notes.pin?.source === pair.requestId ? '取消固定' : '固定提示'}
+              </button>
+              <button type="button" onClick={() => insert(pair)}>插入参考层</button>
+            </div>
             <BoardLinks order={order} board={pair.board} open={(page) => openBoard(pair.requestId, page)} />
           </div>
         ))}
@@ -805,6 +812,8 @@ export function Practice({
   const draft = useDraft(item, blocking || !!modal, submitted)
   const { state, status, events, update } = draft
   const { order } = useMemo(() => draftBook(events), [events])
+  const notes = useDraftReferences(session, item, events, notify)
+  const [reference, insert] = useState()
   const draftRef = useRef()
   const questionRef = useRef()
   const boards = useRef([])
@@ -1552,7 +1561,10 @@ export function Practice({
                 </DraftWindow>
               )}
               <DraftWindow {...windows} name="chat" label="AI 助教" hidden={!chatVisible}>
-                <Tutor order={order} showOriginal={showOriginal}
+                <Tutor notes={notes} insert={insert} pin={source => {
+                  notes.toggle(source)
+                  if (notes.pin?.source !== source) openTab('draft')
+                }} order={order} showOriginal={showOriginal}
                   {...{ item, scene, send, busy, attach, setAttach, openBoard, composer, region }}
                   clearRegion={() => chooseRegion(null)}
                   active={chatVisible}
@@ -1565,6 +1577,7 @@ export function Practice({
             <DraftWindow {...windows} name="draft" label="草稿纸" floating={questionExpanded && canFloat} hidden={!draftVisible}>
               <Ink
                 layer="draft"
+                notes={notes}
                 drawings={draft.drawings}
                 annotations={result?.annotations}
                 work={result?.work}
@@ -1614,6 +1627,12 @@ export function Practice({
         save={saveCorrection} onClose={() => setModal('')} />}
       {modal === 'cause' && <CauseEditor cause={item.result.cause} value={item.attribution}
         save={saveAttribution} onClose={() => setModal('')} />}
+      {reference && <ReferencePicker pair={reference} close={() => insert(null)} add={(source, part) => {
+        if (notes.add(source, part, draftRef.current.page)) {
+          insert(null)
+          openTab('draft')
+        }
+      }} />}
       {original && <OriginalSheet events={events} selection={original.draftSelection}
         number={original.draftNumber} close={() => showOriginal(null)} />}
       {modal === 'excerpt' && <QuestionExcerpt sheet={sheet} events={events} drawings={draft.drawings}

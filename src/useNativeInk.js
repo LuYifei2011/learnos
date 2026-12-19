@@ -18,6 +18,7 @@ if (window.webkit?.messageHandlers?.learnOSInk) {
     else if (distance) session?.scroll(distance)
     else session?.save()
   }
+  window.learnOSReferencePosition = (token, x, y, zoom) => sessions.get(token)?.position(x, y, zoom)
   window.learnOSQuestionGesture = (token, detail) => sessions.get(token)?.gesture(detail)
 }
 
@@ -83,6 +84,13 @@ function track(board, tools, current, post, fail, onVisibility) {
         if (owner) update.raiseOnTouch = true
       }
     }
+    const layer = board.parentElement?.querySelector(':scope > .reference-layer')
+    if (layer && !hidden) {
+      const cards = [...layer.querySelectorAll('.reference-card')].map(rect)
+      update.windows = [...(update.windows ?? []), ...cards]
+      update.referenceCount = cards.length
+      update.trackPaper = layer.hasAttribute('data-track-paper')
+    }
     const content = board.parentElement?.querySelector(':scope > .ink-content')
     if (content?.closest('.ink-instant')) update.exclusions = questionExclusions(content)
     const state = JSON.stringify(update)
@@ -102,7 +110,7 @@ function track(board, tools, current, post, fail, onVisibility) {
   const resize = new ResizeObserver(refresh)
   for (const element of [board, tools, panel, document.body]) if (element) resize.observe(element)
   const observer = new MutationObserver(refresh)
-  observer.observe(document.body, { subtree: true, childList: true, attributeFilter: ['hidden', 'class', 'open', 'inert', 'data-left'] })
+  observer.observe(document.body, { subtree: true, childList: true, attributeFilter: ['hidden', 'class', 'open', 'inert', 'data-left', 'data-track-paper'] })
   document.addEventListener('scroll', refresh, true)
   document.addEventListener('draft-window-move', refresh)
   // CSS transforms affect client rectangles without resizing the paper.
@@ -137,6 +145,7 @@ export function useNativeInk({ native, enabled, board, content, layer, page, log
   const capacityWarnings = useRef(new Map())
   const [failed, setFailed] = useState(null)
   const [mounted, setMounted] = useState(null)
+  const [referenceView, setReferenceView] = useState(null)
   const question = layer === 'question'
   // The first blank can expand and move later fields while the question
   // still fits in the same scrollport. Match Ink's child resize events too.
@@ -243,6 +252,10 @@ export function useNativeInk({ native, enabled, board, content, layer, page, log
       const flush = (automatic = false) => post('flush', { automatic }).then(accept)
       sessions.set(token, {
         flush, save: () => flush(true).catch(notify),
+        position: (x, y, scale) => {
+          if (!closed && scale > 0 && [x,y,scale].every(Number.isFinite))
+            setReferenceView({ key, left: x + paper.left, top: y + paper.top, scale })
+        },
         raise: () => node.closest('.draft-window.window-draft:not([hidden])')?.dispatchEvent(new Event('draft-window-focus')),
         tap: ([x, y]) => question && content.current && tapQuestion(content.current, x, y, req),
         scroll: dy => node.closest('.question-scroll')?.scrollBy(0, dy),
@@ -279,11 +292,12 @@ export function useNativeInk({ native, enabled, board, content, layer, page, log
       tracking.current?.stop()
       tracking.current = null
       setMounted(null)
+      setReferenceView(null)
       const done = remove(post, question).then(result => { if (!sketch) return accept(result) })
       removals.add(done)
       closing.current = done.catch(notify).finally(() => removals.delete(done))
     }
   }, [active, ready, sketch, item, key, layer, page, transfer, questionLayout, toolbarSlot, board, content])
   const present = active && mounted?.key === key
-  return { active, tools, backdrop: present ? mounted.backdrop : null, covered: present && mounted.visible && layer === 'draft' }
+  return { active, tools, view: referenceView?.key === key ? referenceView : null, backdrop: present ? mounted.backdrop : null, covered: present && mounted.visible && layer === 'draft' }
 }

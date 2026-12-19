@@ -1,0 +1,76 @@
+.reply-notes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 6px 0;
+}
+.reply-notes button {
+  border-radius: 8px;
+  padding: 8px 10px;
+  background: var(--soft);
+  color: var(--secondary);
+  font-size: var(--type-13);
+}
+.reply-notes button:is(:hover,[aria-pressed=true]) {
+  color: var(--blue);
+  background: var(--tint);
+}
+.reference-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 3;
+  isolation: isolate;
+}
+.reference-card {
+  position: absolute;
+  background: var(--surface);
+  box-shadow: 0 4px 14px #25345124;
+  border: 1px solid var(--stroke);
+  border-radius: 14px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  pointer-events: auto;
+}
+.reference-bar {
+  display: flex;
+  background: var(--tint);
+  color: var(--blue);
+  flex: none;
+}
+.reference-card[data-pin] .reference-bar {
+  color: var(--text);
+  background: color-mix(in srgb, var(--surface), #f8b933 30%);
+}
+.reference-bar button {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 36px;
+  min-width: 33px;
+  color: inherit;
+  gap: 4px;
+  font-size: var(--type-13);
+}
+.reference-bar button:disabled { opacity: .4 }
+.reference-bar svg { width: 16px; height: 16px }
+.reference-grip {
+  flex: 1;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: grab;
+}
+.reference-content, .reference-preview {
+  padding: 10px 12px;
+  font-size: var(--type-14);
+  overflow: auto;
+  overscroll-behavior: contain;
+  line-height: 1.55;
+}
+.reference-preview { max-height: 46dvh }
+.reference-card .rich :is(p,ul,ol):last-child { margin-bottom: 0 }
+.reference-row { display:flex; align-items:center; gap:8px; flex-wrap: wrap }
+.reference-row small { flex: 1 0 100%; overflow-wrap: anywhere }

@@ -29,6 +29,7 @@ import { Annotations, Working } from './DraftReview'
 import { Brushes, Tool, toolNames, shapes, touchMode, useBrushes } from './InkBrushes'
 import { draftBook } from '../shared/ink'
 import { pageChange } from './draftBook'
+import { ReferenceMenu, ReferenceLayer } from './DraftReferences'
 import { DraftPages } from './DraftPages'
 import { draftRevision } from './draftThumbnails'
 import { DraftPaperButton, usePaperStyle, paperBackground } from './DraftPaper'
@@ -116,6 +117,7 @@ export function Ink({
   timeline,
   work,
   onAsk,
+  notes,
   onAskRegion,
   itemId,
   onCard,
@@ -158,6 +160,8 @@ export function Ink({
     ((readOnly || selection) && !replay ? (reviewPage ?? (book.order.includes(firstMarked) ? firstMarked : undefined)) : null) ??
     step?.page ??
     1
+  const cards = notes && !selection && !replay
+    ? [...(notes.pin ? [notes.pin] : []), ...notes.onPage(page)] : []
   const showReview = hasReview && !replay && annotated && (readOnly || !!selection)
   useLayoutEffect(() => {
     setCompass(null)
@@ -878,6 +882,8 @@ export function Ink({
             onPointerCancel={end}
             onLostPointerCapture={end}
           />
+          {cards.length > 0 && <ReferenceLayer {...{ notes, cards, width, height }}
+            view={inline.active && window.learnOSReferenceView ? inline.view : { left: origin.left, top: origin.top, scale: fit }} />}
           <svg className="ink-tip" aria-hidden="true" data-snapshot-ignore="" preserveAspectRatio="none">
             <path ref={tipPath} fill="none" strokeLinecap="round" />
           </svg>
@@ -903,6 +909,7 @@ export function Ink({
       </div>
       {draft && (
         <div className="ink-pages">
+          {cards.length > 0 && <ReferenceMenu {...{ notes, cards }} />}
           {navigable && (
             <div className="ink-navigation" role="group" aria-label={label + '视图'} title="滚轮平移，按住 Ctrl 或 ⌘ 滚动缩放">
               {drawable && <Tool icon={Hand} label="拖动平移" aria-pressed={viewport.hand} onClick={() => viewport.setHand(!viewport.hand)} />}

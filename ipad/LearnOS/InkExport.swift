@@ -70,7 +70,8 @@ enum InkExport {
             }
             // Only drafts have a horizontal inset. Their vertical extent
             // grows independently of the original page and archive origin.
-            let bottom = extendVertically ? max(height, ceil((drawing.bounds.maxY + 16) / 4096) * 4096) : height
+            let bottom = extendVertically && !drawing.bounds.isNull
+                ? max(height, ceil((drawing.bounds.maxY + 16) / 4096) * 4096) : height
             let paper = CGRect(x: -horizontalInset, y: 0, width: span, height: bottom)
             let strokes = drawing.strokes
             guard strokes.count <= maxStrokes else { throw Failure.tooLarge }

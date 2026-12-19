@@ -78,6 +78,7 @@ final class InkSession {
     private var prepared: Prepared?
     private var raiseOnTouch = false
     private var viewportScale: CGFloat = 1
+    private var positionQueued = false
     var isDrawing: Bool { surface.isDrawing }
 
     init(token: String, body: [String: Any], server: ServerAddress, browser: WKWebView, pickers: InkPickers) throws {
@@ -190,15 +191,42 @@ final class InkSession {
         if let style = body["paperStyle"] as? String { surface.setPaperStyle(style) }
         surface.toolbar.leftHanded = body["leftHanded"] as? Bool == true
         board.place(surface, frame: try rect(body["board"]), within: visible)
-        let windows = try (body["windows"] as? [[CGFloat]] ?? []).prefix(2).map { try rect($0) }
+        let windows = try (body["windows"] as? [[CGFloat]] ?? []).prefix(11).map { try rect($0) }
         raiseOnTouch = body["raiseOnTouch"] as? Bool == true
         board.uncover(windows)
+        if body["trackPaper"] as? Bool == true {
+            if surface.onViewportChange == nil {
+                surface.onViewportChange = { [weak self] in self?.queuePosition() }
+                queuePosition()
+            }
+        } else {
+            surface.onViewportChange = nil
+        }
         surface.setOnscreen(!board.isHidden)
         tools.place(surface.toolbar, frame: try rect(body["tools"]), within: try rect(body["toolClip"]).intersection(browser.frame))
-        tools.uncover(windows)
+        // Off-screen reference cards are clipped by the paper, not by the
+        // window. They must not leave holes in the native toolbar above it.
+        let cards = min(windows.count, max(0, body["referenceCount"] as? Int ?? 0))
+        tools.uncover(Array(windows.dropLast(cards)))
+    }
+
+    // Only pages with visible references need viewport notifications.
+    // Coalesce scroll and zoom callbacks before crossing the WebKit bridge.
+    private func queuePosition() {
+        guard !positionQueued else { return }
+        positionQueued = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.positionQueued = false
+            guard self.surface.onViewportChange != nil, let view = self.surface.paperViewport else { return }
+            self.browser?.callAsyncJavaScript("window.learnOSReferencePosition?.(token, x, y, zoom)",
+                arguments: ["token": self.token, "x": view.x, "y": view.y, "zoom": view.zoom / self.viewportScale],
+                in: nil, in: .page, completionHandler: nil)
+        }
     }
 
     func remove() {
+        surface.onViewportChange = nil
         timer?.cancel()
         backup()
         surface.setOnscreen(false)

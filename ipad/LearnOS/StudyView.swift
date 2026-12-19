@@ -56,7 +56,7 @@ final class StudyController: UIViewController, UIScrollViewDelegate, WKNavigatio
         }
         // Older question surfaces can't relay a pinch intercepted by PencilKit.
         browser.configuration.userContentController.addUserScript(WKUserScript(
-            source: "window.learnOSInstantInk = true; window.learnOSQuestionZoom = true; window.learnOSPaperStyle = true; window.learnOSDraftTransfer = true; window.learnOSLongDraft = true; window.learnOSTransform = true",
+            source: "window.learnOSInstantInk = true; window.learnOSQuestionZoom = true; window.learnOSPaperStyle = true; window.learnOSDraftTransfer = true; window.learnOSLongDraft = true; window.learnOSTransform = true; window.learnOSReferenceView = true",
             injectionTime: .atDocumentStart, forMainFrameOnly: true))
         NotificationCenter.default.addObserver(self, selector: #selector(backup),
             name: UIApplication.willResignActiveNotification, object: nil)

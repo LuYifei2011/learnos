@@ -106,6 +106,7 @@ final class InkSurface: UIView, PKCanvasViewDelegate, PKToolPickerObserver, UIGe
     }
 
     let toolbar = InkToolbar()
+    var onViewportChange: (() -> Void)?
     var onChange: ((PKDrawing) -> Void)?
     var onQuestionGesture: ((QuestionGesture) -> Void)?
     var onTap: ((CGPoint) -> Void)?
@@ -117,7 +118,11 @@ final class InkSurface: UIView, PKCanvasViewDelegate, PKToolPickerObserver, UIGe
         horizontalInset == 0 ? drawing : drawing.transformed(using: CGAffineTransform(translationX: -horizontalInset, y: 0))
     }
     var position: InkArchive.Position? {
-        guard kind == "draft", viewport != .zero, !drawing.strokes.isEmpty else { return nil }
+        guard !drawing.strokes.isEmpty else { return nil }
+        return paperViewport
+    }
+    var paperViewport: InkArchive.Position? {
+        guard kind == "draft", viewport != .zero else { return nil }
         return InkArchive.Position(x: canvas.contentOffset.x / canvas.zoomScale - horizontalInset,
                                    y: canvas.contentOffset.y / canvas.zoomScale, zoom: canvas.zoomScale)
     }
@@ -180,7 +185,8 @@ final class InkSurface: UIView, PKCanvasViewDelegate, PKToolPickerObserver, UIGe
         canvas.contentInsetAdjustmentBehavior = .never
         canvas.bounces = false
         canvas.bouncesZoom = false
-        paperLength = layer == "draft" ? max(height, drawing.bounds.maxY + 512, (position?.y ?? 0) + 1024) : height
+        let inkBottom = drawing.bounds.isNull ? 0 : drawing.bounds.maxY
+        paperLength = layer == "draft" ? max(height, inkBottom + 512, (position?.y ?? 0) + 1024) : height
         canvas.frame = CGRect(origin: .zero, size: CGSize(width: width, height: min(height, 8192)))
         canvas.contentSize = CGSize(width: page.width + 2 * horizontalInset, height: paperLength)
         canvas.drawingPolicy = .pencilOnly
@@ -359,6 +365,7 @@ final class InkSurface: UIView, PKCanvasViewDelegate, PKToolPickerObserver, UIGe
         guard kind == "draft" else { return }
         let offset = CGPoint(x: canvas.contentOffset.x - horizontalInset * canvas.zoomScale, y: canvas.contentOffset.y)
         paper.align(zoom: canvas.zoomScale, offset: offset)
+        onViewportChange?()
         guard backdrop.image != nil else { return }
         backdrop.frame = CGRect(x: -offset.x, y: -offset.y,
                                 width: page.width * canvas.zoomScale, height: page.height * canvas.zoomScale)
