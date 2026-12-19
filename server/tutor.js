@@ -670,7 +670,7 @@ export async function hint({
   const board = includeDraft ? boardActions(response.board, targets, format) : []
   return {
     reply: format(response.reply),
-    ...(selection && { draftSelection: selection }),
+    ...(selection && { draftSelection: selection, draftNumber: current.order ? current.order.indexOf(selection.page) + 1 : selection.page }),
     ...(board.length ? { board, replaceBoard: response.replaceBoard === true } : {}),
   }
 }

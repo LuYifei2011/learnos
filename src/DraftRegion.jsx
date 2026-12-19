@@ -6,6 +6,8 @@ import { buffer, drawStroke, historyAt, visibleInk } from './inkHistory'
 import { useDraftViewport } from './useDraftViewport'
 import { draftBook, pageLabel } from '../shared/ink'
 import { lassoIndices, pasteInk } from './draftTransfer'
+import { originalStrokes, selectionView } from './draftOriginal'
+import { Transcription } from './Transcription'
 import { Modal } from './ui'
 import { useDark } from './theme'
 import './draftRegion.css'
@@ -82,7 +84,59 @@ function snapshot(strokes, region) {
   }
 }
 
-function DraftRegion({ book, page, log, strokes, close, onCard, onAsk, startLasso, paste, drawings, bridge }) {
+export function OriginalSheet({ events, selection, number, close }) {
+  const canvas = useRef(null)
+  const drag = useRef(null)
+  const dark = useDark()
+  const [size, setSize] = useState({ width: 0, height: 0 })
+  const { width, height } = size
+  const strokes = useMemo(() => originalStrokes(events, selection), [events, selection])
+  const focus = selectionView(selection, width, height)
+  const viewport = useDraftViewport(canvas, !!strokes, width + '/' + height, focus, drag)
+  const { view } = viewport
+  useLayoutEffect(() => {
+    if (!canvas.current) return
+    const observer = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect
+      setSize({ width, height })
+    })
+    observer.observe(canvas.current)
+    return () => observer.disconnect()
+  }, [])
+  useLayoutEffect(() => {
+    if (!strokes || !width || !height) return
+    const ratio = Math.min(devicePixelRatio || 1, 3, Math.sqrt(4_000_000 / (width * height)))
+    canvas.current.width = Math.round(width * ratio)
+    canvas.current.height = Math.round(height * ratio)
+    paint(canvas.current, strokes, view, ratio * view.scale, dark)
+  }, [strokes, width, height, view.left, view.top, view.scale, dark])
+  return <Modal wide title={'提问时的原稿' + (number ? ' · 第 ' + number + ' 页' : '')} onClose={close}>
+    {!strokes ? <p>找不到这次提问对应的笔迹版本。</p> :
+      <div className="draft-region original-sheet">
+        <div className="region-prompt">
+          <button className="btn" onClick={() => viewport.setView(focus)}>定位选区</button>
+          <button className="btn" onClick={() => viewport.setView(fitPage(captureBounds(strokes, selection.page), width, height))}>查看整页</button>
+          <button className="iconBtn" aria-label="缩小" onClick={() => viewport.zoom(.8)}><Minus /></button>
+          <button className="iconBtn" aria-label="放大" onClick={() => viewport.zoom(1.25)}><Plus /></button>
+        </div>
+        <div className="region-paper">
+          <canvas className="pan" ref={canvas} aria-label="提问时的草稿" onPointerDown={e => {
+            e.currentTarget.setPointerCapture(e.pointerId)
+            viewport.start(e, true)
+          }} onPointerMove={viewport.move} onPointerUp={viewport.end}
+          onPointerCancel={viewport.end} onLostPointerCapture={viewport.end} />
+          <div className="region-box" style={{
+            left: (selection.left - view.left) * view.scale, top: (selection.top - view.top) * view.scale,
+            width: selection.width * view.scale, height: selection.height * view.scale,
+          }} />
+        </div>
+        <small>这是提问时的只读版本。拖动或双指缩放查看上下文，关闭后继续当前练习。</small>
+      </div>}
+  </Modal>
+}
+
+function DraftRegion({ itemId, book, page, log, strokes, close, onCard, onAsk, startLasso, paste, drawings, bridge }) {
+  const [scan, setScan] = useState()
   const [lasso, setLasso] = useState(startLasso)
   const [path, setPath] = useState([])
   const [indices, setIndices] = useState([])
@@ -198,6 +252,7 @@ function DraftRegion({ book, page, log, strokes, close, onCard, onAsk, startLass
     } catch (e) {
       return setError(e.message)
     }
+    if (message === 'scan') return setScan(image)
     // Remove the modal's inert backdrop before focusing the chat input.
     flushSync(close)
     if (card) onCard(image)
@@ -250,9 +305,11 @@ function DraftRegion({ book, page, log, strokes, close, onCard, onAsk, startLass
           <small className="muted" role="status">已选 {indices.length} 笔，粘贴在目标页已有内容下方。原页保留。
             {bridge && drawings?.['draft/' + page] ? '原生笔迹可继续编辑。' : '网页笔迹在 iPad 原生画布中作为底图。'}</small>
         </> : <>
+        {scan && createPortal(<Transcription image={scan} itemId={itemId} close={() => setScan(null)} />, document.body)}
         <div className="region-actions">
           {shortcuts.map(([label, message]) =>
             <button key={label} className="btn" disabled={!region} onClick={() => confirm(message)}>{label}</button>)}
+          {itemId && <button className="btn" disabled={!region} onClick={() => confirm('scan')}>识别手写</button>}
           {onCard && <button className="btn" disabled={!region} onClick={() => confirm('', true)}>制作复习卡</button>}
         </div>
         <div className="region-prompt">

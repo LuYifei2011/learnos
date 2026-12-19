@@ -57,7 +57,7 @@ import { isMistake } from '../shared/study'
 import { hasAnswer, hasInk, missingChoice } from '../shared/worksheet'
 import { api, requestId } from './api'
 import { Attachments } from './Attachments'
-import { isCurrentSelection, RegionPreview, restoreSelection } from './DraftRegion'
+import { OriginalSheet, isCurrentSelection, RegionPreview, restoreSelection } from './DraftRegion'
 import { QuestionExcerpt } from './QuestionExcerpt'
 import { QuestionReading, measureChoices } from './QuestionReading'
 import { useQuestionZoom } from './useQuestionZoom'
@@ -292,7 +292,7 @@ function DraftToggle({ attach, setAttach, disabled }) {
   )
 }
 
-function Tutor({ order, item, scene, active, send, sending, busy, attach, setAttach, inputRef, openBoard, composer, region, clearRegion }) {
+function Tutor({ showOriginal, order, item, scene, active, send, sending, busy, attach, setAttach, inputRef, openBoard, composer, region, clearRegion }) {
   const { message, setMessage, files } = composer
   const locked = busy || sending || files.uploading
   const bottom = useRef()
@@ -355,7 +355,9 @@ function Tutor({ order, item, scene, active, send, sending, busy, attach, setAtt
         {item.chat.map((pair) => (
           <div className="message-pair" key={pair.requestId}>
             <div className="message">
-              {pair.draftSelection && <small className="message-region">{pageLabel(order, pair.draftSelection.page)}选区</small>}
+              {pair.draftSelection && <button type="button" className="original-link" onClick={() => showOriginal(pair)}>
+                定位原稿{pair.draftNumber ? ' · 第 ' + pair.draftNumber + ' 页' : ''}
+              </button>}
               {pair.message}
               <Attachments attachments={pair.attachments} />
             </div>
@@ -716,6 +718,7 @@ export function Practice({
   const submitted = worksheet && !!session.submittedAt
   const pendingGrade = submitted && items.some(row => !row.result)
   const repairing = item.path?.phase === 'repair'
+  const [original, showOriginal] = useState()
   const [cardCrop, setCardCrop] = useState()
   const [modal, setModal] = useState(showWorksheet ? 'sheet' : openCorrection ? 'correction' : '')
   const [target, setTarget] = useState(null)
@@ -1548,7 +1551,7 @@ export function Practice({
                 </DraftWindow>
               )}
               <DraftWindow {...windows} name="chat" label="AI 助教" hidden={!chatVisible}>
-                <Tutor order={order}
+                <Tutor order={order} showOriginal={showOriginal}
                   {...{ item, scene, send, busy, attach, setAttach, openBoard, composer, region }}
                   clearRegion={() => chooseRegion(null)}
                   active={chatVisible}
@@ -1568,6 +1571,7 @@ export function Practice({
                 chat={item.chat}
                 timeline={item.timeline}
                 onAsk={askFromDraft}
+                itemId={item.id}
                 onAskRegion={askFromDraft}
                 onCard={image => {
                   setCardCrop(image)
@@ -1609,6 +1613,8 @@ export function Practice({
         save={saveCorrection} onClose={() => setModal('')} />}
       {modal === 'cause' && <CauseEditor cause={item.result.cause} value={item.attribution}
         save={saveAttribution} onClose={() => setModal('')} />}
+      {original && <OriginalSheet events={events} selection={original.draftSelection}
+        number={original.draftNumber} close={() => showOriginal(null)} />}
       {modal === 'excerpt' && <QuestionExcerpt sheet={sheet} events={events} drawings={draft.drawings}
         active={draftRef.current?.page} close={() => setModal('')}
         onAdd={(changes, edit) => {

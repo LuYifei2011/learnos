@@ -137,3 +137,21 @@
   fill: var(--blue);
   fill-opacity: .11;
 }
+.transcript-preview {
+  max-width: 100%;
+  max-height: 26dvh;
+  object-fit: contain;
+  margin: auto;
+  background: white;
+  border-radius: 8px;
+}
+.message .original-link {
+  display: block;
+  padding: 6px 0;
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  font-size: var(--type-13);
+}
+.original-sheet .region-box { box-shadow: 0 0 0 200vmax #18203924 }
+.original-sheet .region-paper { height: clamp(180px, 100dvh - 208px, 850px) }

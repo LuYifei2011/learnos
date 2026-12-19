@@ -117,6 +117,7 @@ export function Ink({
   work,
   onAsk,
   onAskRegion,
+  itemId,
   onCard,
   drawings,
   onReplay,
@@ -954,7 +955,7 @@ export function Ink({
                 <DraftPaperButton value={paperStyle} onChange={setPaperStyle} />
               )}
               {onAskRegion && !replay && !lesson?.historical && (
-                <DraftRegionButton ref={regionTools} book={book}
+                <DraftRegionButton itemId={itemId} ref={regionTools} book={book}
                   paste={drawable ? onEvent : undefined}
                   drawings={drawings}
                   bridge={window.learnOSDraftTransfer && native?.bridge}
