@@ -1,7 +1,7 @@
 import { useEffect, useState, useRef } from 'react'
 import { get, set, del } from 'idb-keyval'
 import { api, requestId } from './api'
-import { acknowledge, applyDrawings, beginSave, drawingEdits, restoreDrawings } from './draftOutbox'
+import { acknowledge, applyDrawings, beginSave, draftSaver, drawingEdits, restoreDrawings } from './draftOutbox'
 
 export function useDraft(item, blocking, submitted = false) {
   const readOnly = submitted || !!item.result
@@ -24,8 +24,7 @@ export function useDraft(item, blocking, submitted = false) {
     baseCount: item.events.length,
     baseTimeline: item.timeline.length,
   })
-  const flight = useRef()
-  const debounce = useRef()
+  const [saver] = useState(() => draftSaver(() => box.current, sync))
   const started = useRef(null)
   function duration() {
     return (
@@ -35,7 +34,7 @@ export function useDraft(item, blocking, submitted = false) {
   function backup() {
     const b = box.current
     const task = b.dirty ? set(key.current, { ...b }) : del(key.current)
-    task.catch(() => setProblem('浏览器本地备份不可用，请保持联网并确认同步成功。'))
+    return task.catch(() => setProblem('浏览器本地备份不可用，请保持联网并确认同步成功。'))
   }
   function update(patch = {}, event, edit) {
     if (readOnly) return
@@ -68,15 +67,16 @@ export function useDraft(item, blocking, submitted = false) {
     setState(b.state)
     setStatus('saving')
     backup()
-    clearTimeout(debounce.current)
-    debounce.current = setTimeout(background, 500)
+    saver.schedule(edit?.drawing)
   }
   async function sync() {
     const b = box.current
     if (!b.dirty) return b.revision
     if (!b.packet) {
       beginSave(b, requestId())
-      backup()
+      // A fast PUT can finish during a reload. Persist its exact saveId
+      // first so restore can recognize that revision as our own.
+      await backup()
     }
     try {
       const { revision } = await api('/items/' + item.id, b.packet, 'PUT')
@@ -91,18 +91,8 @@ export function useDraft(item, blocking, submitted = false) {
       throw e
     }
   }
-  async function flush() {
-    clearTimeout(debounce.current)
-    while (box.current.dirty) {
-      flight.current ||= sync().finally(() => {
-        flight.current = null
-      })
-      await flight.current
-    }
-    return box.current.revision
-  }
   function background() {
-    flush().catch(() => {})
+    saver.flush().catch(() => {})
   }
   function stop() {
     if (started.current !== null) {
@@ -170,7 +160,7 @@ export function useDraft(item, blocking, submitted = false) {
       alive = false
       release()
       window.removeEventListener('online', background)
-      clearTimeout(debounce.current)
+      saver.cancel()
     }
   }, [])
   const running = ready && !recovery && !blocking && !state.paused && !readOnly
@@ -201,7 +191,7 @@ export function useDraft(item, blocking, submitted = false) {
     ready,
     update,
     stop,
-    flush,
+    flush: saver.flush,
     background,
     recovery,
     acceptServer: async () => {

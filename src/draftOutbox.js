@@ -60,3 +60,37 @@ export function acknowledge(outbox, revision) {
     version: outbox.version,
   }
 }
+
+// A drawing packet contains a full editable archive. Give successive pen
+// lifts time to coalesce on the network, but never delay the local backup.
+// Explicit flushes (leaving, handing in, asking the tutor) drain all edits.
+export function draftSaver(current, sync) {
+  let flight, quiet, deadline
+  function cancel() {
+    clearTimeout(quiet)
+    clearTimeout(deadline)
+    quiet = deadline = undefined
+  }
+  async function save(automatic) {
+    cancel()
+    while (current().dirty) {
+      flight ??= sync().finally(() => { flight = undefined })
+      await flight
+      // If another pen lift already scheduled a follow-up, let its quiet
+      // period run. A slow connection shouldn't force one PUT per edit.
+      if (automatic && quiet !== undefined) return
+      cancel()
+    }
+    return current().revision
+  }
+  const automatic = () => save(true).catch(() => {}) // sync exposes the pending status for retry.
+  return {
+    schedule(archive) {
+      clearTimeout(quiet)
+      quiet = setTimeout(automatic, archive ? 1400 : 500)
+      deadline ??= setTimeout(automatic, 5000)
+    },
+    flush: () => save(false),
+    cancel,
+  }
+}
