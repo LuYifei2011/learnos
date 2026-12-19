@@ -1,0 +1,43 @@
+.ink-draft .ink-pages button.draft-paper-trigger {
+  min-width: 32px;
+}
+.draft-paper-picker {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.draft-paper-picker button {
+  position: relative;
+  padding: 0 0 8px;
+  border-radius: 10px;
+  border: 1px solid var(--stroke);
+  background: var(--bar);
+  font-size: var(--type-14);
+}
+.draft-paper-picker button:is([aria-pressed='true'], :hover) {
+  border-color: var(--blue);
+  background: var(--tint);
+  color: var(--blue);
+}
+.draft-paper-picker span {
+  display: block;
+  height: 76px;
+  margin-bottom: 8px;
+  border-radius: 9px 9px 0 0;
+  border-bottom: 1px solid var(--line);
+}
+.draft-paper-picker svg {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  color: white;
+  background: var(--action);
+  border-radius: 50%;
+  padding: 2px;
+}
+@media (width < 25em) {
+  .draft-paper-picker {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

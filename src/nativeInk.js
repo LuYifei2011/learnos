@@ -98,6 +98,15 @@ export function layoutQuestion(paper, width, height, place) {
   req.height = height
 }
 
+// A delta refers to the last accepted native drawing, not to every stroke
+// in the journal (older web ink can form a separate, locked background).
+export function expandNativeEdit(previous, result) {
+  const keep = result.append ? previous.length : (result.keep ?? 0)
+  if (!Number.isInteger(keep) || keep < 0 || keep > previous.length || !Array.isArray(result.strokes))
+    throw new Error('手写数据不完整，请保留当前页面并重试。')
+  return keep ? { ...result, strokes: previous.slice(0, keep).concat(result.strokes) } : result
+}
+
 // Express a PencilKit change using ordinary LearnOS operations so older clients,
 // grading, review and earlier board versions all see the same page history.
 export function nativeEvents(paper, result, at) {
@@ -106,7 +115,7 @@ export function nativeEvents(paper, result, at) {
   const { id, strokes } = result
   if (!Array.isArray(strokes) || !id) throw new Error('没有收到完整的手写数据。')
   const events = []
-  let common = result.append ? previous.length : 0
+  let common = result.append ? previous.length : (result.keep ?? 0)
   for (; common < previous.length && common < strokes.length; common++) {
     const a = previous[common], b = strokes[common]
     if (a.tool !== b.tool || a.size !== b.size || a.color !== b.color ||

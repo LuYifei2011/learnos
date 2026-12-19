@@ -1,9 +1,10 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { requestId } from './api'
+import { maxDraftPages } from './draftViewport'
 import { lockedInk } from './inkHistory'
 import { questionExclusions, tapQuestion } from './instantInk'
-import { layoutQuestion, nativeEvents, nativePaper } from './nativeInk'
+import { expandNativeEdit, layoutQuestion, nativeEvents, nativePaper } from './nativeInk'
 import { anchorNativeChanges, questionPlacement } from './questionInk'
 
 const sessions = new Map()
@@ -38,12 +39,12 @@ async function remove(post, question) {
 
 // Anchor both native views to the visual viewport. Clip to the question's
 // scrollport, leaving the fixed header, footer and other panes interactive.
-function track(board, tools, current, post, fail) {
+function track(board, tools, current, post, fail, onVisibility) {
   const viewport = window.visualViewport
   const workspace = board.closest('.workspace')
   const panel = board.closest('.question-scroll')
   const dialog = board.closest('dialog')
-  let previous, frame
+  let previous, frame, visible
   function layout() {
     frame = null
     const { width, height, offsetLeft, offsetTop } = viewport
@@ -52,7 +53,7 @@ function track(board, tools, current, post, fail) {
       const r = node.getBoundingClientRect()
       return [r.left - offsetLeft, r.top - offsetTop, r.width, r.height]
     }
-    const { dark, native } = current.current
+    const { dark, native, paperStyle } = current.current
     const hidden = native.hidden || board.closest('[inert], [hidden]') ||
       (dialog && !dialog.open) || [...document.querySelectorAll('dialog[open]')].some(el => el !== dialog)
     // The same draft board moves between the split, full screen and a
@@ -69,6 +70,7 @@ function track(board, tools, current, post, fail) {
     // The question toolbar lives in a portal above the scrolling content.
     const toolClip = !hidden && panel && !panel.contains(tools) ? [0, 0, width, height] : clip
     const update = { board: rect(board), tools: rect(tools), clip, toolClip, dark, viewport: width }
+    if (paperStyle) update.paperStyle = paperStyle
     if (!hidden && !dialog && workspace) {
       // All floating panels cover the main board and handwritten blanks.
       // The floating draft itself is occluded only by a panel above it.
@@ -85,6 +87,11 @@ function track(board, tools, current, post, fail) {
     if (previous !== state) {
       previous = state
       post('layout', update).catch(fail)
+      const shown = clip[2] > 0 && clip[3] > 0 && update.board[2] > 0 && update.board[3] > 0
+      if (visible !== shown) {
+        visible = shown
+        onVisibility(shown)
+      }
     }
   }
   function refresh() {
@@ -116,13 +123,14 @@ function track(board, tools, current, post, fail) {
   }
 }
 
-export function useNativeInk({ native, enabled, board, content, layer, page, log, strokes, dark, onEvent, dimensions, toolbarSlot }) {
+export function useNativeInk({ native, enabled, board, content, layer, page, log, strokes, dark, onEvent, dimensions, toolbarSlot, paperStyle }) {
   const key = layer + '/' + page
   const tools = useRef(null)
   const tracking = useRef(null)
   const current = useRef(null)
   const closing = useRef(null)
   const warned = useRef(null)
+  const capacityWarnings = useRef(new Map())
   const [failed, setFailed] = useState(null)
   const [mounted, setMounted] = useState(null)
   const question = layer === 'question'
@@ -136,7 +144,7 @@ export function useNativeInk({ native, enabled, board, content, layer, page, log
   const sketch = native?.sketch
   const ready = !sketch || (dimensions.width > 0 && dimensions.height > 0)
   useLayoutEffect(() => {
-    current.current = { native, dark, log, strokes, onEvent }
+    current.current = { native, dark, log, strokes, onEvent, paperStyle }
     tracking.current?.refresh()
   })
   useLayoutEffect(() => {
@@ -150,7 +158,7 @@ export function useNativeInk({ native, enabled, board, content, layer, page, log
     let paper, closed = false, sequence = 0
     function accept(result) {
       if (!result || result.seq <= sequence) return
-      if (result.append) result.strokes = paper.previous.concat(result.strokes)
+      result = expandNativeEdit(paper.previous, result)
       const at = Date.now()
       const events = nativeEvents(paper, result, at)
       const { id, data, strokes } = result
@@ -163,6 +171,15 @@ export function useNativeInk({ native, enabled, board, content, layer, page, log
       if (events.length) {
         const drawing = strokes.length ? { id, data, width, height, left, top } : null
         flushSync(() => onEvent(events, { key, drawing }))
+      }
+      if (layer === 'draft' && !sketch && !closed && Number.isFinite(result.capacity)) {
+        // Alert once per threshold, not on every subsequent pen lift.
+        const level = result.capacity >= .95 ? 95 : result.capacity >= .8 ? 80 : 0
+        if (level > (capacityWarnings.current.get(page) ?? 0)) {
+          const hint = current.current.log.some(e => e.page >= maxDraftPages) ? '请切换到有余量的页面。' : '建议另起一页继续书写。'
+          native.notify('第 ' + page + ' 页笔迹容量已用 ' + Math.floor(result.capacity * 100) + '%，' + hint)
+        }
+        capacityWarnings.current.set(page, level)
       }
       if (!closed) return post('ack', { seq: sequence, version, empty: !strokes.length })
     }
@@ -198,7 +215,7 @@ export function useNativeInk({ native, enabled, board, content, layer, page, log
         req.height = node.clientHeight || 136
       }
       const result = await post(sketch ? 'mountSketch' : 'mount', {
-        ...req, dark, ...(!sketch && { item }),
+        ...req, dark, supportsKeep: true, ...(!sketch && { item }),
         ...(saved && saved.id === req.id && { data: saved.data }),
         ...(!question && paper.backdrop.length && { background: lockedInk(paper, dark) }),
       })
@@ -221,8 +238,9 @@ export function useNativeInk({ native, enabled, board, content, layer, page, log
           }))
         },
       })
-      tracking.current = track(node, slot, current, post, fail)
-      setMounted({ key, backdrop: paper.backdrop })
+      tracking.current = track(node, slot, current, post, fail, visible => {
+        setMounted({ key, backdrop: paper.backdrop, visible })
+      })
     }
     // Never remount from a stale drawing ID. The previous remove can carry
     // a whole unsaved edit. During divider drags, paint the web strokes and
@@ -249,5 +267,6 @@ export function useNativeInk({ native, enabled, board, content, layer, page, log
       closing.current = done.catch(notify).finally(() => removals.delete(done))
     }
   }, [active, ready, sketch, item, key, layer, page, questionLayout, toolbarSlot, board, content])
-  return { active, tools, backdrop: active && mounted?.key === key ? mounted.backdrop : null }
+  const present = active && mounted?.key === key
+  return { active, tools, backdrop: present ? mounted.backdrop : null, covered: present && mounted.visible && layer === 'draft' }
 }

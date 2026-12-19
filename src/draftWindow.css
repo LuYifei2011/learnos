@@ -211,7 +211,7 @@
   margin: 0 10px 10px;
   --pane-bottom: 0px;
 }
-@container ink-panel (min-width: max(720px, 38em)) {
+@container ink-panel (min-width: max(824px, 44em)) {
   /* The page buttons move above the canvas in a wide floating draft. */
   .window-draft .ink-area {
     margin-bottom: 20px;

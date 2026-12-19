@@ -1,0 +1,79 @@
+.ink-brushes .ink-palette:popover-open {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  max-width: calc(100vw - 16px);
+  color: var(--secondary);
+  overscroll-behavior: contain;
+}
+.ink-more-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  width: 0;
+  min-width: 100%;
+}
+.ink-tools .ink-pinned {
+  position: relative;
+  padding-bottom: 5px;
+}
+.ink-pinned::after {
+  content: '';
+  position: absolute;
+  top: calc(50% + 8px);
+  width: 16px;
+  height: var(--sample);
+  border-radius: 3px;
+  background: currentColor;
+}
+.ink-shortcuts {
+  display: grid;
+  padding-block: 4px;
+  border-block: 1px solid var(--line);
+}
+.ink-palette .ink-shortcuts button {
+  width: 100%;
+  height: 38px;
+  padding-inline: 6px;
+  justify-content: start;
+  gap: 9px;
+  color: var(--secondary);
+}
+.ink-customize {
+  font-size: var(--type-14);
+}
+.ink-customize p {
+  margin: 0 0 10px;
+}
+.ink-tool-row {
+  display: flex;
+  align-items: center;
+  min-height: 48px;
+  border-block-end: 1px solid var(--line);
+}
+.ink-tool-row > svg {
+  flex: none;
+  margin-inline: 3px 10px;
+}
+.ink-tool-row span {
+  flex: 1;
+}
+.ink-tool-row button {
+  display: grid;
+  place-items: center;
+  height: 42px;
+  width: 42px;
+  border-radius: 8px;
+  color: var(--blue);
+}
+.ink-tool-row button:disabled {
+  opacity: .32;
+}
+.ink-tool-row.muted button {
+  color: var(--muted);
+}
+@media (hover: hover) {
+  .ink-tool-row button:not(:disabled):hover {
+    background: var(--hover);
+  }
+}

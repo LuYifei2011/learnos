@@ -1,15 +1,9 @@
 import { useEffect, useEffectEvent, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
-  Check,
-  ChevronDown,
   ChevronLeft,
   ChevronRight,
-  Circle,
-  DraftingCompass,
-  Eraser,
   Focus,
-  Highlighter,
   Hand,
   Minus,
   CirclePlay,
@@ -19,21 +13,23 @@ import {
   Pen,
   Play,
   Plus,
-  RectangleHorizontal,
   Redo2,
-  Ruler,
   Trash2,
   Undo2,
   X,
 } from 'lucide-react'
-import { buffer, captureFinalPages, drawStroke, historyAt, inkColor, inkPalette, pageBounds } from './inkHistory'
+import { buffer, captureFinalPages, drawStroke, historyAt, inkColor, pageBounds } from './inkHistory'
 import { useNativeInk, flushNativeInk } from './useNativeInk'
-import { fitPage, homeView, minZoom, maxZoom, strokeBounds } from './draftViewport'
+import { fitPage, homeView, maxDraftPages, minZoom, maxZoom, strokeBounds } from './draftViewport'
 import { useDraftViewport } from './useDraftViewport'
 import { collectSamples, fitCircle } from './pen'
 import { questionZoom } from './questionZoom'
 import { anchorStroke, questionPlacement } from './questionInk'
 import { Annotations, Working } from './DraftReview'
+import { Brushes, Tool, toolNames, shapes, touchMode, useBrushes } from './InkBrushes'
+import { DraftPages } from './DraftPages'
+import { draftRevision } from './draftThumbnails'
+import { DraftPaperButton, usePaperStyle, paperBackground } from './DraftPaper'
 import { DraftRegionButton } from './DraftRegion'
 import { paintGaps } from './teacherLayout'
 import { TeacherBoard } from './TeacherBoard'
@@ -42,199 +38,13 @@ import { resolveLegacyMarks } from './inkHistory'
 import { useDark } from './theme'
 import './ink.css'
 
-const toolNames = {
-  pen: '书写',
-  marker: '荧光笔',
-  eraser: '橡皮擦',
-  undo: '撤销',
-  redo: '重做',
-  clear: '清空',
-  page: '翻页',
-}
-const tools = { pen: Pen, marker: Highlighter, eraser: Eraser }
-const shapes = {
-  compass: { icon: DraftingCompass, label: '圆规', hint: '先取长，再绕圆心画弧' },
-  circle: { icon: Circle, label: '整圆', hint: '从圆心拖到圆周' },
-  line: { icon: Ruler, label: '线段', hint: '从起点拖到终点' },
-  rectangle: { icon: RectangleHorizontal, label: '矩形', hint: '拖动对角线' },
-}
-const sizes = { pen: [1.5, 2.5, 4], marker: [10, 16, 22], eraser: [12, 24, 36] }
-const maxPages = 8
 const homeBounds = { left: 0, top: 0, width: 1, height: 1 }
 // Automatic mode follows the input device for this visit. Preserve an
 // explicit setting from the older "ignore touch" checkbox on all boards.
 let penSeen = false
-const touchMode = () => localStorage.getItem('ink/ignoreTouch') ?? 'auto'
 function fingerMoves() {
   const mode = touchMode()
   return mode === 'auto' ? penSeen : mode === 'true'
-}
-
-function TouchMode({ draft }) {
-  const [mode, setMode] = useState(touchMode)
-  return (
-    <>
-      <label>
-        单指操作
-        <select value={mode} onChange={e => {
-          const value = e.target.value
-          if (value === 'auto') localStorage.removeItem('ink/ignoreTouch')
-          else localStorage.setItem('ink/ignoreTouch', value)
-          setMode(value)
-        }}>
-          <option value="auto">自动</option>
-          <option value="true">{draft ? '平移' : '滚动'}</option>
-          <option value="false">书写</option>
-        </select>
-      </label>
-      <small className="ink-touch-tip">
-        {mode === 'auto' && (draft ? '用笔后，单指平移。' : '用笔后，单指滚动题目。')}
-        {draft ? '双指可平移或缩放。' : '双指可滚动题目。'}
-      </small>
-    </>
-  )
-}
-
-function loadBrushes(layer) {
-  const brushes = {
-    pen: { size: 2.5, color: layer === 'question' ? '#e14347' : '#273149' },
-    marker: { size: 16, color: '#ffc412' },
-    eraser: { size: 24, color: '#8893a5' },
-  }
-  for (const tool of Object.keys(brushes)) {
-    const key = 'ink/' + layer + '/' + tool
-    const color = localStorage.getItem(key + '/color')
-    const size = Number(localStorage.getItem(key + '/size'))
-    if (Object.hasOwn(inkPalette, color)) brushes[tool].color = color
-    if (sizes[tool].includes(size)) brushes[tool].size = size
-  }
-  return brushes
-}
-
-function Tool({ icon: Icon, label, ...props }) {
-  return (
-    <button type="button" title={label} aria-label={label} {...props}>
-      <Icon size={17} strokeWidth={1.8} />
-    </button>
-  )
-}
-
-function Brushes({ tool, setTool, style, update, dark, compact, hand, draft, resetCompass }) {
-  const [open, setOpen] = useState(false)
-  const shape = !hand && shapes[tool]
-  const anchor = useRef(null)
-  useEffect(() => {
-    if (!open) return
-    const close = (e) => {
-      if (!anchor.current?.contains(e.target)) setOpen(false)
-    }
-    document.addEventListener('pointerdown', close)
-    return () => document.removeEventListener('pointerdown', close)
-  }, [open])
-
-  return (
-    <div
-      className="ink-brushes"
-      ref={anchor}
-      onKeyDown={(e) => {
-        if (open && e.key === 'Escape') {
-          e.stopPropagation()
-          setOpen(false)
-        }
-      }}
-    >
-      {Object.entries(compact ? { pen: Pen, eraser: Eraser } : tools).map(([name, Icon]) => (
-        <Tool
-          key={name}
-          icon={Icon}
-          label={toolNames[name]}
-          aria-pressed={!hand && tool === name}
-          onClick={() => {
-            setOpen(!hand && tool === name && open !== 'brush' && 'brush')
-            setTool(name)
-          }}
-        />
-      ))}
-      {!compact && (
-        <Tool
-          icon={shape?.icon ?? DraftingCompass}
-          label={shape ? '作图工具 · ' + shape.label : '作图工具'}
-          aria-pressed={!!shape}
-          aria-expanded={open === 'shape'}
-          onClick={() => setOpen(open !== 'shape' && 'shape')}
-        />
-      )}
-      <button
-        type="button"
-        title="笔触设置"
-        aria-label="笔触设置"
-        aria-expanded={open === 'brush'}
-        onClick={() => setOpen(open !== 'brush' && 'brush')}
-      >
-        <span className="ink-dot" style={{ background: inkColor(style.color, dark) }} />
-        <ChevronDown size={12} />
-      </button>
-      {open === 'shape' && (
-        <div className="ink-palette ink-shapes">
-          {resetCompass && (
-            <button type="button" onClick={() => {
-              resetCompass()
-              setTool('compass')
-              setOpen(false)
-            }}>
-              <DraftingCompass size={18} />
-              重新取长
-              <small>调整圆规开口</small>
-            </button>
-          )}
-          {Object.entries(shapes).map(([name, { icon: Icon, label, hint }]) => (
-            <button
-              key={name}
-              type="button"
-              aria-pressed={tool === name && !hand}
-              onClick={() => {
-                setTool(name)
-                setOpen(false)
-              }}
-            >
-              <Icon size={18} />
-              {label}
-              <small>{name === 'compass' && resetCompass ? '沿用上次开口' : hint}</small>
-            </button>
-          ))}
-        </div>
-      )}
-      {open === 'brush' && (
-        <div className="ink-palette">
-          {tool !== 'eraser' && (
-            <div className="ink-swatches">
-              {Object.entries(inkPalette).map(([color, { label }]) => (
-                <button
-                  type="button"
-                  style={{ background: inkColor(color, dark) }}
-                  key={color}
-                  aria-label={dark && label === '墨黑' ? '白色' : label}
-                  aria-pressed={style.color === color}
-                  onClick={() => update({ color })}
-                >
-                  {style.color === color && <Check size={15} />}
-                </button>
-              ))}
-            </div>
-          )}
-          <div className="ink-sizes">
-            {sizes[shapes[tool] ? 'pen' : tool].map((size, i) => (
-              <button type="button" aria-pressed={style.size === size} key={size} onClick={() => update({ size })}>
-                <i style={{ height: 2 + i * 3 }} />
-                {['细', '中', '粗'][i]}
-              </button>
-            ))}
-          </div>
-          <TouchMode draft={draft} />
-        </div>
-      )}
-    </div>
-  )
 }
 
 function CompassGuide({ compass, origin, fit }) {
@@ -315,11 +125,11 @@ export function Ink({
     () => events.filter((e) => e.layer === layer && (!blank || e.page === blank)),
     [events, layer, blank]
   )
-  const [tool, setTool] = useState('pen')
+  const [paperStyle, setPaperStyle] = usePaperStyle()
+  const brushes = useBrushes(sketch ? 'sketch' : layer)
+  const { tool, brushTool, styles } = brushes
   const [compass, setCompass] = useState(null)
   const [guide, setGuide] = useState(null)
-  const brushTool = shapes[tool] ? 'pen' : tool
-  const [styles, setStyles] = useState(() => loadBrushes(layer))
   const [reviewPage, setReviewPage] = useState(null)
   const [annotated, setAnnotated] = useState(true)
   const [selection, setSelection] = useState(null)
@@ -349,23 +159,16 @@ export function Ink({
   }, [page, layer])
   const lesson = useMemo(() => {
     if (!showReview || selection?.legacy) return
-    const latest = turns.findLast((t) => t.board.some((e) => e.page === page))
-    const source =
-      turns.find((t) => t.source === selection?.source && t.board.some((e) => e.page === page)) ?? latest
+    const { ink, source, historical } = draftRevision(log, page, turns, selection)
     if (!source) return
-    const { count: saved } = source.board.find((e) => e.page === page)
-    const ink = log.filter((e) => e.page === page && e.type !== 'page')
-    // Opening an old reply restores just that revision for display. Editing,
-    // replay and capture always use the unmodified, complete journal.
-    if (saved > ink.length || (saved !== ink.length && !selection)) return
     // A follow-up may build on a grade that has since been superseded.
     // Recall that grade only when explicitly opening its conversation turn.
     const earlier = selection?.source && source.source !== 'grade' && source.at < result?.boardAt
     const prior = earlier && timeline?.findLast((entry) => entry.type === 'grade' && entry.at <= source.at)
     return {
-      entries: boardEntries(prior ? boardTurns(prior.result, chat) : turns, page, saved, source.source),
-      ink: ink.slice(0, saved),
-      historical: saved !== ink.length || latest !== source,
+      entries: boardEntries(prior ? boardTurns(prior.result, chat) : turns, page, ink.length, source.source),
+      ink,
+      historical,
     }
   }, [log, page, selection, showReview, turns, timeline, chat, result])
   const stages = useMemo(() => lesson && boardStages(lesson.entries), [lesson])
@@ -420,9 +223,10 @@ export function Ink({
   const inline = useNativeInk({
     native, enabled: drawable || instantInk || (draft && !readOnly && !selection && !replay),
     board, content, layer, page, log, strokes: history.strokes, dark, onEvent, dimensions, toolbarSlot,
+    paperStyle: draft && !sketch ? paperStyle : undefined,
   })
   const instant = instantInk && inline.active && !drawable
-  const visibleStrokes = question && inline.backdrop ? inline.backdrop : history.strokes
+  const visibleStrokes = inline.covered ? null : question && inline.backdrop ? inline.backdrop : history.strokes
   const navigable = draft && active && !reviewing && !selection && !replay && !inline.active
   const overview = useMemo(
     () => draft && history.strokes.some((s) => s.tool !== 'eraser') ? fitPage(bounds, width, height) : homeView,
@@ -463,11 +267,6 @@ export function Ink({
   const origin = navigable ? viewport.view : draft ? { left, top: paperTop } : homeView
   if (navigable) {
     fit = viewport.view.scale
-    const spacing = 20 * fit * Math.max(1, Math.ceil(0.4 / fit))
-    layout = {
-      backgroundSize: spacing + 'px ' + spacing + 'px',
-      backgroundPosition: (-origin.left * fit) % spacing + 'px ' + (-origin.top * fit) % spacing + 'px',
-    }
   } else if (!question && width && height) {
     const first = log.find((e) => e.page === page && e.type === 'stroke')
     const natural = readOnly && first ? Math.max(1, Math.min(width / first.width, height / first.height)) : 1
@@ -483,8 +282,7 @@ export function Ink({
     }
     const spacing = 20 * fit * Math.max(1, Math.ceil(0.4 / fit))
     layout = {
-      ...(!draft && { maxWidth: 8192 * fit, maxHeight: 8192 * fit }),
-      backgroundSize: spacing + 'px ' + spacing + 'px',
+      ...(!draft && { maxWidth: 8192 * fit, maxHeight: 8192 * fit, backgroundSize: spacing + 'px ' + spacing + 'px' }),
       ...(trim && {
         height: trim.bottom ? Math.ceil(trim.bottom * fit) + 20 : 0,
         marginTop: trim.bottom ? -Math.max(0, Math.floor(trim.top * fit) - 22) : 0,
@@ -501,6 +299,8 @@ export function Ink({
       layout.marginBottom = Math.max(0, Math.ceil((extents?.bottom ?? 0) + 16 - layout.height))
     }
   }
+
+  if (draft) layout = { ...layout, ...paperBackground(sketch ? 'dots' : paperStyle, fit, origin) }
 
   function paint(stroke = current.current?.stroke, until, extend = false) {
     const canvas = board.current
@@ -571,6 +371,17 @@ export function Ink({
   useLayoutEffect(() => {
     const canvas = board.current
     if (!canvas) return
+    // PencilKit draws the entire opaque draft, including its locked layer.
+    // Release both web bitmaps until a dialog, replay or fallback exposes
+    // the web canvas. Captures and thumbnails always use the journal.
+    if (!visibleStrokes) {
+      if (cached.current) {
+        canvas.width = canvas.height = 1
+        cached.current = null
+        rendered.current = []
+      }
+      return
+    }
     const rect = canvas.getBoundingClientRect()
     if (!rect.width || !rect.height) return
     const ratio = Math.min(
@@ -885,13 +696,6 @@ export function Ink({
     setPlaying(!playing)
   }
 
-  function updateBrush(patch) {
-    setStyles({ ...styles, [brushTool]: { ...styles[brushTool], ...patch } })
-    for (const [key, value] of Object.entries(patch)) {
-      localStorage.setItem('ink/' + layer + '/' + brushTool + '/' + key, String(value))
-    }
-  }
-
   const label = sketch ? '速绘画布' : draft ? '草稿纸' : blank ? '第 ' + blank + ' 空手写作答' : '题面圈画'
   const toolbar = (draft || drawable || instant || replay || (question && readOnly && log.length > 0)) && (
     <div
@@ -930,17 +734,10 @@ export function Ink({
           ) : drawable && (
             <>
               <Brushes
-                tool={tool}
-                setTool={(name) => {
-                  viewport.setHand(false)
-                  setTool(name)
-                }}
+                brushes={brushes}
+                onSelect={() => viewport.setHand(false)}
                 hand={draft && viewport.hand}
-                draft={draft}
-                style={styles[brushTool]}
                 dark={dark}
-                update={updateBrush}
-                compact={!!blank}
                 resetCompass={compass && (() => setCompass(null))}
               />
               <span className="ink-separator" />
@@ -1111,9 +908,20 @@ export function Ink({
                 disabled={replay || page === 1}
                 onClick={() => record('page', page - 1)}
               />
-              <span>
-                {page} / {pages} 页
-              </span>
+              <DraftPages
+                page={page}
+                pages={pages}
+                log={log}
+                annotations={annotations}
+                turns={turns}
+                selection={showReview ? selection : null}
+                disabled={replay}
+                prepare={open => {
+                  finish()
+                  switchView(open)
+                }}
+                onSelect={target => record('page', target)}
+              />
               <Tool
                 label="下一页"
                 icon={ChevronRight}
@@ -1122,11 +930,14 @@ export function Ink({
               />
               {!readOnly && (
                 <Tool
-                  label={pages < maxPages ? '添加草稿纸' : '最多 8 页'}
+                  label={pages < maxDraftPages ? '添加草稿纸' : '最多 ' + maxDraftPages + ' 页'}
                   icon={Plus}
-                  disabled={!drawable || pages >= maxPages}
+                  disabled={!drawable || pages >= maxDraftPages}
                   onClick={() => record('page', pages + 1)}
                 />
+              )}
+              {(!inline.active || window.learnOSPaperStyle) && (
+                <DraftPaperButton value={paperStyle} onChange={setPaperStyle} />
               )}
               {onAskRegion && !replay && !lesson?.historical && (
                 <DraftRegionButton

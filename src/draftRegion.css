@@ -6,7 +6,7 @@
   white-space: nowrap;
   color: var(--blue);
 }
-@container ink-panel (max-width: 265px) or ((min-width: max(720px, 38em)) and (max-width: 960px)) {
+@container ink-panel (max-width: 265px) or ((min-width: max(824px, 44em)) and (max-width: 1039px)) {
   .ink-pages button.region-ask span {
     display: none;
   }

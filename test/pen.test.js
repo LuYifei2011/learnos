@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { collectSamples, fitCircle } from '../src/pen.js'
-import { layoutQuestion, nativeEvents, nativePaper } from '../src/nativeInk.js'
+import { expandNativeEdit, layoutQuestion, nativeEvents, nativePaper } from '../src/nativeInk.js'
 import { anchorNativeChanges, questionPlacement } from '../src/questionInk.js'
 import { strokeBounds } from '../src/draftViewport.js'
 import { historyAt } from '../shared/ink.js'
@@ -229,4 +229,31 @@ test('after writing in portrait, landscape projects from the edited archive exac
   assert.equal(open(800).request.placements, undefined)
   assert.deepEqual(open(400).request.placements, Array(3).fill([0.5, 0, 120]))
   assert.deepEqual(historyAt(journal, 1, 1).strokes[0].points, [[100, 200, 0.5, 0]])
+})
+
+test('a native tail replacement, undo and append replay like full snapshots and never drop the locked layer', () => {
+  const dot = x => ({ tool: 'pen', size: 2, color: '#273149', points: [[x, 5, 0.5, 0]] })
+  const locked = { ...dot(0), type: 'stroke', layer: 'draft', page: 1, at: 1, width: 800, height: 1200 }
+  const log = [locked]
+  let strokes = []
+  const updates = [
+    { id: 'a', strokes: [dot(5), dot(10), dot(12)] },
+    { id: 'b', keep: 1, strokes: [dot(8), dot(12)] },
+    { id: 'c', keep: 2, strokes: [] },
+    { id: 'd', append: true, strokes: [dot(28)] },
+    { id: 'e', keep: 0, strokes: [] },
+  ]
+  for (const change of updates) {
+    const paper = nativePaper(log, historyAt(log, 1).strokes, 'draft', 1)
+    const result = expandNativeEdit(paper.previous, change)
+    const events = nativeEvents(paper, result, log.length)
+    assert.deepEqual(events, nativeEvents(paper, { id: change.id, strokes: result.strokes }, log.length))
+    log.push(...events)
+    const after = historyAt(log, 1).strokes
+    assert.equal(after[0], locked)
+    const retained = change.append ? strokes : strokes.slice(0, change.keep ?? 0)
+    strokes = retained.concat(change.strokes)
+    assert.deepEqual(nativePaper(log, after, 'draft', 1).previous.map(s => s.points), strokes.map(s => s.points))
+  }
+  assert.throws(() => expandNativeEdit([], { keep: 1, strokes: [] }))
 })

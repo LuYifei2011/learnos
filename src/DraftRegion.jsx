@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal, flushSync } from 'react-dom'
 import { Focus, Hand, Minus, Plus, Scan, X } from 'lucide-react'
-import { captureBounds, fitPage, selectRegion, strokeBounds } from './draftViewport'
+import { captureBounds, fitPage, maxDraftPages, selectRegion, strokeBounds } from './draftViewport'
 import { buffer, drawStroke, historyAt, visibleInk } from './inkHistory'
 import { useDraftViewport } from './useDraftViewport'
 import { Modal } from './ui'
@@ -24,7 +24,7 @@ export function isCurrentSelection(region, events) {
 export function restoreSelection(metadata, events) {
   if (!metadata) return null
   const { page, count, at, left, top, width, height } = metadata
-  if (!Number.isInteger(page) || page < 1 || page > 8 ||
+  if (!Number.isInteger(page) || page < 1 || page > maxDraftPages ||
       !Number.isSafeInteger(at) || at < 0 || !Number.isSafeInteger(count) || count < 1 ||
       ![left, top, width, height].every(n => Number.isFinite(n) && Math.abs(n) <= Number.MAX_SAFE_INTEGER) ||
       width <= 0 || height <= 0 || !Array.isArray(events)) return null

@@ -456,7 +456,7 @@
   .ink-pages button {
     height: 40px;
   }
-  @container ink-panel ((min-width: 460px) and (max-width: 719px)) or (min-width: max(940px, 50em)) {
+  @container ink-panel ((min-width: 460px) and (max-width: 823px)) or (min-width: max(1100px, 58em)) {
     .ink-draft :is(.ink-tools, .ink-pages) button {
       min-width: 42px;
     }
@@ -466,7 +466,7 @@
     }
   }
 }
-@container ink-panel (min-width: max(720px, 38em)) {
+@container ink-panel (min-width: max(824px, 44em)) {
   .ink-draft .ink-tools {
     grid-column: 1;
   }
