@@ -224,7 +224,9 @@ export function useNativeInk({ native, enabled, board, content, layer, page, log
         // A prior viewport can be far away from the newly inserted content.
         const copied = strokes.filter(s => s.at === nav.at)
         const crop = copied.find(s => s.tool === 'excerpt')
-        const box = pageBounds(crop ? [crop] : copied, page)
+        const [x,y,w,h] = Array.isArray(nav.reveal) ? nav.reveal : []
+        const box = [x,y,w,h].every(Number.isFinite) ? { left:x, top:y, width:w, height:h }
+          : pageBounds(crop ? [crop] : copied, page)
         req.reveal = [box.left - paper.left - 8, box.top - paper.top - 8, Math.min(1,
           (node.clientWidth || 480) / (box.width + 24), (node.clientHeight || 600) / (box.height + 24))]
         revealed.current = nav

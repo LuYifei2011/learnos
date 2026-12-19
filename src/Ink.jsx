@@ -199,7 +199,8 @@ export function Ink({
     [log, page, count, lesson]
   )
   // A stable frame lets the whole replay share the same coordinates.
-  const frameEvents = replay || !draft ? log : history.strokes
+  const frameEvents = useMemo(() => replay && draft ? log.flatMap(e => e.type === 'transform' ? e.strokes : [e]) :
+    draft ? history.strokes : log, [replay, draft, history.strokes, log])
   const bounds = useMemo(() => question ? homeBounds : pageBounds(frameEvents, page), [question, frameEvents, page])
   const left = Math.min(bounds.left, ...savedMarks.map((m) => Math.min(m.x1 ?? bounds.left, m.x2 ?? bounds.left)))
   const paperTop = Math.min(bounds.top, ...savedMarks.map((m) => Math.min(m.y1 ?? bounds.top, m.y2 ?? bounds.top)))

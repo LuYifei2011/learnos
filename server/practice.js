@@ -162,6 +162,26 @@ function validateEvent(event, question) {
       !('message' in event),
     '无效的手写记录'
   )
+  if (event.type === 'transform') {
+    const { indices, strokes, duplicate, page, at } = event
+    expect(event.layer === 'draft' && typeof duplicate === 'boolean' && Array.isArray(indices) &&
+      indices.length > 0 && indices.length <= 4096 && Array.isArray(strokes) && strokes.length === indices.length &&
+      indices.every((n,i) => Number.isSafeInteger(n) && n >= 0 && (!i || n > indices[i-1])), '无效的套索变换')
+    for (const s of strokes) {
+      expect(s?.type === 'stroke' && s.layer === 'draft' && s.page === page && s.at === at &&
+        ['pen','marker'].includes(s.tool) && !s.native, '无效的选区笔迹')
+      validateEvent(s, question)
+    }
+    return
+  }
+  if (event.cuts !== undefined) {
+    expect(event.layer === 'draft' && event.type === 'stroke' && ['pen','marker'].includes(event.tool) &&
+      Array.isArray(event.cuts) && event.cuts.length <= 4096, '无效的擦除区域')
+    for (const cut of event.cuts) {
+      expect(cut?.type === 'stroke' && cut.tool === 'eraser' && cut.layer === 'draft' && !cut.cuts, '无效的擦除轨迹')
+      validateEvent(cut, question)
+    }
+  }
   if (event.tool === 'excerpt' || event.excerpt !== undefined) {
     const image = event.excerpt?.image
     expect(event.tool === 'excerpt' && event.type === 'stroke' && event.layer === 'draft' &&

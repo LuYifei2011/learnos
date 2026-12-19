@@ -1,3 +1,4 @@
+import { localMatrix, transformedLines } from './selectionTransform.js'
 import { historyAt } from '../shared/ink.js'
 import { archiveId, pageChange } from './draftBook.js'
 import { pageBounds, strokeBounds } from './draftViewport.js'
@@ -101,4 +102,37 @@ export async function pasteInk({ log, book, page, drawings, bridge, indices, tar
   }
   changes.push({ ...nav, transfer: true })
   return { changes, edit }
+}
+
+export async function transformInk({ log, page, drawings, bridge, indices, matrix, duplicate }, at = Date.now()) {
+  const strokes = historyAt(log, page).strokes
+  const key = 'draft/' + page
+  const drawing = drawings?.[key]
+  const tag = log.findLast(e => e.page === page && e.type !== 'page')?.native
+  const first = strokes.length - (tag?.count ?? 0)
+  const lines = transformedLines(strokes, indices, matrix)
+  const bounds = pageBounds(lines, page)
+  const nav = { layer: 'draft', type: 'page', page, transfer: true, at,
+    reveal: [bounds.left, bounds.top, bounds.width, bounds.height] }
+  if (drawing && tag?.id === drawing.id) {
+    if (!bridge || indices.some(i => i < first))
+      throw new Error('请在新版 iPad 客户端中只圈选原生笔迹，底图不参与变换。')
+    const paper = nativePaper(log, strokes, 'draft', page)
+    const { left, top, request: { width, height } } = paper
+    if (bounds.top + 8 < top || bounds.left + 8 < left - 32768 || bounds.left + bounds.width > left + width + 32768)
+      throw new Error('选区超出纸面，请向内移动后再试。')
+    const id = archiveId()
+    const result = await bridge.postMessage({
+      action: 'transform', token: id, source: drawing.data, count: tag.count, prior: 0,
+      indices: indices.map(i => i - first), matrix: localMatrix(matrix, left, top),
+      width, height, dx: 0, dy: 0, duplicate,
+    })
+    if (!result?.data || result.strokes?.length !== tag.count + (duplicate ? indices.length : 0))
+      throw new Error('未收到完整笔迹，已保留原稿。')
+    const changes = nativeEvents(paper, { id, strokes: result.strokes }, at)
+    return { changes: [...changes, nav], edit: { key, drawing: { ...drawing, id, data: result.data } } }
+  }
+  const event = { layer: 'draft', type: 'transform', page, at, indices, duplicate,
+    strokes: lines.map(s => ({ ...s, at })) }
+  return { changes: [event, nav] }
 }

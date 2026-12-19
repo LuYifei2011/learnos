@@ -593,6 +593,7 @@ function Timeline({ item }) {
     resume: '继续练习',
     flag: '调整标记',
     stroke: '笔迹',
+    transform: '变换选区',
     undo: '撤销',
     redo: '重做',
     clear: '清空',

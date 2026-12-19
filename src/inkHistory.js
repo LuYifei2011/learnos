@@ -28,6 +28,18 @@ export function inkColor(color, dark) {
 export function drawStroke(ctx, event, scale, dark, until = Infinity, placement, view, live) {
   const { points, size, color, tool } = event
   if (!points.length) return
+  if (event.cuts?.length) {
+    // Erase just the transformed ink, never the marks beneath its new position.
+    const layer = buffer(ctx.canvas.width, ctx.canvas.height)
+    const temp = layer.getContext('2d')
+    const { cuts, ...line } = event
+    drawStroke(temp, line, scale, dark, until, placement, view)
+    const origin = { left: (view?.left ?? 0) - line.paperX, top: (view?.top ?? 0) - line.paperY }
+    for (const cut of cuts) drawStroke(temp, cut, scale, dark, Infinity, undefined, origin)
+    ctx.drawImage(layer, 0, 0)
+    layer.width = 0
+    return
+  }
   ctx.save()
   ctx.scale(scale, scale)
   ctx.translate((event.paperX ?? 0) - (view?.left ?? 0), (event.paperY ?? 0) - (view?.top ?? 0))

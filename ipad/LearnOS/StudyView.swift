@@ -56,7 +56,7 @@ final class StudyController: UIViewController, UIScrollViewDelegate, WKNavigatio
         }
         // Older question surfaces can't relay a pinch intercepted by PencilKit.
         browser.configuration.userContentController.addUserScript(WKUserScript(
-            source: "window.learnOSInstantInk = true; window.learnOSQuestionZoom = true; window.learnOSPaperStyle = true; window.learnOSDraftTransfer = true; window.learnOSLongDraft = true",
+            source: "window.learnOSInstantInk = true; window.learnOSQuestionZoom = true; window.learnOSPaperStyle = true; window.learnOSDraftTransfer = true; window.learnOSLongDraft = true; window.learnOSTransform = true",
             injectionTime: .atDocumentStart, forMainFrameOnly: true))
         NotificationCenter.default.addObserver(self, selector: #selector(backup),
             name: UIApplication.willResignActiveNotification, object: nil)
@@ -316,7 +316,7 @@ final class StudyController: UIViewController, UIScrollViewDelegate, WKNavigatio
         guard let token = body["token"] as? String, (1...128).contains(token.utf8.count) else {
             throw InkSession.Failure.invalid
         }
-        if action == "transfer" { return try InkExport.transfer(body) }
+        if action == "transfer" || action == "transform" { return try InkExport.transfer(body) }
         if action == "mount" || action == "mountSketch" {
             guard surfaces[token] == nil, surfaces.count < 102 else { throw InkSession.Failure.invalid }
             surfaces[token] = try InkSession(token: token, body: body, server: site.server, browser: browser, pickers: inkPickers)

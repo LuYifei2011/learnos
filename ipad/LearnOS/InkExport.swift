@@ -136,20 +136,41 @@ enum InkExport {
             return try convert(shifted, paper: paper, remaining: &points, commands: &commands) != nil
         }
         guard visible.count == count else { throw Failure.invalid }
-        let projection = CGAffineTransform(translationX: dx, y: dy)
+        let editing = body["action"] as? String == "transform"
+        let duplicate = body["duplicate"] as? Bool == true
+        var projection = CGAffineTransform(translationX: dx, y: dy)
+        if editing {
+            guard prior == 0, let m = body["matrix"] as? [Double], m.count == 6,
+                  m.allSatisfy({ $0.isFinite && abs($0) <= 100_000_000 }),
+                  (0.249...4.001).contains(hypot(m[0], m[1])),
+                  m[0] == m[3], m[1] == -m[2] else { throw Failure.invalid }
+            projection = CGAffineTransform(a: m[0], b: m[1], c: m[2], d: m[3], tx: m[4], ty: m[5])
+        }
         let copies = try indices.map { i in
             guard visible.indices.contains(i) else { throw Failure.invalid }
             var copy = visible[i]
             copy.transform = copy.transform.concatenating(projection)
             return copy
         }
-        let merged = target.appending(PKDrawing(strokes: copies))
+        let merged: PKDrawing
+        if editing {
+            var result = visible
+            if duplicate {
+                result.append(contentsOf: copies)
+            } else {
+                for (index, stroke) in zip(indices, copies) { result[index] = stroke }
+            }
+            merged = PKDrawing(strokes: result)
+        } else {
+            merged = target.appending(PKDrawing(strokes: copies))
+        }
         let data = merged.dataRepresentation()
         guard data.count <= 6 * 1024 * 1024 else { throw Failure.tooLarge }
         var page = Page()
         let canvas = merged.transformed(using: CGAffineTransform(translationX: inset, y: 0))
         let batch = try page.export(canvas, width: width, height: height, horizontalInset: inset, extendVertically: true)
-        guard batch.strokes.count == prior + copies.count else { throw Failure.invalid }
+        let expected = editing ? count + (duplicate ? copies.count : 0) : prior + copies.count
+        guard batch.strokes.count == expected else { throw Failure.invalid }
         return ["data": data.base64EncodedString(), "strokes": Array(batch.strokes.dropFirst(prior))]
     }
 

@@ -5,13 +5,15 @@ import { captureBounds, fitPage, maxDraftPages, selectRegion, strokeBounds } fro
 import { buffer, drawStroke, historyAt, visibleInk } from './inkHistory'
 import { useDraftViewport } from './useDraftViewport'
 import { draftBook, pageLabel } from '../shared/ink'
-import { lassoIndices, pasteInk } from './draftTransfer'
+import { selectionMatrix, transformedLines } from './selectionTransform'
+import { lassoIndices, pasteInk, transformInk } from './draftTransfer'
 import { originalStrokes, selectionView } from './draftOriginal'
 import { Transcription } from './Transcription'
 import { Modal } from './ui'
 import { useDark } from './theme'
 import './draftRegion.css'
 
+const identity = { scale: 1, angle: 0, dx: 0, dy: 0 }
 const shortcuts = [
   ['检查错误', '请检查选区内的推导和计算，指出最早出错的一步并解释原因。如果没有错误，请说明判断依据。'],
   ['转 LaTeX', '请按原来的行序将选区中的手写公式转成可复制的 LaTeX 源码，放在代码块中。看不清的符号单独标明。'],
@@ -140,6 +142,15 @@ function DraftRegion({ itemId, book, page, log, strokes, close, onCard, onAsk, s
   const [lasso, setLasso] = useState(startLasso)
   const [path, setPath] = useState([])
   const [indices, setIndices] = useState([])
+  const [edit, setEdit] = useState(null)
+  const [duplicate, setDuplicate] = useState(false)
+  const matrix = useMemo(() => edit && selectionMatrix(strokes, indices, edit), [edit, indices, strokes])
+  const preview = useMemo(() => {
+    if (!matrix) return strokes
+    const selected = new Set(indices)
+    const keep = duplicate ? strokes : strokes.filter((_, i) => !selected.has(i))
+    return keep.concat(transformedLines(strokes, indices, matrix))
+  }, [strokes, indices, matrix, duplicate])
   const [busy, setBusy] = useState(false)
   const [target, setTarget] = useState(book.order.length < maxDraftPages ? 0 : book.order.find(p => p !== page))
   const canvas = useRef(null)
@@ -172,8 +183,8 @@ function DraftRegion({ itemId, book, page, log, strokes, close, onCard, onAsk, s
     const ratio = Math.min(devicePixelRatio || 1, 3, Math.sqrt(4_000_000 / (width * height)))
     board.width = Math.round(width * ratio)
     board.height = Math.round(height * ratio)
-    paint(board, strokes, view, ratio * view.scale, dark)
-  }, [width, height, view, dark, strokes])
+    paint(board, preview, view, ratio * view.scale, dark)
+  }, [width, height, view, dark, preview])
 
   function point(e) {
     const rect = canvas.current.getBoundingClientRect()
@@ -183,6 +194,7 @@ function DraftRegion({ itemId, book, page, log, strokes, close, onCard, onAsk, s
   function resetLasso() {
     setPath([])
     setIndices([])
+    setEdit(null)
     setError('')
   }
 
@@ -190,8 +202,10 @@ function DraftRegion({ itemId, book, page, log, strokes, close, onCard, onAsk, s
     if (busy || !indices.length) return
     setBusy(true)
     try {
-      const { changes, edit } = await pasteInk({ log, book, page, indices, target, bridge, drawings })
-      paste(changes, edit)
+      const operation = matrix
+        ? await transformInk({ log, page, indices, matrix, duplicate, drawings, bridge: window.learnOSTransform && bridge })
+        : await pasteInk({ log, book, page, indices, target, bridge, drawings })
+      paste(operation.changes, operation.edit)
       close()
     } catch (e) {
       setBusy(false)
@@ -206,12 +220,13 @@ function DraftRegion({ itemId, book, page, log, strokes, close, onCard, onAsk, s
     setError('')
     if (viewport.start(e, hand)) {
       // A second finger turns an unfinished rectangle into a pinch.
-      if (drag.current) lasso ? resetLasso() : setRegion(drag.current.previous)
+      if (drag.current && !edit) lasso ? resetLasso() : setRegion(drag.current.previous)
       drag.current = null
       return
     }
-    if (lasso) resetLasso()
+    if (lasso && !edit) resetLasso()
     drag.current = {
+      edit,
       path: [], id: e.pointerId, from: point(e), view: viewport.freeze(), previous: region, pen: e.pointerType === 'pen',
     }
     if (lasso) move(e)
@@ -220,6 +235,12 @@ function DraftRegion({ itemId, book, page, log, strokes, close, onCard, onAsk, s
   function move(e) {
     if (viewport.move(e) || drag.current?.id !== e.pointerId) return
     const { from, view } = drag.current
+    if (drag.current.edit) {
+      const start = drag.current.edit
+      const to = point(e)
+      setEdit({ ...start, dx: start.dx + (to.x - from.x) / view.scale, dy: start.dy + (to.y - from.y) / view.scale })
+      return
+    }
     if (lasso) {
       const { x, y } = point(e)
       const path = drag.current.path
@@ -238,8 +259,9 @@ function DraftRegion({ itemId, book, page, log, strokes, close, onCard, onAsk, s
     if (viewport.end(e) || drag.current?.id !== e.pointerId) return
     if (e.type === 'pointerup') {
       move(e)
-      if (lasso) setIndices(lassoIndices(strokes, drag.current.path))
-    } else if (lasso) resetLasso()
+      if (lasso && !drag.current.edit) setIndices(lassoIndices(strokes, drag.current.path))
+    } else if (drag.current.edit) setEdit(drag.current.edit)
+    else if (lasso) resetLasso()
     else setRegion(drag.current.previous)
     drag.current = null
   }
@@ -260,15 +282,15 @@ function DraftRegion({ itemId, book, page, log, strokes, close, onCard, onAsk, s
   }
 
   return (
-    <Modal wide title={(lasso ? '套索复制 · ' : '框选追问 · ') + pageLabel(book.order, page)} onClose={busy ? undefined : close}>
+    <Modal wide title={(edit ? '变换选区 · ' : lasso ? '套索复制 · ' : '框选追问 · ') + pageLabel(book.order, page)} onClose={busy ? undefined : close}>
       <div className="draft-region">
         <div className="region-tools">
           <small role="status" className={error ? 'error' : 'muted'}>
-            {error || (empty ? '这一页还没有笔迹。' : hand ? '拖动平移，切回选取后可重新圈选。' : lasso ? '圈住要复制的整笔，双指可平移或缩放。' : '拖动框选要问的步骤，双指可平移或缩放。')}
+            {error || (empty ? '这一页还没有笔迹。' : hand ? '拖动平移，切回选取后可重新圈选。' : edit ? '拖动画面移动选区，双指调整视野。' : lasso ? '圈住整笔后可复制或变换，双指可平移或缩放。' : '拖动框选要问的步骤，双指可平移或缩放。')}
           </small>
           <div className="row">
-            {paste && <button type="button" className="lasso-mode" aria-pressed={lasso && !hand}
-              onClick={() => { setLasso(true); viewport.setHand(false); setRegion(null) }}>套索复制</button>}
+            {paste && <button type="button" className="lasso-mode" aria-pressed={lasso && !hand} disabled={busy}
+              onClick={() => { setLasso(true); viewport.setHand(false); setRegion(null) }}>{edit ? '移动选区' : '套索复制'}</button>}
             <button type="button" className="iconBtn" aria-label="框选" aria-pressed={!hand && !lasso} onClick={() => { setLasso(false); resetLasso(); viewport.setHand(false) }}><Scan /></button>
             <button type="button" className="iconBtn" aria-label="平移" aria-pressed={hand} onClick={() => viewport.setHand(true)}><Hand /></button>
             <button type="button" className="iconBtn" aria-label="缩小" onClick={() => viewport.zoom(0.8)}><Minus /></button>
@@ -281,7 +303,10 @@ function DraftRegion({ itemId, book, page, log, strokes, close, onCard, onAsk, s
             onPointerDown={start} onPointerMove={move} onPointerUp={end}
             onPointerCancel={end} onLostPointerCapture={end} onContextMenu={e => e.preventDefault()} />
           {lasso && path.length > 1 && <svg className="lasso-overlay" aria-hidden="true">
-            <polygon points={path.map(p => [(p.x - view.left) * view.scale, (p.y - view.top) * view.scale].join(',')).join(' ')} />
+            <polygon points={path.map(({ x, y }) => {
+              const [a,b,c,d,tx,ty] = matrix ?? [1,0,0,1,0,0]
+              return [(a*x + c*y + tx - view.left) * view.scale, (b*x + d*y + ty - view.top) * view.scale].join(',')
+            }).join(' ')} />
           </svg>}
           {region && (
             <div className="region-box" style={{
@@ -292,8 +317,23 @@ function DraftRegion({ itemId, book, page, log, strokes, close, onCard, onAsk, s
             }} />
           )}
         </div>
-        {lasso ? <>
-          <div className="region-prompt">
+        {edit ? <div className="row wrap selection-edit">
+          <label>缩放 <input aria-label="选区缩放" type="range" min="25" max="400" value={Math.round(edit.scale * 100)}
+            onChange={e => setEdit({ ...edit, scale: Number(e.target.value) / 100 })} /> {Math.round(edit.scale * 100)}%</label>
+          <label>旋转 <input aria-label="选区旋转" type="range" min="-180" max="180" value={edit.angle}
+            onChange={e => setEdit({ ...edit, angle: Number(e.target.value) })} /> {edit.angle}°</label>
+          <label><input type="checkbox" checked={duplicate} onChange={e => setDuplicate(e.target.checked)} /> 保留原笔迹</label>
+          <button className="btn" disabled={busy} onClick={() => { setEdit(null); setError('') }}>取消变换</button>
+          <button className="btn primary" disabled={busy || (!duplicate && !edit.angle && edit.scale === 1 && !edit.dx && !edit.dy)}
+            onClick={copy}>{duplicate ? '确认复制' : '应用变换'}</button>
+        </div> : lasso ? <>
+          <div className="region-prompt row wrap">
+            <button className="btn" disabled={!indices.length || busy} onClick={() => {
+              setDuplicate(false); setEdit(identity); viewport.setHand(false)
+            }}>变换选区</button>
+            <button className="btn" disabled={!indices.length || busy} onClick={() => {
+              setDuplicate(true); setEdit(identity); viewport.setHand(false)
+            }}>原地复制</button>
             <select aria-label="粘贴目标" disabled={busy} value={target} onChange={e => setTarget(Number(e.target.value))}>
               {book.order.length < maxDraftPages && <option value={0}>新建下一页</option>}
               {book.order.map((id, i) => id !== page && <option key={id} value={id}>第 {i + 1} 页</option>)}

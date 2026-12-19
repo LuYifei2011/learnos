@@ -180,6 +180,14 @@ let pasted = try PKDrawing(data: Data(base64Encoded: transfer["data"] as! String
 precondition(pasted.strokes.count == 3 && pasted.strokes.first?.ink.inkType == .pencil)
 precondition(pasted.strokes[2].mask != nil && pasted.strokes[2].transform.tx == partial.transform.tx - 120)
 precondition((transfer["strokes"] as! [InkExport.Event]).count == 1)
+let transformed = try InkExport.transfer([
+    "action": "transform", "source": erasedTail.dataRepresentation().base64EncodedString(),
+    "count": 2, "indices": [1], "prior": 0, "dx": 0.0, "dy": 0.0, "width": 400.0, "height": 400.0,
+    "matrix": [0.0, 1.5, -1.5, 0.0, 130.0, 30.0]
+])
+let rotated = try PKDrawing(data: Data(base64Encoded: transformed["data"] as! String)!)
+precondition(rotated.strokes.count == 2 && rotated.strokes[0].ink.inkType == .pencil)
+precondition(rotated.strokes[1].mask != nil && abs(rotated.strokes[1].transform.a + 3) < 0.001)
 var longPage = InkExport.Page()
 let farBelow = erasedTail.transformed(using: CGAffineTransform(translationX: 32768, y: 42000))
 let farBatch = try longPage.export(farBelow, width: 480, height: 1664, horizontalInset: 32768, extendVertically: true)

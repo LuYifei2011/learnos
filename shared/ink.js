@@ -11,6 +11,7 @@ export function historyAt(events, page, count = events.length) {
       case 'redo':
         if (undone.length) done.push(undone.pop())
         break
+      case 'transform':
       case 'stroke':
       case 'clear':
         if (event.type === 'clear' && event.reset && event.layer === 'draft') done.length = 0
@@ -19,7 +20,17 @@ export function historyAt(events, page, count = events.length) {
     }
   }
   const lastClear = done.findLastIndex((e) => e.type === 'clear')
-  return { strokes: done.slice(lastClear + 1), canUndo: !!done.length, canRedo: !!undone.length }
+  let strokes = []
+  for (let i = lastClear + 1; i < done.length; i++) {
+    const e = done[i]
+    if (e.type === 'stroke') strokes.push(e)
+    else if (e.type === 'transform' && e.strokes) {
+      const replaced = new Set(e.indices)
+      if (!e.duplicate) strokes = strokes.filter((_, j) => !replaced.has(j))
+      strokes.push(...e.strokes)
+    }
+  }
+  return { strokes, canUndo: !!done.length, canRedo: !!undone.length }
 }
 
 // Page numbers in the journal are stable slots. Only their presentation
