@@ -72,6 +72,31 @@
   --orange: #f6bb69;
   --gold-tint: #493b28;
 }
+:root[data-black] {
+  --surface: #000;
+  --bg: #08080a;
+  --bar: #101115;
+  --soft: #23262e;
+  --hover: #191c23;
+  --line: #35383f;
+  --stroke: #555b67;
+  --text: #f5f6f8;
+  --secondary: #d3dae5;
+  --muted: #afbaca;
+  --blue: #9acaff;
+  --action: #165ce5;
+  --action-hover: #2866e5;
+  --tint: #172c4c;
+  --green: #53e6bf;
+  --orange: #ffc370;
+}
+:root[data-black] .study-day {
+  background: var(--bg);
+}
+:root[data-black] .popover {
+  background: var(--bar);
+  border-color: var(--stroke);
+}
 :root[data-theme='dark'] .modal::backdrop {
   background: #090a0caf;
 }

@@ -5,9 +5,14 @@
     <meta name="learnos-ipad" content="1" />
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <meta name="theme-color" content="#ffffff" />
+    <style>html[data-black] { background: #000; color-scheme: dark }</style>
     <script>
       const theme = localStorage.getItem('theme')
-      if (theme === 'dark' || (theme !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches)) {
+      if (theme === 'black') {
+        document.documentElement.dataset.black = ''
+        document.querySelector('meta[name=theme-color]').content = '#000000'
+      }
+      if (theme === 'black' || theme === 'dark' || ((!theme || theme === 'system') && matchMedia('(prefers-color-scheme: dark)').matches)) {
         document.documentElement.dataset.theme = 'dark'
       }
     </script>

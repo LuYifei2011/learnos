@@ -307,7 +307,8 @@ final class StudyController: UIViewController, UIScrollViewDelegate, WKNavigatio
     private func ink(_ body: [String: Any]) throws -> Any? {
         let action = body["action"] as? String
         if action == "theme", let dark = body["dark"] as? Bool {
-            let color = dark ? UIColor(red: 32/255, green: 34/255, blue: 38/255, alpha: 1) : .white
+            let darkBackground = UIColor(red: 32/255, green: 34/255, blue: 38/255, alpha: 1)
+            let color: UIColor = body["black"] as? Bool == true ? .black : (dark ? darkBackground : .white)
             view.backgroundColor = color
             browser.underPageBackgroundColor = color
             notice.overrideUserInterfaceStyle = dark ? .dark : .light

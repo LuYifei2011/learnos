@@ -5,8 +5,8 @@ import { TopicPicker } from './TopicPicker'
 import { SuggestInput } from './SuggestInput'
 import React, { lazy, Suspense, useState, useEffect, useLayoutEffect, useRef, useMemo } from 'react'
 import { createRoot } from 'react-dom/client'
-import { Monitor, Sun, Moon } from 'lucide-react'
-import { useDark, setTheme, themeSetting } from './theme'
+import { Monitor, Sun, Moon, MoonStar } from 'lucide-react'
+import { useDark, setTheme, useThemeSetting } from './theme'
 import {
   BookOpen,
   ChartNoAxesCombined,
@@ -77,6 +77,7 @@ function Review({ page, sessions, navigate, ...actions }) {
 
 function App() {
   const dark = useDark()
+  const theme = useThemeSetting()
   const [account, setAccount] = useState()
   const [spaceId, setSpaceId] = useState()
   const [page, setPage] = useState('dashboard')
@@ -447,7 +448,7 @@ function App() {
               aria-expanded={menu === 'theme'}
               onClick={() => setMenu(menu === 'theme' ? '' : 'theme')}
             >
-              {dark ? <Moon /> : <Sun />}
+              {theme === 'black' ? <MoonStar /> : dark ? <Moon /> : <Sun />}
             </button>
             <button
               className="avatar"
@@ -463,6 +464,7 @@ function App() {
                   [Monitor, 'system', '跟随系统'],
                   [Sun, 'light', '浅色'],
                   [Moon, 'dark', '深色'],
+                  [MoonStar, 'black', '纯黑'],
                 ].map(([Icon, key, label]) => (
                   <button
                     key={key}
@@ -473,7 +475,7 @@ function App() {
                   >
                     <Icon />
                     {label}
-                    {themeSetting() === key && <Check className="ml blue" />}
+                    {theme === key && <Check className="ml blue" />}
                   </button>
                 ))}
               </div>

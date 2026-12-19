@@ -218,7 +218,7 @@ export function Graph({ block, value, onChange, readOnly }) {
         <style>{`
         .graph-grid { stroke: ${dark ? '#373a42' : '#e7ebf2'}; stroke-width: .85; }
         .graph-axis { stroke: currentColor; stroke-width: 1.35; }
-        .graph-symbol, .graph-tick { paint-order: stroke; stroke: ${dark ? '#202226' : '#fff'}; stroke-width: 3px; stroke-linejoin: round; }
+        .graph-symbol, .graph-tick { paint-order: stroke; stroke: var(--surface); stroke-width: 3px; stroke-linejoin: round; }
         .graph-symbol { font: italic 16px KaTeX_Math, serif; }
         .graph-tick { font: 12px KaTeX_Main, serif; }
       `}</style>
