@@ -342,13 +342,21 @@ AI 助手、练习中的 AI 助教和 AI 选题或出题都支持私人附件。
 在安装了 Node.js 24、Docker Desktop 和 1Password CLI 的 Mac 上，将 Portainer API 令牌保存在 1Password。在项目根目录建一个 `.env.deploy.local`，填入 `PORTAINER_TOKEN_REF=op://<保险库>/<条目>/<字段>`。此文件由 Git 忽略。脚本默认使用局域网的 Portainer 和 LearnOS 地址，可通过 `PORTAINER_URL`、`LEARNOS_NAS_URL` 覆盖。跨网络使用时，为 Portainer 配置受信任的 HTTPS 地址。
 
 ```sh
-npm run deploy:nas -- --check  # 只读检查凭据、当前容器和站点
-npm run deploy:nas             # 构建并部署当前 Git 提交
+npm run deploy:nas -- --check         # 只读检查凭据、当前容器和站点
+npm run deploy:nas                    # 部署当前 Git 提交，验证成功后清理 NAS 和 Mac 旧镜像
+npm run deploy:nas -- --cleanup-only  # 只清理旧镜像，保留线上版本，不重启服务
 ```
 
 仓库的 `compose.yaml` 使用 `local/learnos:latest` 作为首次安装示例，需先将本地构建的镜像导入 NAS。更新已有的 `learnos` 堆栈时，脚本从当前提交构建 `linux/amd64` 镜像，以完整提交号标记版本，只替换 Portainer 中的镜像标签，沿用现有配置和数据卷。部署完成以新容器通过健康检查且首页正常响应为准。
 
-**LearnOS 只支持向前升级。** 新版会按需迁移已有数据，旧镜像可能无法使用升级后的数据库。发布异常时请核对堆栈状态和容器日志，修复后部署新版本。升级前可备份整个数据目录，验证通过后可清理没有容器使用的旧版 LearnOS 镜像。
+**自动清理旧镜像。** 每次部署确认运行版本、容器健康和首页正常后，脚本会清理 NAS 和本机 Docker Desktop 上未使用的 LearnOS 旧镜像。同一版本再次部署也会检查并清理。`--check` 和验证失败时均不清理。
+
+- 只移除 `local/learnos:git-<完整提交号>` 标签，镜像的版本标记须与之匹配，且该提交须在本地 Git 历史中是本次部署的祖先。
+- 保留当前版本以及任何容器（包括已停止的容器）仍引用的镜像。脚本不执行全局清理，不删除容器、数据卷、备份或其他应用的镜像。
+- 两端分别清理并复查。清理失败会显示警告，已通过验证的部署仍算成功。
+- 单独运行 `--cleanup-only` 时，脚本按 NAS 线上版本确定可清理的祖先版本，即使本地已有新提交也不会部署。若无法核实版本、健康检查未通过或任一端清理未完成，命令会返回非零退出码。排除故障后可用同一命令重试。
+
+**LearnOS 只支持向前升级。** 新版会按需迁移已有数据，旧镜像可能无法使用升级后的数据库。升级前可备份整个数据目录。发布异常时请核对堆栈状态和容器日志，修复后部署新版本。
 
 ### 在 Mac 授权，在 iPad 使用 NAS 上的套餐
 

@@ -4,11 +4,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
+import { cleanImages, imageRevision, imageTag, revisionLabel } from './learnos-images.mjs'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 const stackName = 'learnos'
 const platform = 'linux/amd64'
-const revisionLabel = 'org.opencontainers.image.revision'
 const imageLine = /^( +image:[ \t]+)(local\/learnos:[\w.-]+)(?=[ \t]*(?:#.*)?\r?$)/gm
 
 function serviceUrl(value, name) {
@@ -38,7 +38,9 @@ function buildImage(revision, image, archive) {
   return tar
 }
 
-async function deploy(checkOnly) {
+async function deploy(mode) {
+  const checkOnly = mode === '--check'
+  const cleanupOnly = mode === '--cleanup-only'
   const reference = process.env.PORTAINER_TOKEN_REF
   if (!reference?.startsWith('op://')) throw new Error('请在 .env.deploy.local 设置 PORTAINER_TOKEN_REF。')
   const portainer = serviceUrl(process.env.PORTAINER_URL ?? 'http://192.168.2.2:8181/portainer', 'PORTAINER_URL')
@@ -81,21 +83,23 @@ async function deploy(checkOnly) {
     label: [`com.docker.compose.project=${stackName}`, `com.docker.compose.service=${stackName}`],
   }))
 
-  async function verify(image) {
+  async function verify(image, revision) {
     let status = '等待容器启动'
     for (let attempt = 0; attempt < 25; attempt++) {
       const containers = await read(`${dockerPath}/containers/json?all=true&filters=${filters}`)
       const container = containers.find((entry) => entry.Image === image)
       if (container) {
-        const { State } = await read(`${dockerPath}/containers/${container.Id}/json`)
+        const { State, Config } = await read(`${dockerPath}/containers/${container.Id}/json`)
         status = State.Health?.Status ?? State.Status
         if (State.Running && status === 'healthy') {
+          if (revision && Config?.Labels?.[revisionLabel] !== revision)
+            throw new Error('运行中的 LearnOS 容器与待部署提交不匹配。')
           const page = await fetch(site, { redirect: 'error', signal: AbortSignal.timeout(5000) }).catch(() => null)
           if (page?.ok && (await page.text()).includes('<title>LearnOS')) return
           status = '容器健康，站点首页未返回 LearnOS'
         }
       }
-      if (checkOnly) break
+      if (checkOnly || cleanupOnly) break
       await delay(3000)
     }
     throw new Error(`未能验证 ${image}（${status}）。请检查 Portainer 中的容器状态和日志。`)
@@ -107,13 +111,30 @@ async function deploy(checkOnly) {
     return
   }
 
-  const revision = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim()
-  const image = `local/learnos:git-${revision}`
-  if (previousImage === image) {
-    await verify(image)
-    console.log(`NAS 已运行 ${image}，健康检查通过。`)
-    return
+  async function finish(revision) {
+    const image = imageTag(revision)
+    await verify(image, revision)
+    console.log(`NAS 已运行 ${image}，健康检查通过。${site}`)
+    try {
+      const running = [...(await snapshot()).compose.matchAll(imageLine)]
+      if (running.length !== 1 || running[0][2] !== image)
+        throw new Error('线上堆栈的镜像已改变。')
+      await cleanImages(revision, root, { dockerPath, read, api })
+    } catch (error) {
+      if (cleanupOnly) throw error
+      console.warn(`部署已成功，旧镜像清理未完成。${error.message}`)
+    }
   }
+
+  // A maintenance run must never deploy HEAD or retire the live revision.
+  if (cleanupOnly) {
+    const live = imageRevision(previousImage)
+    if (!live) throw new Error('线上镜像缺少完整 Git 提交号，已取消清理。')
+    return finish(live)
+  }
+  const revision = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim()
+  const image = imageTag(revision)
+  if (previousImage === image) return finish(revision)
 
   const findImage = async () => {
     const query = encodeURIComponent(JSON.stringify({ reference: [image] }))
@@ -151,24 +172,25 @@ async function deploy(checkOnly) {
       body: JSON.stringify({ StackFileContent: compose, Env: current.env, PullImage: false }),
     })
     await response.body?.cancel()
-    await verify(image)
+    await finish(revision)
   } catch (error) {
     throw new Error(`${error.message} 请核对线上堆栈状态和容器日志，修复后重新部署。`)
   }
-  console.log(`已部署 ${image}，健康检查通过。${site}`)
 }
 
 const args = process.argv.slice(2)
 if (args.length === 1 && args[0] === '--help') {
-  console.log('npm run deploy:nas [-- --check]  部署当前 Git 提交，或只读检查 NAS。')
-} else if (args.length === 0 || (args.length === 1 && args[0] === '--check')) {
+  console.log('npm run deploy:nas  部署当前 Git 提交，验证通过后清理 NAS 和 Mac 上未使用的 LearnOS 旧镜像。')
+  console.log('npm run deploy:nas -- --check  只读检查 NAS，不部署或清理镜像。')
+  console.log('npm run deploy:nas -- --cleanup-only  以线上版本为准清理旧镜像，不部署或重启服务。')
+} else if (args.length === 0 || (args.length === 1 && ['--check', '--cleanup-only'].includes(args[0]))) {
   try {
-    await deploy(args[0] === '--check')
+    await deploy(args[0])
   } catch (error) {
     console.error(error.message)
     process.exitCode = 1
   }
 } else {
-  console.error('用法：npm run deploy:nas [-- --check]')
+  console.error('用法：npm run deploy:nas [-- --check | --cleanup-only]')
   process.exitCode = 1
 }
