@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { closeSync, mkdtempSync, openAsBlob, openSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -45,8 +46,25 @@ async function deploy(mode) {
   if (!reference?.startsWith('op://')) throw new Error('请在 .env.deploy.local 设置 PORTAINER_TOKEN_REF。')
   const portainer = serviceUrl(process.env.PORTAINER_URL ?? 'http://192.168.2.2:8181/portainer', 'PORTAINER_URL')
   const site = serviceUrl(process.env.LEARNOS_NAS_URL ?? 'http://192.168.2.2:8360', 'LEARNOS_NAS_URL')
-  const token = execFileSync('op', ['read', reference], { encoding: 'utf8', stdio: ['inherit', 'pipe', 'inherit'] }).trim()
-  if (!token) throw new Error('1Password 返回了空的 Portainer 令牌。')
+  const keychain = process.platform === 'darwin'
+  const service = 'LearnOS.Portainer'
+  const account = createHash('sha256').update(JSON.stringify([portainer, reference])).digest('hex')
+  function cachedToken() {
+    try {
+      return execFileSync('/usr/bin/security', ['find-generic-password', '-s', service, '-a', account, '-w'],
+        { encoding: 'utf8', stdio: 'pipe' }).trim()
+    } catch (error) {
+      if (error.status === 44) return null // errSecItemNotFound
+      throw new Error('无法读取部署令牌，请检查 macOS 钥匙串是否已解锁。')
+    }
+  }
+  const cached = keychain && mode !== '--authorize' && cachedToken()
+  let token = cached
+  if (!token) {
+    console.log('正在从 1Password 读取部署令牌。')
+    token = execFileSync('op', ['read', reference], { encoding: 'utf8', stdio: 'pipe' }).trim()
+  }
+  if (!/^[!-~]+$/.test(token)) throw new Error('Portainer 令牌为空或格式无效。')
 
   async function api(path, { timeout = 15_000, ...options } = {}) {
     const response = await fetch(`${portainer}/api${path}`, {
@@ -55,6 +73,8 @@ async function deploy(mode) {
     })
     if (!response.ok) {
       await response.body?.cancel()
+      if (cached && [401, 403].includes(response.status))
+        throw new Error(`Portainer 返回 HTTP ${response.status}，请核对权限。令牌已更换时运行 npm run deploy:nas -- --authorize。`)
       throw new Error(`Portainer ${options.method ?? 'GET'} ${path} 返回 HTTP ${response.status}。`)
     }
     return response
@@ -78,6 +98,23 @@ async function deploy(mode) {
   const current = await snapshot()
   const matches = [...current.compose.matchAll(imageLine)]
   if (matches.length !== 1) throw new Error('线上 Compose 必须包含一处 local/learnos 镜像配置。')
+  if (keychain && !cached) {
+    // Pipe hex through stdin so the token never appears in argv or shell syntax.
+    try {
+      execFileSync('/usr/bin/security', ['-i'], {
+        input: `add-generic-password -U -s ${service} -a ${account} -X ${Buffer.from(token).toString('hex')}\n`,
+        stdio: 'pipe',
+      })
+      if (cachedToken() !== token) throw new Error()
+    } catch {
+      throw new Error('部署令牌写入钥匙串或回读验证失败，已停止。')
+    }
+    console.log('部署令牌已保存到 macOS 钥匙串并通过回读验证。')
+  }
+  if (mode === '--authorize') {
+    console.log('LearnOS 堆栈访问验证通过。')
+    return
+  }
   const previousImage = matches[0][2]
   const filters = encodeURIComponent(JSON.stringify({
     label: [`com.docker.compose.project=${stackName}`, `com.docker.compose.service=${stackName}`],
@@ -181,9 +218,10 @@ async function deploy(mode) {
 const args = process.argv.slice(2)
 if (args.length === 1 && args[0] === '--help') {
   console.log('npm run deploy:nas  部署当前 Git 提交，验证通过后清理 NAS 和 Mac 上未使用的 LearnOS 旧镜像。')
+  console.log('npm run deploy:nas -- --authorize  从 1Password 重新授权并更新 Mac 钥匙串，不部署。')
   console.log('npm run deploy:nas -- --check  只读检查 NAS，不部署或清理镜像。')
   console.log('npm run deploy:nas -- --cleanup-only  以线上版本为准清理旧镜像，不部署或重启服务。')
-} else if (args.length === 0 || (args.length === 1 && ['--check', '--cleanup-only'].includes(args[0]))) {
+} else if (args.length === 0 || (args.length === 1 && ['--authorize', '--check', '--cleanup-only'].includes(args[0]))) {
   try {
     await deploy(args[0])
   } catch (error) {
@@ -191,6 +229,6 @@ if (args.length === 1 && args[0] === '--help') {
     process.exitCode = 1
   }
 } else {
-  console.error('用法：npm run deploy:nas [-- --check | --cleanup-only]')
+  console.error('用法：npm run deploy:nas [-- --authorize | --check | --cleanup-only]')
   process.exitCode = 1
 }

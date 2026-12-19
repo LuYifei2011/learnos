@@ -343,10 +343,13 @@ AI 助手、练习中的 AI 助教和 AI 选题或出题都支持私人附件。
 在安装了 Node.js 24、Docker Desktop 和 1Password CLI 的 Mac 上，将 Portainer API 令牌保存在 1Password。在项目根目录建一个 `.env.deploy.local`，填入 `PORTAINER_TOKEN_REF=op://<保险库>/<条目>/<字段>`。此文件由 Git 忽略。脚本默认使用局域网的 Portainer 和 LearnOS 地址，可通过 `PORTAINER_URL`、`LEARNOS_NAS_URL` 覆盖。跨网络使用时，为 Portainer 配置受信任的 HTTPS 地址。
 
 ```sh
+npm run deploy:nas -- --authorize     # 首次授权或令牌更换后刷新钥匙串，不部署
 npm run deploy:nas -- --check         # 只读检查凭据、当前容器和站点
 npm run deploy:nas                    # 部署当前 Git 提交，验证成功后清理 NAS 和 Mac 旧镜像
 npm run deploy:nas -- --cleanup-only  # 只清理旧镜像，保留线上版本，不重启服务
 ```
+
+在 Mac 上首次运行任一部署命令时，脚本会从 1Password 读取令牌，验证能读取 LearnOS 堆栈后存入默认钥匙串。缓存按 Portainer 地址和令牌引用区分。钥匙串已解锁且缓存存在时，后续运行直接通过系统 `security` 工具读取。同一登录用户下能调用该工具的进程也可能读取此令牌。更换令牌后运行 `--authorize` 刷新。可在「钥匙串访问」中搜索 `LearnOS.Portainer` 删除缓存。其他系统仍每次读取 1Password。
 
 仓库的 `compose.yaml` 使用 `local/learnos:latest` 作为首次安装示例，需先将本地构建的镜像导入 NAS。更新已有的 `learnos` 堆栈时，脚本从当前提交构建 `linux/amd64` 镜像，以完整提交号标记版本，只替换 Portainer 中的镜像标签，沿用现有配置和数据卷。部署完成以新容器通过健康检查且首页正常响应为准。
 

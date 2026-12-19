@@ -26,8 +26,22 @@ if (process.argv[1] === script) {
   const events = []
   process.once('exit', () => console.log(JSON.stringify(events)))
   timers.setTimeout = async () => {}
-  commands.execFileSync = (bin, args) => {
-    if (bin === 'op') return 'mock'
+  Object.defineProperty(process, 'platform', { value: 'darwin' })
+  let secret = scenario.startsWith('missing') ? null : 'existing'
+  commands.execFileSync = (bin, args, options) => {
+    if (bin === '/usr/bin/security') {
+      if (args[0] === 'find-generic-password') {
+        if (!secret) throw Object.assign(new Error(), { status: 44 })
+        return secret
+      }
+      events.push('save')
+      secret = Buffer.from(options.input.trim().split(' ').at(-1), 'hex').toString()
+      return ''
+    }
+    if (bin === 'op') {
+      events.push('op')
+      return 'fresh'
+    }
     if (bin === 'git') {
       if (args[0] === 'rev-parse') return revision
       if (cleanupOnly) assert.equal(args.at(-1), live)
@@ -70,6 +84,7 @@ if (process.argv[1] === script) {
       if (scenario !== 'still-present') nasImages.delete(name.slice(-40))
       return Response.json([{ Untagged: name }])
     }
+    if (pathname === '/api/stacks' && scenario === 'missing-invalid') return new Response(null, { status: 401 })
     if (pathname === '/api/stacks') return Response.json([{ Name: 'learnos', Type: 2, Id: 1, EndpointId: 2 }])
     if (pathname === '/api/stacks/1') return Response.json({ Env: [] })
     if (pathname.endsWith('/file')) return Response.json({
@@ -111,6 +126,12 @@ if (process.argv[1] === script) {
     else if (!status) assert.equal(result.stderr, '')
     return events
   }
+
+  test('cache misses and explicit rotation save only validated tokens without deploying', () => {
+    assert.deepEqual(run('missing', 0, '--check'), ['op', 'save', 'homepage'])
+    assert.deepEqual(run('missing-invalid', 1, '--check'), ['op'])
+    assert.deepEqual(run('rotate', 0, '--authorize'), ['op', 'save'])
+  })
 
   test('read-only checks and failed deployments never remove images', () => {
     assert.deepEqual(run('check'), ['homepage'])
