@@ -1,5 +1,6 @@
 import { checkAIMath, OutputFormatError } from './aiMath.js'
 import { kindAt, variation, variationTask } from './variation.js'
+import { balanceChoices, similarQuestion } from './questionDiversity.js'
 import { createHash } from 'node:crypto'
 import { imageData } from './core.js'
 import { retrieveMaterials } from './retrieval.js'
@@ -322,6 +323,7 @@ export async function pickQuestion({ ai, core, userId, spaceId, config, material
     (config.mix === 'integrated' ? integratedTask : '') +
     'subject、tags[0]（主要知识点）、question.kind、question.level 分别原样使用 config 中非空的 subject、topic、kind、level。' +
     generationTask
+  const comparison = [...currentItems, ...recent, ...unfinished]
   async function generate(correction = '') {
     const reply = await run(task + correction, { sources, questionNumber, design, topicCatalog: catalog?.choices }, assetPaths)
     // A single wrapped item is unambiguous and still goes through every check.
@@ -332,8 +334,9 @@ export async function pickQuestion({ ai, core, userId, spaceId, config, material
       item = reply.items[0]
     }
     const snapshot = generatedSnapshot(item, { core, config, urls, sources, required, catalog })
-    if (repeatedPrompt(snapshot.question, [...recent, ...unfinished]))
-      throw new OutputFormatError('题面与近期练习重复，请更换情境和考法')
+    if (repeatedPrompt(snapshot.question, comparison) || similarQuestion(snapshot.question, comparison, config.request))
+      throw new OutputFormatError('与近期练习题面或推理步骤重复，请改换已知条件、所求量和解题路径')
+    snapshot.question = balanceChoices(snapshot.question, currentItems, config.request)
     return snapshot
   }
   let snapshot
@@ -365,10 +368,12 @@ function repeatedPrompt({ prompt, blocks }, recent) {
   if (blocks?.length) return false
   const normalize = text => text.normalize('NFKC').replace(/\s+/g, '')
   const key = normalize(prompt)
-  return key.length >= 24 && recent.some(row => normalize(row.prompt) === key)
+  return key.length >= 24 && recent.some(row => normalize(row.question?.prompt ?? row.prompt ?? '') === key)
 }
 
 const generationTask =
+    '除非明确要求重复训练或只换数字，不同题要改变已知量与所求量的关系、适用条件或推理步骤，不能仅替换数值、人物、物体或语序。' +
+    '选择题不要给选项加序号，不用“以上都对”等依赖位置的选项。解析优先直接说明依据；凡引用选项字母必须写成【选项A】这样的标记，不得用位置指代。' +
     '交付前独立复算新题，检查条件是否充分、单位和守恒、边界与退化情形，按题意核查解集。逐个验证选项，干扰项对应真实误区，单选仅一个正确。' +
     '不能提前写出应由学生判断的中间结论。例题变式要改变推理任务。推导题优先用 text，只有要求画图或手写时用 ink。' +
     '先确定本题要考查的能力，再设计自然、真实、符合题型的情境。检查题干、答案和解析是否真正考查指定主题，不能只在标题、背景或标签中提及。避免重复和无关的附加要求，题干不泄露解答。' +
@@ -442,11 +447,14 @@ export async function generateWorksheet({ ai, core, userId, spaceId, config, pre
     generationTask +
     '直接以 {"items":[ 开头，各题之间用逗号分隔。items 长度必须等于 slots 长度。'
   const seen = new Set(previous.map((p) => p.questionKey))
-  const prompts = previous.map(({ prompt }) => ({ prompt }))
+  const prompts = [...previous]
+  const current = previous.slice(previous.length - offset)
   const covered = previous.map(p => ({ kind: p.kind, prompt: p.prompt.slice(0, 300) }))
-  for (; offset < count; offset += 5) {
+  let retry = false
+  let end = Math.min(count, offset + 5)
+  while (offset < count) {
     checkSource()
-    const batch = slots.slice(offset, offset + 5).map((slot, i) => ({
+    const batch = slots.slice(offset, end).map((slot, i) => ({
       ...slot, number: offset + i + 1, kind: kindAt(slot.kind, offset + i),
       design: variation({ ...slot, request }, covered.toReversed(), i),
     }))
@@ -459,16 +467,24 @@ export async function generateWorksheet({ ai, core, userId, spaceId, config, pre
     const images = [...paths.map((url) => core.assetData(userId, url, spaceId)), ...attached.images]
     const numbers = new Set(batch.flatMap((slot) => slot.evidence ?? []))
     const delivered = []
+    let duplicate = false
     function publish(item) {
+      if (duplicate) return
       const i = delivered.length
       const original = JSON.stringify(item)
       const settings = { ...batch[i], topics: config.topics, mix: config.mix, worksheet: true }
       const snapshot = generatedSnapshot(item, { core, config: settings, urls, sources, required, catalog })
-      if (seen.has(snapshot.questionKey) || repeatedPrompt(snapshot.question, prompts))
-        throw Object.assign(new Error('AI 返回了重复的题目，请重新生成。'), { status: 502 })
+      if (seen.has(snapshot.questionKey) || repeatedPrompt(snapshot.question, prompts) ||
+          similarQuestion(snapshot.question, prompts, request)) {
+        // Finish consuming the stream for usage accounting, but never commit after a gap.
+        duplicate = true
+        return
+      }
+      snapshot.question = balanceChoices(snapshot.question, current, request)
       onItem(snapshot, offset + i)
       seen.add(snapshot.questionKey)
-      prompts.push({ prompt: snapshot.question.prompt })
+      prompts.push(snapshot)
+      current.push(snapshot)
       covered.push({ kind: snapshot.question.kind, prompt: snapshot.question.prompt.slice(0, 300) })
       delivered.push(original)
     }
@@ -477,7 +493,8 @@ export async function generateWorksheet({ ai, core, userId, spaceId, config, pre
     const onDelta = worksheetStream(item => {
       if (delivered.length < batch.length - 1) publish(item)
     })
-    const { items } = await structured(ai, userId, task, {
+    const correction = retry ? '上一批有题目与已出题的推理结构重复。只重出本次 slots，改换条件、目标和推理方法。' : ''
+    const { items } = await structured(ai, userId, task + correction, {
       config: { subject, topic, topics: config.topics, request, count, target, examMode: config.examMode, examExpand: config.examExpand },
       slots: batch, topicCatalog: catalog?.choices, previous: covered,
       examItems: paper?.items.filter((item) => numbers.has(item.number)), examSources: paper?.sources,
@@ -486,6 +503,11 @@ export async function generateWorksheet({ ai, core, userId, spaceId, config, pre
     if (!Array.isArray(items) || items.length !== batch.length ||
         delivered.some((text, i) => text !== JSON.stringify(items[i]))) badResponse()
     for (const item of items.slice(delivered.length)) publish(item)
+    offset += delivered.length
+    if (duplicate && retry)
+      throw Object.assign(new Error(`第 ${offset + 1} 题与已有题目重复，请更换考法后重试。`), { status: 502 })
+    retry = duplicate
+    if (!retry) end = Math.min(count, offset + 5)
   }
 }
 

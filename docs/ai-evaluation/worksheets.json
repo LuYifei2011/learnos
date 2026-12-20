@@ -1,0 +1,1337 @@
+{
+  "before-CK": {
+    "originalKeys": "BDACBCBDCA",
+    "items": [
+      {
+        "ms": 41723,
+        "title": "少量石灰水与碳酸氢钾的反应",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "向足量碳酸氢钾溶液中滴入少量澄清石灰水，充分反应。下列离子方程式正确的是（　　）",
+          "options": [
+            "$\\mathrm{Ca^{2+}+HCO_3^-+OH^-=CaCO_3}\\downarrow\\mathrm{+H_2O}$",
+            "$\\mathrm{Ca^{2+}+2HCO_3^-+2OH^-=CaCO_3}\\downarrow\\mathrm{+CO_3^{2-}+2H_2O}$",
+            "$\\mathrm{HCO_3^-+OH^-=CO_3^{2-}+H_2O}$",
+            "$\\mathrm{Ca^{2+}+2HCO_3^-=CaCO_3}\\downarrow\\mathrm{+CO_2}\\uparrow\\mathrm{+H_2O}$"
+          ],
+          "answer": "B",
+          "solution": "少量的 $\\mathrm{Ca(OH)_2}$ 提供的 $\\mathrm{Ca^{2+}}$ 与 $\\mathrm{OH^-}$ 的物质的量之比为 $1:2$。两个 $\\mathrm{OH^-}$ 使两个 $\\mathrm{HCO_3^-}$ 转化为两个 $\\mathrm{CO_3^{2-}}$，其中只有一个与 $\\mathrm{Ca^{2+}}$ 形成沉淀，故选 B。"
+        },
+        "topic": "“以少定多”法书写离子方程式",
+        "refs": 2
+      },
+      {
+        "ms": 47448,
+        "title": "继续通入二氧化碳时的离子反应",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "向澄清石灰水中持续通入 $\\mathrm{CO_2}$，当沉淀量达到最大后，继续通入 $\\mathrm{CO_2}$ 直至沉淀恰好完全溶解。仅表示沉淀量由最大减小至零这一阶段反应的离子方程式是（　　）",
+          "options": [
+            "$\\mathrm{CO_2+OH^-=HCO_3^-}$",
+            "$\\mathrm{CO_3^{2-}+CO_2+H_2O=2HCO_3^-}$",
+            "$\\mathrm{CaCO_3+2H^+=Ca^{2+}+CO_2}\\uparrow\\mathrm{+H_2O}$",
+            "$\\mathrm{CaCO_3+CO_2+H_2O=Ca^{2+}+2HCO_3^-}$"
+          ],
+          "answer": "D",
+          "solution": "沉淀量最大时，石灰水中的 $\\mathrm{Ca(OH)_2}$ 已完全反应。继续通入的 $\\mathrm{CO_2}$ 与 $\\mathrm{CaCO_3}$ 和水反应生成可溶性碳酸氢钙，难溶的 $\\mathrm{CaCO_3}$ 不能拆写，故选 D。"
+        },
+        "topic": "“以少定多”法书写离子方程式",
+        "refs": 2
+      },
+      {
+        "ms": 52312,
+        "title": "由离子方程式反推反应条件",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "已知 $\\mathrm{NaHSO_4}$ 在水溶液中完全电离。下列操作中，能用离子方程式 $\\mathrm{Ba^{2+}+OH^-+H^++SO_4^{2-}=BaSO_4}\\downarrow\\mathrm{+H_2O}$ 准确表示的是（　　）",
+          "options": [
+            "向足量氢氧化钡溶液中滴入少量硫酸氢钠溶液",
+            "向足量硫酸氢钠溶液中滴入少量氢氧化钡溶液",
+            "向足量氢氧化钡溶液中滴入少量稀硫酸",
+            "向足量氯化钡溶液中滴入少量硫酸氢钠溶液"
+          ],
+          "answer": "A",
+          "solution": "题给方程式中，生成 $\\mathrm{BaSO_4}$ 与 $\\mathrm{H_2O}$ 的物质的量之比为 $1:1$。A 中少量 $\\mathrm{NaHSO_4}$ 提供等物质的量的 $\\mathrm{H^+}$ 和 $\\mathrm{SO_4^{2-}}$，恰好符合要求；B、C 中该比值均为 $1:2$，D 中不发生中和反应。"
+        },
+        "topic": "“以少定多”法书写离子方程式",
+        "refs": 2
+      },
+      {
+        "ms": 58436,
+        "title": "定量加入盐酸后的总离子方程式",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "向含 $0.20\\ \\mathrm{mol}$ 碳酸钠的溶液中缓慢滴加含 $0.30\\ \\mathrm{mol}$ 氯化氢的稀盐酸，边滴加边充分搅拌。忽略生成的二氧化碳在水中的溶解。下列总离子方程式正确的是（　　）",
+          "options": [
+            "$\\mathrm{CO_3^{2-}+H^+=HCO_3^-}$",
+            "$\\mathrm{CO_3^{2-}+2H^+=CO_2}\\uparrow\\mathrm{+H_2O}$",
+            "$\\mathrm{2CO_3^{2-}+3H^+=HCO_3^-+CO_2}\\uparrow\\mathrm{+H_2O}$",
+            "$\\mathrm{3CO_3^{2-}+4H^+=2HCO_3^-+CO_2}\\uparrow\\mathrm{+H_2O}$"
+          ],
+          "answer": "C",
+          "solution": "先消耗 $0.20\\ \\mathrm{mol}$ 的 $\\mathrm{H^+}$，将全部 $\\mathrm{CO_3^{2-}}$ 转化为 $\\mathrm{HCO_3^-}$；剩余 $0.10\\ \\mathrm{mol}$ 的 $\\mathrm{H^+}$ 再与等物质的量的 $\\mathrm{HCO_3^-}$ 反应，生成 $0.10\\ \\mathrm{mol}$ 的 $\\mathrm{CO_2}$。最终剩余 $0.10\\ \\mathrm{mol}$ 的 $\\mathrm{HCO_3^-}$，各物质的量按最简整数比化简，得 C。"
+        },
+        "topic": "“以少定多”法书写离子方程式",
+        "refs": 2
+      },
+      {
+        "ms": 64938,
+        "title": "由微粒数确定离子方程式的计量数",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "设 $N_{\\mathrm A}$ 为阿伏加德罗常数的值。向含 $0.10\\ \\mathrm{mol}$ 碳酸氢钙的溶液中加入含 $0.15N_{\\mathrm A}$ 个 $\\mathrm{OH^-}$ 的氢氧化钠溶液，充分反应。忽略离子水解和沉淀的溶解，下列总离子方程式正确的是（　　）",
+          "options": [
+            "$\\mathrm{Ca^{2+}+HCO_3^-+OH^-=CaCO_3}\\downarrow\\mathrm{+H_2O}$",
+            "$\\mathrm{2Ca^{2+}+3HCO_3^-+3OH^-=2CaCO_3}\\downarrow\\mathrm{+CO_3^{2-}+3H_2O}$",
+            "$\\mathrm{Ca^{2+}+2HCO_3^-+2OH^-=CaCO_3}\\downarrow\\mathrm{+CO_3^{2-}+2H_2O}$",
+            "$\\mathrm{3Ca^{2+}+4HCO_3^-+4OH^-=3CaCO_3}\\downarrow\\mathrm{+CO_3^{2-}+4H_2O}$"
+          ],
+          "answer": "B",
+          "solution": "由 $n=N/N_{\\mathrm A}$ 得 $n(\\mathrm{OH^-})=0.15\\ \\mathrm{mol}$。原溶液含 $0.10\\ \\mathrm{mol}$ 的 $\\mathrm{Ca^{2+}}$ 和 $0.20\\ \\mathrm{mol}$ 的 $\\mathrm{HCO_3^-}$。全部 $\\mathrm{OH^-}$ 反应生成 $0.15\\ \\mathrm{mol}$ 的 $\\mathrm{CO_3^{2-}}$，其中 $0.10\\ \\mathrm{mol}$ 形成沉淀，剩余 $0.05\\ \\mathrm{mol}$。实际消耗的 $\\mathrm{Ca^{2+}}$、$\\mathrm{HCO_3^-}$、$\\mathrm{OH^-}$ 的物质的量之比为 $2:3:3$，故选 B。"
+        },
+        "topic": "“以少定多”法书写离子方程式",
+        "refs": 2
+      },
+      {
+        "ms": 94531,
+        "title": "不同条件下的原子数判断",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "设 $N_{\\mathrm A}$ 为阿伏加德罗常数的值。下列物质中，所含原子总数为 $0.50N_{\\mathrm A}$ 的是（　　）",
+          "options": [
+            "标准状况下的 $5.60\\ \\mathrm{L}$ 氖气",
+            "标准状况下的 $5.60\\ \\mathrm{L}$ 二氧化碳",
+            "标准状况下的 $5.60\\ \\mathrm{L}$ 氧气",
+            "标准状况下的 $5.60\\ \\mathrm{L}$ 水"
+          ],
+          "answer": "C",
+          "solution": "标准状况下，$5.60\\ \\mathrm{L}$ 气体的物质的量为 $0.25\\ \\mathrm{mol}$。氖气、二氧化碳、氧气所含原子总数分别为 $0.25N_{\\mathrm A}$、$0.75N_{\\mathrm A}$、$0.50N_{\\mathrm A}$。水在标准状况下不是气体，不能用气体摩尔体积换算。"
+        },
+        "topic": "阿伏加德罗常数与粒子数判断的六个角度",
+        "refs": 2
+      },
+      {
+        "ms": 99304,
+        "title": "混合气体中分子数的计算",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "设 $N_{\\mathrm A}$ 为阿伏加德罗常数的值。某密闭容器中仅有 $\\mathrm{NO_2}$ 和 $\\mathrm{N_2O_4}$，混合气体的总质量为 $9.2\\ \\mathrm{g}$，分子总数为 $0.14N_{\\mathrm A}$。已知相对原子质量：$\\mathrm{N}$ 14，$\\mathrm{O}$ 16。容器中 $\\mathrm{NO_2}$ 的分子数为（　　）",
+          "options": [
+            "$0.06N_{\\mathrm A}$",
+            "$0.08N_{\\mathrm A}$",
+            "$0.10N_{\\mathrm A}$",
+            "$0.12N_{\\mathrm A}$"
+          ],
+          "answer": "B",
+          "solution": "设 $\\mathrm{NO_2}$、$\\mathrm{N_2O_4}$ 的物质的量分别为 $x\\ \\mathrm{mol}$、$y\\ \\mathrm{mol}$，则 $x+y=0.14$，$46x+92y=9.2$。联立解得 $x=0.08$，故 $\\mathrm{NO_2}$ 的分子数为 $0.08N_{\\mathrm A}$。"
+        },
+        "topic": "阿伏加德罗常数与粒子数判断的六个角度",
+        "refs": 2
+      },
+      {
+        "ms": 104056,
+        "title": "钠的两种氧化物中的离子数",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "设 $N_{\\mathrm A}$ 为阿伏加德罗常数的值。由 $\\mathrm{Na_2O}$ 和 $\\mathrm{Na_2O_2}$ 组成的固体混合物中，含钠离子 $0.40N_{\\mathrm A}$ 个，含氧原子 $0.30N_{\\mathrm A}$ 个。下列说法正确的是（　　）",
+          "options": [
+            "混合物中阴离子总数为 $0.30N_{\\mathrm A}$",
+            "混合物中 $\\mathrm{O^{2-}}$ 的数目为 $0.20N_{\\mathrm A}$",
+            "混合物中阴、阳离子总数为 $0.70N_{\\mathrm A}$",
+            "混合物中 $\\mathrm{O_2^{2-}}$ 的数目为 $0.10N_{\\mathrm A}$"
+          ],
+          "answer": "D",
+          "solution": "设 $\\mathrm{Na_2O}$ 和 $\\mathrm{Na_2O_2}$ 的物质的量分别为 $x\\ \\mathrm{mol}$、$y\\ \\mathrm{mol}$，则 $2x+2y=0.40$，$x+2y=0.30$，解得 $x=y=0.10$。每个 $\\mathrm{O_2^{2-}}$ 只算一个阴离子，故阴离子总数为 $0.20N_{\\mathrm A}$，阴、阳离子总数为 $0.60N_{\\mathrm A}$。"
+        },
+        "topic": "阿伏加德罗常数与粒子数判断的六个角度",
+        "refs": 2
+      },
+      {
+        "ms": 110086,
+        "title": "定量取样后溶液中的氢原子数",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "设 $N_{\\mathrm A}$ 为阿伏加德罗常数的值。某 $100\\ \\mathrm{mL}$ 氢氧化钠水溶液的质量为 $107.0\\ \\mathrm{g}$，其中 $\\mathrm{NaOH}$ 的物质的量浓度为 $2.00\\ \\mathrm{mol\\cdot L^{-1}}$。从中取出 $20.0\\ \\mathrm{mL}$ 溶液，所取溶液中氢原子总数为（　　）已知相对原子质量：$\\mathrm{H}$ 1，$\\mathrm{O}$ 16，$\\mathrm{Na}$ 23。",
+          "options": [
+            "$0.040N_{\\mathrm A}$",
+            "$1.14N_{\\mathrm A}$",
+            "$2.24N_{\\mathrm A}$",
+            "$2.20N_{\\mathrm A}$"
+          ],
+          "answer": "C",
+          "solution": "原溶液中 $n(\\mathrm{NaOH})=2.00\\times0.100\\ \\mathrm{mol}=0.200\\ \\mathrm{mol}$，水的物质的量为 $\\frac{107.0-0.200\\times40}{18}\\ \\mathrm{mol}=5.50\\ \\mathrm{mol}$。溶质和溶剂均含氢，所取溶液中氢原子总数为 $(0.200+2\\times5.50)\\times\\frac{20.0}{100}N_{\\mathrm A}=2.24N_{\\mathrm A}$。"
+        },
+        "topic": "阿伏加德罗常数与粒子数判断的六个角度",
+        "refs": 2
+      },
+      {
+        "ms": 117013,
+        "title": "金属与酸反应中的电子数",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "设 $N_{\\mathrm A}$ 为阿伏加德罗常数的值。将 $5.4\\ \\mathrm{g}$ 铝粉加入含 $0.45\\ \\mathrm{mol}$ 氯化氢的稀盐酸中，充分反应。忽略铝粉表面的氧化膜及离子水解。已知铝的原子序数为 13，相对原子质量为 27。下列说法正确的是（　　）",
+          "options": [
+            "反应过程中转移的电子数为 $0.45N_{\\mathrm A}$",
+            "生成的 $\\mathrm{Al^{3+}}$ 所含电子总数为 $1.95N_{\\mathrm A}$",
+            "反应后剩余的铝原子数为 $0.15N_{\\mathrm A}$",
+            "生成的氢气分子数为 $0.30N_{\\mathrm A}$"
+          ],
+          "answer": "A",
+          "solution": "$n(\\mathrm{Al})=\\frac{5.4}{27}\\ \\mathrm{mol}=0.20\\ \\mathrm{mol}$。由 $\\mathrm{2Al+6H^+=2Al^{3+}+3H_2}\\uparrow$ 可知，盐酸不足，实际消耗 $0.15\\ \\mathrm{mol}$ 铝，转移 $0.45\\ \\mathrm{mol}$ 电子。每个 $\\mathrm{Al^{3+}}$ 含 10 个电子，故生成的铝离子共含 $1.50N_{\\mathrm A}$ 个电子；剩余铝原子数为 $0.05N_{\\mathrm A}$，生成的氢气分子数为 $0.225N_{\\mathrm A}$。"
+        },
+        "topic": "阿伏加德罗常数与粒子数判断的六个角度",
+        "refs": 2
+      }
+    ]
+  },
+  "after-CK": {
+    "originalKeys": "BCADCCDBAC",
+    "items": [
+      {
+        "ms": 41950,
+        "title": "混合盐溶液与过量盐酸的反应",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "将含等物质的量的 $\\mathrm{Na_2CO_3}$ 和 $\\mathrm{NaHCO_3}$ 的混合溶液滴入过量稀盐酸中，表示该过程的总离子方程式正确的是（　　）",
+          "options": [
+            "$\\mathrm{CO_3^{2-}+HCO_3^-+3H^+=2CO_2}\\uparrow+\\mathrm{2H_2O}$",
+            "$\\mathrm{CO_3^{2-}+H^+=HCO_3^-}$",
+            "$\\mathrm{CO_3^{2-}+2H^+=CO_2}\\uparrow+\\mathrm{H_2O}$",
+            "$\\mathrm{CO_3^{2-}+HCO_3^-+2H^+=CO_2}\\uparrow+\\mathrm{HCO_3^-+H_2O}$"
+          ],
+          "answer": "A",
+          "solution": "盐酸过量，两种盐均完全反应。$1\\,\\mathrm{mol}$ 碳酸根和 $1\\,\\mathrm{mol}$ 碳酸氢根分别消耗 $2\\,\\mathrm{mol}$ 和 $1\\,\\mathrm{mol}$ 氢离子，共生成 $2\\,\\mathrm{mol}$ 二氧化碳和 $2\\,\\mathrm{mol}$ 水。"
+        },
+        "topic": "“以少定多”法书写离子方程式",
+        "refs": 2
+      },
+      {
+        "ms": 45824,
+        "title": "根据离子方程式判断反应条件",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "下列实验中，能用离子方程式 $\\mathrm{Ca^{2+}+HCO_3^-+OH^-=CaCO_3}\\downarrow+\\mathrm{H_2O}$ 表示的是（　　）",
+          "options": [
+            "向过量碳酸氢钠溶液中加入少量澄清石灰水",
+            "向碳酸氢钙溶液中加入过量氢氧化钠溶液",
+            "向过量澄清石灰水中加入少量碳酸氢钠溶液",
+            "向过量氯化钙溶液中加入少量碳酸钠溶液"
+          ],
+          "answer": "C",
+          "solution": "碳酸氢钠少量时，每个 $\\mathrm{HCO_3^-}$ 消耗一个 $\\mathrm{OH^-}$，生成的 $\\mathrm{CO_3^{2-}}$ 均与充足的 $\\mathrm{Ca^{2+}}$ 结合形成沉淀，三种反应离子的计量数之比为 $1∶1∶1$。"
+        },
+        "topic": "“以少定多”法书写离子方程式",
+        "refs": 2
+      },
+      {
+        "ms": 50319,
+        "title": "中和与沉淀同时发生时的配平",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "向过量 $\\mathrm{NaHSO_4}$ 溶液中滴加少量 $\\mathrm{Ba(OH)_2}$ 溶液，下列离子方程式正确的是（　　）",
+          "options": [
+            "$\\mathrm{Ba^{2+}+SO_4^{2-}+2H^++2OH^-=BaSO_4}\\downarrow+\\mathrm{2H_2O}$",
+            "$\\mathrm{Ba^{2+}+SO_4^{2-}+H^++OH^-=BaSO_4}\\downarrow+\\mathrm{H_2O}$",
+            "$\\mathrm{Ba^{2+}+SO_4^{2-}=BaSO_4}\\downarrow$",
+            "$\\mathrm{H^++OH^-=H_2O}$"
+          ],
+          "answer": "A",
+          "solution": "少量 $\\mathrm{Ba(OH)_2}$ 提供的 $\\mathrm{Ba^{2+}}$ 与 $\\mathrm{OH^-}$ 的物质的量之比为 $1∶2$。过量 $\\mathrm{NaHSO_4}$ 提供足量的 $\\mathrm{SO_4^{2-}}$ 和 $\\mathrm{H^+}$，沉淀反应与中和反应均完全进行。"
+        },
+        "topic": "“以少定多”法书写离子方程式",
+        "refs": 2
+      },
+      {
+        "ms": 56459,
+        "title": "定量通入二氧化碳后的反应",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "向 $1.0\\,\\mathrm{L}$、$0.010\\,\\mathrm{mol\\cdot L^{-1}}$ 的澄清石灰水中通入标准状况下 $336\\,\\mathrm{mL}$ 的 $\\mathrm{CO_2}$，气体全部被吸收。表示该过程的总离子方程式正确的是（　　）",
+          "options": [
+            "$\\mathrm{Ca^{2+}+2OH^-+CO_2=CaCO_3}\\downarrow+\\mathrm{H_2O}$",
+            "$\\mathrm{CO_2+OH^-=HCO_3^-}$",
+            "$\\mathrm{2Ca^{2+}+4OH^-+3CO_2=2CaCO_3}\\downarrow+\\mathrm{CO_2+2H_2O}$",
+            "$\\mathrm{Ca^{2+}+4OH^-+3CO_2=CaCO_3}\\downarrow+\\mathrm{2HCO_3^-+H_2O}$"
+          ],
+          "answer": "D",
+          "solution": "$n(\\mathrm{Ca(OH)_2})=0.010\\,\\mathrm{mol}$，$n(\\mathrm{CO_2})=0.336/22.4\\,\\mathrm{mol}=0.015\\,\\mathrm{mol}$。先生成 $0.010\\,\\mathrm{mol}$ 碳酸钙，剩余 $0.005\\,\\mathrm{mol}$ 二氧化碳使等物质的量的碳酸钙转化为碳酸氢钙。最终生成 $0.005\\,\\mathrm{mol}$ 沉淀和 $0.010\\,\\mathrm{mol}$ 碳酸氢根，约去未实际消耗的钙离子即可得到总离子方程式。"
+        },
+        "topic": "“以少定多”法书写离子方程式",
+        "refs": 2
+      },
+      {
+        "ms": 63860,
+        "title": "由反应物用量确定参与反应的微粒数",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "将含 $0.010\\,\\mathrm{mol}$ $\\mathrm{Ca(HCO_3)_2}$ 的溶液与含 $0.030\\,\\mathrm{mol}$ $\\mathrm{NaOH}$ 的溶液混合，充分反应。设 $N_{\\mathrm A}$ 为阿伏加德罗常数的值，下列关于离子方程式及反应中微粒数的判断正确的是（　　）",
+          "options": [
+            "实际消耗的 $\\mathrm{OH^-}$ 数目为 $0.030N_{\\mathrm A}$",
+            "参与反应的 $\\mathrm{Ca^{2+}}$ 与 $\\mathrm{HCO_3^-}$ 的数目之比为 $1∶1$",
+            "生成的 $\\mathrm{CaCO_3}$ 的化学式单位数与生成的 $\\mathrm{CO_3^{2-}}$ 数目均为 $0.010N_{\\mathrm A}$",
+            "离子方程式中 $\\mathrm{OH^-}$ 与 $\\mathrm{CaCO_3}$ 的化学计量数之比为 $1∶1$"
+          ],
+          "answer": "C",
+          "solution": "$0.010\\,\\mathrm{mol}$ 碳酸氢钙提供 $0.020\\,\\mathrm{mol}$ 碳酸氢根，氢氧化钠过量。离子方程式为 $\\mathrm{Ca^{2+}+2HCO_3^-+2OH^-=CaCO_3}\\downarrow+\\mathrm{CO_3^{2-}+2H_2O}$。实际消耗 $0.020\\,\\mathrm{mol}$ 氢氧根，生成的碳酸钙和碳酸根各为 $0.010\\,\\mathrm{mol}$，由 $N=nN_{\\mathrm A}$ 可得相应微粒数。"
+        },
+        "topic": "“以少定多”法书写离子方程式",
+        "refs": 2
+      },
+      {
+        "ms": 96007,
+        "title": "不同条件下的原子数判断",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "设 $N_{\\mathrm A}$ 为阿伏加德罗常数的值。下列物质所含的原子总数为 $0.30N_{\\mathrm A}$ 的是（　　）",
+          "options": [
+            "标准状况下 $3.36\\,\\mathrm{L}$ 氖气",
+            "标准状况下 $2.24\\,\\mathrm{L}$ 水",
+            "标准状况下 $2.24\\,\\mathrm{L}$ 二氧化碳",
+            "$25\\,℃$、$101\\,\\mathrm{kPa}$ 下 $3.36\\,\\mathrm{L}$ 氧气"
+          ],
+          "answer": "C",
+          "solution": "标准状况下，$2.24\\,\\mathrm{L}$ 二氧化碳的物质的量为 $0.10\\,\\mathrm{mol}$，每个分子含3个原子，故原子总数为 $0.30N_{\\mathrm A}$。氖为单原子气体，所含原子数为 $0.15N_{\\mathrm A}$；标准状况下水不是气体；$25\\,℃$、$101\\,\\mathrm{kPa}$ 下气体摩尔体积大于 $22.4\\,\\mathrm{L\\cdot mol^{-1}}$，所给氧气含有的原子数小于 $0.30N_{\\mathrm A}$。"
+        },
+        "topic": "阿伏加德罗常数与粒子数判断的六个角度",
+        "refs": 2
+      },
+      {
+        "ms": 100044,
+        "title": "氧气和臭氧混合物中的分子数",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "设 $N_{\\mathrm A}$ 为阿伏加德罗常数的值。由 $\\mathrm{O_2}$ 和 $\\mathrm{O_3}$ 组成的混合气体质量为 $6.4\\,\\mathrm{g}$，含有的分子总数为 $0.15N_{\\mathrm A}$。其中 $\\mathrm{O_3}$ 分子的数目为（　　）",
+          "options": [
+            "$0.025N_{\\mathrm A}$",
+            "$0.050N_{\\mathrm A}$",
+            "$0.075N_{\\mathrm A}$",
+            "$0.10N_{\\mathrm A}$"
+          ],
+          "answer": "D",
+          "solution": "混合气体中氧原子的物质的量为 $\\frac{6.4}{16}\\,\\mathrm{mol}=0.40\\,\\mathrm{mol}$。设 $\\mathrm{O_3}$ 的物质的量为 $x\\,\\mathrm{mol}$，则 $2(0.15-x)+3x=0.40$，解得 $x=0.10$，故 $\\mathrm{O_3}$ 分子数为 $0.10N_{\\mathrm A}$。"
+        },
+        "topic": "阿伏加德罗常数与粒子数判断的六个角度",
+        "refs": 2
+      },
+      {
+        "ms": 105057,
+        "title": "过氧化钠晶体中的微粒数",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "设 $N_{\\mathrm A}$ 为阿伏加德罗常数的值。某份 $\\mathrm{Na_2O_2}$ 晶体中阴、阳离子总数为 $0.30N_{\\mathrm A}$，下列说法正确的是（　　）",
+          "options": [
+            "晶体中含有 $0.20N_{\\mathrm A}$ 个阴离子",
+            "晶体中含有 $0.20N_{\\mathrm A}$ 个氧原子",
+            "晶体中含有 $0.10N_{\\mathrm A}$ 个钠离子",
+            "该晶体的质量为 $15.6\\,\\mathrm{g}$"
+          ],
+          "answer": "B",
+          "solution": "每个 $\\mathrm{Na_2O_2}$ 化学式单位含2个 $\\mathrm{Na^+}$ 和1个 $\\mathrm{O_2^{2-}}$，故该晶体的物质的量为 $0.10\\,\\mathrm{mol}$，含阴离子 $0.10N_{\\mathrm A}$ 个、钠离子 $0.20N_{\\mathrm A}$ 个、氧原子 $0.20N_{\\mathrm A}$ 个，质量为 $0.10\\times78\\,\\mathrm{g}=7.8\\,\\mathrm{g}$。"
+        },
+        "topic": "阿伏加德罗常数与粒子数判断的六个角度",
+        "refs": 2
+      },
+      {
+        "ms": 108447,
+        "title": "氢氧化钠溶液中的氧原子数",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "设 $N_{\\mathrm A}$ 为阿伏加德罗常数的值。从 $250\\,\\mathrm{g}$ 溶质质量分数为 $10\\%$ 的 $\\mathrm{NaOH}$ 溶液中取出 $20\\,\\mathrm{g}$ 溶液，所取溶液中氧原子的总数为（　　）",
+          "options": [
+            "$1.05N_{\\mathrm A}$",
+            "$0.05N_{\\mathrm A}$",
+            "$1.00N_{\\mathrm A}$",
+            "$1.10N_{\\mathrm A}$"
+          ],
+          "answer": "A",
+          "solution": "溶液具有均一性，所取溶液中含 $2.0\\,\\mathrm{g}$ $\\mathrm{NaOH}$ 和 $18\\,\\mathrm{g}$ 水。统计氧原子时应同时计入溶质和溶剂，故氧原子总数为 $\\left(\\frac{2.0}{40}+\\frac{18}{18}\\right)N_{\\mathrm A}=1.05N_{\\mathrm A}$。"
+        },
+        "topic": "阿伏加德罗常数与粒子数判断的六个角度",
+        "refs": 2
+      },
+      {
+        "ms": 114615,
+        "title": "金属反应中的电子数辨析",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "设 $N_{\\mathrm A}$ 为阿伏加德罗常数的值。将镁、铝混合物投入过量稀盐酸中，充分反应后产生标准状况下 $3.36\\,\\mathrm{L}$ 氢气，所得溶液中 $\\mathrm{Mg^{2+}}$ 和 $\\mathrm{Al^{3+}}$ 的总数为 $0.12N_{\\mathrm A}$。反应中转移的电子数与所得两种金属离子含有的电子总数分别为（　　）",
+          "options": [
+            "$0.15N_{\\mathrm A}$、$1.20N_{\\mathrm A}$",
+            "$0.30N_{\\mathrm A}$、$1.50N_{\\mathrm A}$",
+            "$0.30N_{\\mathrm A}$、$1.20N_{\\mathrm A}$",
+            "$0.24N_{\\mathrm A}$、$0.90N_{\\mathrm A}$"
+          ],
+          "answer": "C",
+          "solution": "生成氢气的物质的量为 $\\frac{3.36}{22.4}\\,\\mathrm{mol}=0.15\\,\\mathrm{mol}$。每生成 $1\\,\\mathrm{mol}$ 氢气转移 $2\\,\\mathrm{mol}$ 电子，故转移的电子数为 $0.30N_{\\mathrm A}$。每个 $\\mathrm{Mg^{2+}}$ 和 $\\mathrm{Al^{3+}}$ 均含10个电子，故两种金属离子含有的电子总数为 $10\\times0.12N_{\\mathrm A}=1.20N_{\\mathrm A}$。"
+        },
+        "topic": "阿伏加德罗常数与粒子数判断的六个角度",
+        "refs": 2
+      }
+    ]
+  },
+  "final-CK": {
+    "originalKeys": "BDACDCADBC",
+    "items": [
+      {
+        "ms": 39170,
+        "title": "向碳酸氢钠溶液中加入少量石灰水",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "向足量的 $\\mathrm{NaHCO_3}$ 溶液中加入少量澄清石灰水，充分反应。下列离子方程式正确的是（　　）",
+          "options": [
+            "$\\mathrm{HCO_3^-+OH^-=CO_3^{2-}+H_2O}$",
+            "$\\mathrm{Ca^{2+}+2HCO_3^-+2OH^-=CaCO_3}\\downarrow\\mathrm{+CO_3^{2-}+2H_2O}$",
+            "$\\mathrm{Ca^{2+}+HCO_3^-+OH^-=CaCO_3}\\downarrow\\mathrm{+H_2O}$",
+            "$\\mathrm{Ca^{2+}+CO_3^{2-}=CaCO_3}\\downarrow$"
+          ],
+          "answer": "B",
+          "solution": "少量的 $\\mathrm{Ca(OH)_2}$ 提供的 $\\mathrm{Ca^{2+}}$ 与 $\\mathrm{OH^-}$ 数目之比为 $1:2$。两个 $\\mathrm{OH^-}$ 可将两个 $\\mathrm{HCO_3^-}$ 转化为两个 $\\mathrm{CO_3^{2-}}$，其中只有一个与 $\\mathrm{Ca^{2+}}$ 结合生成沉淀。"
+        },
+        "topic": "“以少定多”法书写离子方程式",
+        "refs": 2
+      },
+      {
+        "ms": 42897,
+        "title": "根据离子方程式判断反应条件",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "下列实验中，充分反应后的总反应可用离子方程式 $\\mathrm{CO_2+OH^-=HCO_3^-}$ 表示的是（　　）",
+          "options": [
+            "向足量的 $\\mathrm{NaOH}$ 溶液中通入少量 $\\mathrm{CO_2}$",
+            "向澄清石灰水中通入少量 $\\mathrm{CO_2}$",
+            "向 $\\mathrm{Na_2CO_3}$ 溶液中通入足量 $\\mathrm{CO_2}$",
+            "向少量澄清石灰水中通入过量 $\\mathrm{CO_2}$"
+          ],
+          "answer": "D",
+          "solution": "向少量澄清石灰水中通入过量 $\\mathrm{CO_2}$，先生成的 $\\mathrm{CaCO_3}$ 沉淀继续反应生成可溶性的 $\\mathrm{Ca(HCO_3)_2}$。最终 $\\mathrm{Ca^{2+}}$ 不参与总反应，总离子方程式为 $\\mathrm{CO_2+OH^-=HCO_3^-}$。"
+        },
+        "topic": "“以少定多”法书写离子方程式",
+        "refs": 2
+      },
+      {
+        "ms": 48276,
+        "title": "少量酸与碳酸钠溶液反应",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "向含 $0.050\\ \\mathrm{mol}$ 碳酸钠的溶液中逐滴加入 $0.010\\ \\mathrm{mol}$ 稀硫酸，边加边充分搅拌。设 $N_{\\mathrm A}$ 为阿伏加德罗常数的值。下列离子方程式及反应消耗的 $\\mathrm{CO_3^{2-}}$ 数目均正确的是（　　）",
+          "options": [
+            "$\\mathrm{CO_3^{2-}+2H^+=CO_2}\\uparrow\\mathrm{+H_2O}$，$0.010N_{\\mathrm A}$",
+            "$\\mathrm{CO_3^{2-}+H^+=HCO_3^-}$，$0.010N_{\\mathrm A}$",
+            "$\\mathrm{CO_3^{2-}+H^+=HCO_3^-}$，$0.020N_{\\mathrm A}$",
+            "$\\mathrm{CO_3^{2-}+2H^+=CO_2}\\uparrow\\mathrm{+H_2O}$，$0.020N_{\\mathrm A}$"
+          ],
+          "answer": "C",
+          "solution": "稀硫酸提供 $0.020\\ \\mathrm{mol}$ 的 $\\mathrm{H^+}$，碳酸钠过量，故反应为 $\\mathrm{CO_3^{2-}+H^+=HCO_3^-}$。消耗的 $\\mathrm{CO_3^{2-}}$ 为 $0.020\\ \\mathrm{mol}$，其数目为 $0.020N_{\\mathrm A}$。"
+        },
+        "topic": "“以少定多”法书写离子方程式",
+        "refs": 2
+      },
+      {
+        "ms": 53537,
+        "title": "由反应物的量确定离子方程式系数",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "将 $0.020\\ \\mathrm{mol}$ 的 $\\mathrm{Ca(HCO_3)_2}$ 与 $0.030\\ \\mathrm{mol}$ 的 $\\mathrm{NaOH}$ 在水溶液中充分反应。写出总离子方程式，其中反应物 $\\mathrm{HCO_3^-}$、生成物 $\\mathrm{CaCO_3}$ 和生成物 $\\mathrm{CO_3^{2-}}$ 的化学计量数之比为（　　）",
+          "options": [
+            "$3:2:1$",
+            "$3:1:2$",
+            "$2:1:1$",
+            "$4:3:1$"
+          ],
+          "answer": "A",
+          "solution": "原溶液含 $0.040\\ \\mathrm{mol}$ 的 $\\mathrm{HCO_3^-}$，而 $\\mathrm{OH^-}$ 只有 $0.030\\ \\mathrm{mol}$，故生成 $0.030\\ \\mathrm{mol}$ 的 $\\mathrm{CO_3^{2-}}$。其中 $0.020\\ \\mathrm{mol}$ 与 $\\mathrm{Ca^{2+}}$ 结合生成沉淀，剩余 $0.010\\ \\mathrm{mol}$。总离子方程式为 $\\mathrm{2Ca^{2+}+3HCO_3^-+3OH^-=2CaCO_3}\\downarrow\\mathrm{+CO_3^{2-}+3H_2O}$，所求之比为 $3:2:1$。"
+        },
+        "topic": "“以少定多”法书写离子方程式",
+        "refs": 2
+      },
+      {
+        "ms": 59116,
+        "title": "二氧化碳与混合碱性溶液的反应",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "某稀溶液中含 $0.040\\ \\mathrm{mol}$ 的 $\\mathrm{NaOH}$ 和 $0.010\\ \\mathrm{mol}$ 的 $\\mathrm{BaCl_2}$。向其中通入 $0.020\\ \\mathrm{mol}$ 的 $\\mathrm{CO_2}$，气体全部被吸收。下列表示该过程的总离子方程式正确的是（　　）",
+          "options": [
+            "$\\mathrm{Ba^{2+}+2CO_2+4OH^-=BaCO_3}\\downarrow\\mathrm{+CO_3^{2-}+2H_2O}$",
+            "$\\mathrm{Ba^{2+}+CO_2+2OH^-=BaCO_3}\\downarrow\\mathrm{+H_2O}$",
+            "$\\mathrm{Ba^{2+}+2CO_2+3OH^-=BaCO_3}\\downarrow\\mathrm{+HCO_3^-+H_2O}$",
+            "$\\mathrm{CO_2+2OH^-=CO_3^{2-}+H_2O}$"
+          ],
+          "answer": "A",
+          "solution": "$n(\\mathrm{OH^-}):n(\\mathrm{CO_2})=2:1$，故 $0.020\\ \\mathrm{mol}$ 的 $\\mathrm{CO_2}$ 全部转化为 $\\mathrm{CO_3^{2-}}$。由于 $\\mathrm{Ba^{2+}}$ 只有 $0.010\\ \\mathrm{mol}$，生成 $0.010\\ \\mathrm{mol}$ 的 $\\mathrm{BaCO_3}$ 沉淀，同时剩余 $0.010\\ \\mathrm{mol}$ 的 $\\mathrm{CO_3^{2-}}$。按实际反应量之比写出总离子方程式即可。"
+        },
+        "topic": "“以少定多”法书写离子方程式",
+        "refs": 2
+      },
+      {
+        "ms": 97828,
+        "title": "标准状况下的原子数判断",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "设 $N_{\\mathrm A}$ 为阿伏加德罗常数的值。标准状况下，下列物质中所含原子总数为 $0.30N_{\\mathrm A}$ 的是（　　）",
+          "options": [
+            "$3.36\\ \\mathrm{L}$ 氖气",
+            "$2.24\\ \\mathrm{L}$ 水",
+            "$4.48\\ \\mathrm{L}$ 氖气和 $1.12\\ \\mathrm{L}$ 氧气组成的混合气体",
+            "$2.24\\ \\mathrm{L}$ 氮气和 $1.12\\ \\mathrm{L}$ 二氧化碳组成的混合气体"
+          ],
+          "answer": "C",
+          "solution": "标准状况下，气体摩尔体积约为 $22.4\\ \\mathrm{L\\cdot mol^{-1}}$。氖为单原子气体，氧气为双原子分子，故【选项C】中原子的物质的量为 $\\dfrac{4.48}{22.4}+2\\times\\dfrac{1.12}{22.4}=0.30\\ \\mathrm{mol}$。【选项A】【选项D】中的原子数分别为 $0.15N_{\\mathrm A}$、$0.35N_{\\mathrm A}$；标准状况下水不是气体，不能用气体摩尔体积换算。"
+        },
+        "topic": "阿伏加德罗常数与粒子数判断的六个角度",
+        "refs": 2
+      },
+      {
+        "ms": 100835,
+        "title": "氧气与臭氧混合物的分子数",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "设 $N_{\\mathrm A}$ 为阿伏加德罗常数的值。由 $\\mathrm{O_2}$ 和 $\\mathrm{O_3}$ 组成的混合气体质量为 $6.4\\ \\mathrm{g}$，分子总数为 $0.15N_{\\mathrm A}$。其中 $\\mathrm{O_3}$ 分子的数目为（　　）",
+          "options": [
+            "$0.05N_{\\mathrm A}$",
+            "$0.10N_{\\mathrm A}$",
+            "$0.15N_{\\mathrm A}$",
+            "$0.20N_{\\mathrm A}$"
+          ],
+          "answer": "B",
+          "solution": "混合气体中氧原子的物质的量为 $\\dfrac{6.4}{16}\\ \\mathrm{mol}=0.40\\ \\mathrm{mol}$。设 $\\mathrm{O_3}$ 的物质的量为 $x\\ \\mathrm{mol}$，则 $2(0.15-x)+3x=0.40$，解得 $x=0.10$，故臭氧分子数为 $0.10N_{\\mathrm A}$。"
+        },
+        "topic": "阿伏加德罗常数与粒子数判断的六个角度",
+        "refs": 2
+      },
+      {
+        "ms": 104838,
+        "title": "两种离子化合物的粒子数比较",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "分别取 $7.8\\ \\mathrm{g}$ 过氧化钠和 $11.7\\ \\mathrm{g}$ 氯化钠固体。按过氧化钠、氯化钠的顺序，两种固体中阴离子数之比、阳离子数之比分别为（　　）",
+          "options": [
+            "$1∶1$，$1∶1$",
+            "$1∶2$，$1∶2$",
+            "$1∶1$，$2∶1$",
+            "$1∶2$，$1∶1$"
+          ],
+          "answer": "D",
+          "solution": "$\\mathrm{Na_2O_2}$ 和 $\\mathrm{NaCl}$ 的物质的量分别为 $0.10\\ \\mathrm{mol}$、$0.20\\ \\mathrm{mol}$。每个 $\\mathrm{O_2^{2-}}$ 是一个阴离子，故阴离子数之比为 $0.10∶0.20=1∶2$；钠离子数之比为 $(2\\times0.10)∶0.20=1∶1$。"
+        },
+        "topic": "阿伏加德罗常数与粒子数判断的六个角度",
+        "refs": 2
+      },
+      {
+        "ms": 109620,
+        "title": "稀释取样后的氢原子总数",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "设 $N_{\\mathrm A}$ 为阿伏加德罗常数的值。向 $40.0\\ \\mathrm{g}$ 溶质质量分数为 $10.0\\%$ 的 $\\mathrm{NaOH}$ 溶液中加入 $18.0\\ \\mathrm{g}$ 水，混合均匀后取出 $29.0\\ \\mathrm{g}$ 溶液。取出的溶液中含有的氢原子总数为（　　）",
+          "options": [
+            "$0.05N_{\\mathrm A}$",
+            "$3.00N_{\\mathrm A}$",
+            "$3.05N_{\\mathrm A}$",
+            "$6.10N_{\\mathrm A}$"
+          ],
+          "answer": "C",
+          "solution": "稀释后溶液中含 $4.0\\ \\mathrm{g}$ 的 $\\mathrm{NaOH}$ 和 $54.0\\ \\mathrm{g}$ 的水，物质的量分别为 $0.10\\ \\mathrm{mol}$、$3.00\\ \\mathrm{mol}$。取出的溶液占总质量的一半，计入溶质和溶剂中的氢原子，其总数为 $\\dfrac{1}{2}\\times(0.10+2\\times3.00)N_{\\mathrm A}=3.05N_{\\mathrm A}$。"
+        },
+        "topic": "阿伏加德罗常数与粒子数判断的六个角度",
+        "refs": 2
+      },
+      {
+        "ms": 114912,
+        "title": "铝与盐酸反应中的电子数辨析",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "设 $N_{\\mathrm A}$ 为阿伏加德罗常数的值。一定量的铝与足量稀盐酸充分反应，生成标准状况下 $3.36\\ \\mathrm{L}$ 的氢气。反应中转移的电子数和生成的 $\\mathrm{Al^{3+}}$ 所含的电子总数分别为（　　）",
+          "options": [
+            "$0.15N_{\\mathrm A}$，$1.0N_{\\mathrm A}$",
+            "$0.30N_{\\mathrm A}$，$1.3N_{\\mathrm A}$",
+            "$0.10N_{\\mathrm A}$，$0.30N_{\\mathrm A}$",
+            "$0.30N_{\\mathrm A}$，$1.0N_{\\mathrm A}$"
+          ],
+          "answer": "D",
+          "solution": "由 $\\mathrm{2Al+6HCl=2AlCl_3+3H_2}\\uparrow$ 可知，生成 $0.15\\ \\mathrm{mol}$ 氢气时，消耗 $0.10\\ \\mathrm{mol}$ 铝。每个铝原子失去 $3$ 个电子，故转移电子数为 $0.30N_{\\mathrm A}$；每个 $\\mathrm{Al^{3+}}$ 含 $13-3=10$ 个电子，故生成的铝离子所含电子总数为 $1.0N_{\\mathrm A}$。"
+        },
+        "topic": "阿伏加德罗常数与粒子数判断的六个角度",
+        "refs": 2
+      }
+    ]
+  },
+  "before-PL": {
+    "originalKeys": "BDCACCADBC",
+    "items": [
+      {
+        "ms": 20874,
+        "title": "制动后一段时间内的位移",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "一辆汽车以 $20\\,\\mathrm{m/s}$ 的速度行驶，开始制动后做匀减速直线运动，经过 $2\\,\\mathrm{s}$ 速度减为 $12\\,\\mathrm{m/s}$。从制动开始计时，第 $2\\,\\mathrm{s}$ 末到第 $6\\,\\mathrm{s}$ 末，汽车行驶的距离为（　　）",
+          "options": [
+            "$16\\,\\mathrm{m}$",
+            "$18\\,\\mathrm{m}$",
+            "$24\\,\\mathrm{m}$",
+            "$32\\,\\mathrm{m}$"
+          ],
+          "answer": "B",
+          "solution": "汽车的加速度为 $a=\\frac{12-20}{2}\\,\\mathrm{m/s^2}=-4\\,\\mathrm{m/s^2}$，制动后 $5\\,\\mathrm{s}$ 停止。第 $2\\,\\mathrm{s}$ 末后汽车只继续运动了 $3\\,\\mathrm{s}$，故行驶距离为 $s=\\frac{12+0}{2}\\times3\\,\\mathrm{m}=18\\,\\mathrm{m}$。"
+        },
+        "topic": "刹车距离",
+        "refs": 2
+      },
+      {
+        "ms": 26036,
+        "title": "驾驶员的最长反应时间",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "汽车以 $72\\,\\mathrm{km/h}$ 的速度匀速行驶，驾驶员发现正前方 $74\\,\\mathrm{m}$ 处有静止障碍物。汽车在驾驶员的反应时间内保持原速度，随后以大小为 $4\\,\\mathrm{m/s^2}$ 的加速度做匀减速直线运动。若要求停车后汽车与障碍物的距离不小于 $4\\,\\mathrm{m}$，则驾驶员的反应时间最长为（　　）",
+          "options": [
+            "$0.8\\,\\mathrm{s}$",
+            "$1.2\\,\\mathrm{s}$",
+            "$3.5\\,\\mathrm{s}$",
+            "$1.0\\,\\mathrm{s}$"
+          ],
+          "answer": "D",
+          "solution": "初速度 $v_0=20\\,\\mathrm{m/s}$，制动距离 $s_2=\\frac{20^2}{2\\times4}\\,\\mathrm{m}=50\\,\\mathrm{m}$。反应时间内允许行驶的最大距离为 $s_1=(74-4-50)\\,\\mathrm{m}=20\\,\\mathrm{m}$，故 $t_{\\max}=\\frac{s_1}{v_0}=1.0\\,\\mathrm{s}$。"
+        },
+        "topic": "刹车距离",
+        "refs": 2
+      },
+      {
+        "ms": 31032,
+        "title": "不同初速度下的制动效果",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "在同一段平直试验道路上，某汽车以 $60\\,\\mathrm{km/h}$ 的速度经过标志线时立即制动，恰好在停车线处停止。若该汽车改以 $75\\,\\mathrm{km/h}$ 的速度经过标志线时立即制动，两次制动均为加速度相同的匀减速直线运动，则第二次汽车到达停车线时的速度为（　　）",
+          "options": [
+            "$15\\,\\mathrm{km/h}$",
+            "$27\\,\\mathrm{km/h}$",
+            "$45\\,\\mathrm{km/h}$",
+            "$60\\,\\mathrm{km/h}$"
+          ],
+          "answer": "C",
+          "solution": "两次制动过程从标志线到停车线的位移相同，加速度相同，由 $v^2-v_0^2=2as$ 得 $v^2-75^2=0-60^2$，其中速度统一以 $\\mathrm{km/h}$ 为单位，解得 $v=45\\,\\mathrm{km/h}$。"
+        },
+        "topic": "刹车距离",
+        "refs": 2
+      },
+      {
+        "ms": 36923,
+        "title": "由两次停车记录确定制动距离",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "某驾驶员在平直道路上进行两次停车测试。汽车初速度分别为 $10\\,\\mathrm{m/s}$ 和 $20\\,\\mathrm{m/s}$，从驾驶员看到停车信号到汽车停止，行驶的总距离分别为 $15\\,\\mathrm{m}$ 和 $50\\,\\mathrm{m}$。两次测试中驾驶员的反应时间相同，汽车在反应时间内均保持原速度，制动后均以相同的加速度做匀减速直线运动。第一次测试中，汽车从开始制动到停止的距离为（　　）",
+          "options": [
+            "$10\\,\\mathrm{m}$",
+            "$5\\,\\mathrm{m}$",
+            "$7.5\\,\\mathrm{m}$",
+            "$12.5\\,\\mathrm{m}$"
+          ],
+          "answer": "A",
+          "solution": "设第一次测试的反应距离和制动距离分别为 $x$、$y$。由 $s_1=v_0t$ 和 $s_2=\\frac{v_0^2}{2|a|}$ 知，初速度变为原来的 $2$ 倍时，两段距离分别变为原来的 $2$ 倍和 $4$ 倍。因此 $x+y=15\\,\\mathrm{m}$，$2x+4y=50\\,\\mathrm{m}$，联立解得 $y=10\\,\\mathrm{m}$。"
+        },
+        "topic": "刹车距离",
+        "refs": 2
+      },
+      {
+        "ms": 43427,
+        "title": "飞机中止起飞的最迟位置",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "某飞机从一条长 $1500\\,\\mathrm{m}$ 的水平直跑道起点由静止开始，以 $2\\,\\mathrm{m/s^2}$ 的加速度匀加速滑行。若中止起飞，飞机立即改做加速度大小为 $4\\,\\mathrm{m/s^2}$ 的匀减速直线运动。为保证飞机能在跑道上停下，最迟应在距跑道起点多远处开始制动（　　）",
+          "options": [
+            "$500\\,\\mathrm{m}$",
+            "$750\\,\\mathrm{m}$",
+            "$1000\\,\\mathrm{m}$",
+            "$1200\\,\\mathrm{m}$"
+          ],
+          "answer": "C",
+          "solution": "设飞机加速滑行的距离为 $x$，开始制动时的速度为 $v$，制动距离为 $s$。由速度与位移的关系得 $v^2=2a_1x=2a_2s$，故 $s=\\frac{a_1}{a_2}x=\\frac{x}{2}$。要使飞机不滑出跑道，须满足 $x+\\frac{x}{2}\\leq1500\\,\\mathrm{m}$，解得 $x\\leq1000\\,\\mathrm{m}$。"
+        },
+        "topic": "刹车距离",
+        "refs": 2
+      },
+      {
+        "ms": 66302,
+        "title": "第6题 斜面上的压力方向",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "一固定斜面左低右高，与水平面的夹角为 $30^\\circ$。物块在沿斜面向上的拉力作用下静止在斜面上。物块对斜面的压力方向为（　　）",
+          "options": [
+            "竖直向下",
+            "斜向左下，与竖直方向成 $30^\\circ$ 角",
+            "斜向右下，与竖直方向成 $30^\\circ$ 角",
+            "斜向右下，与竖直方向成 $60^\\circ$ 角"
+          ],
+          "answer": "C",
+          "solution": "物块对斜面的压力垂直于斜面并指向斜面内部，由几何关系可知其方向斜向右下，与竖直方向成 $30^\\circ$ 角。"
+        },
+        "topic": "弹力的方向",
+        "refs": 2
+      },
+      {
+        "ms": 69180,
+        "title": "第7题 半球形碗内的小球",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "一光滑的半球形碗开口向上，固定在水平桌面上。用水平向左的力作用于小球的球心，使小球静止在碗的内壁上。设碗的球心为 $O$，则小球所在位置及碗对小球的支持力方向分别为（　　）",
+          "options": [
+            "碗底左侧，斜向右上指向 $O$",
+            "碗底左侧，斜向左上背离 $O$",
+            "碗底右侧，斜向左上指向 $O$",
+            "碗底右侧，竖直向上"
+          ],
+          "answer": "A",
+          "solution": "碗对小球的支持力沿接触处的法线指向 $O$。为平衡水平向左的外力和竖直向下的重力，支持力应斜向右上，故小球位于碗底左侧。"
+        },
+        "topic": "弹力的方向",
+        "refs": 2
+      },
+      {
+        "ms": 73189,
+        "title": "第8题 狭槽中两球间的弹力",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "两竖直光滑平行板之间的距离为 $3R$，底部有水平底板。将两个半径均为 $R$ 的光滑小球 $A$、$B$ 放入其中，两球静止并相互挤压。球 $A$ 接触左侧板和底板，球 $B$ 接触右侧板且位于球 $A$ 的右上方。球 $B$ 对球 $A$ 的弹力方向为（　　）",
+          "options": [
+            "水平向左",
+            "斜向左下，与水平方向成 $30^\\circ$ 角",
+            "斜向右上，与水平方向成 $60^\\circ$ 角",
+            "斜向左下，与水平方向成 $60^\\circ$ 角"
+          ],
+          "answer": "D",
+          "solution": "两球间的弹力沿球心连线。两球心的水平距离为 $3R-2R=R$，球心距为 $2R$，故球心连线与水平方向的夹角满足 $\\cos\\theta=\\frac{R}{2R}=\\frac12$，得 $\\theta=60^\\circ$。球 $B$ 对球 $A$ 的弹力斜向左下。"
+        },
+        "topic": "弹力的方向",
+        "refs": 2
+      },
+      {
+        "ms": 76206,
+        "title": "第9题 细绳对定滑轮的作用力",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "一根轻绳绕过光滑的定滑轮，绳的一端从滑轮处水平向右伸出，另一端从滑轮处竖直向下伸出。两段绳均处于绷紧状态，且拉力大小相等。绳对滑轮的两个拉力的合力方向为（　　）",
+          "options": [
+            "斜向左上，与水平方向成 $45^\\circ$ 角",
+            "斜向右下，与水平方向成 $45^\\circ$ 角",
+            "斜向左下，与水平方向成 $45^\\circ$ 角",
+            "斜向右上，与水平方向成 $45^\\circ$ 角"
+          ],
+          "answer": "B",
+          "solution": "两段绳分别沿绳的方向水平向右、竖直向下拉滑轮。两个拉力大小相等且相互垂直，合力沿两力夹角的平分线斜向右下。"
+        },
+        "topic": "弹力的方向",
+        "refs": 2
+      },
+      {
+        "ms": 81973,
+        "title": "第10题 固定斜杆对小球的作用力",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "一根轻杆的下端固定在地面上，上端向右上方倾斜并与小球固连，杆与水平面的夹角为 $30^\\circ$。一根水平绷紧的轻绳向左拉小球，拉力大小等于小球的重力。小球静止，除重力外只受杆和绳的作用力。杆对小球的弹力方向为（　　）",
+          "options": [
+            "沿杆斜向右上，与水平方向成 $30^\\circ$ 角",
+            "垂直于杆斜向左上，与水平方向成 $60^\\circ$ 角",
+            "斜向右上，与水平方向成 $45^\\circ$ 角",
+            "竖直向上"
+          ],
+          "answer": "C",
+          "solution": "小球受到的重力与绳的拉力大小相等、方向垂直，二者的合力斜向左下，与水平方向成 $45^\\circ$ 角。由平衡条件可知，杆对小球的弹力与该合力方向相反，斜向右上，与水平方向成 $45^\\circ$ 角。固定杆的弹力不一定沿杆。"
+        },
+        "topic": "弹力的方向",
+        "refs": 2
+      },
+      {
+        "ms": 122497,
+        "title": "由停车前的行驶距离求制动距离",
+        "question": {
+          "kind": "填空题",
+          "mode": "blanks",
+          "level": "中等",
+          "prompt": "一辆汽车以 $18\\,\\mathrm{m/s}$ 的速度开始制动，随后做匀减速直线运动直至停止。已知汽车在停止前最后 $2\\,\\mathrm{s}$ 内行驶了 $6\\,\\mathrm{m}$，则汽车的制动距离为 ___ $\\mathrm{m}$。",
+          "answer": [
+            "54"
+          ],
+          "solution": "将制动过程逆向看作初速度为零的匀加速直线运动，设加速度大小为 $a$，则 $6=\\frac12a\\times2^2$，解得 $a=3\\,\\mathrm{m/s^2}$。制动距离 $s=\\frac{v_0^2}{2a}=54\\,\\mathrm{m}$。"
+        },
+        "topic": "刹车距离",
+        "refs": 2
+      },
+      {
+        "ms": 130582,
+        "title": "不同路面上的分段制动",
+        "question": {
+          "kind": "填空题",
+          "mode": "blanks",
+          "level": "中等",
+          "prompt": "一辆汽车以 $12\\,\\mathrm{m/s}$ 的速度在湿滑的平直路面上开始制动，以大小为 $2\\,\\mathrm{m/s^2}$ 的加速度匀减速行驶 $20\\,\\mathrm{m}$ 后进入干燥路面，随即以大小为 $4\\,\\mathrm{m/s^2}$ 的加速度匀减速行驶直至停止。汽车从开始制动到停止共行驶了 ___ $\\mathrm{m}$。",
+          "answer": [
+            "28"
+          ],
+          "solution": "设汽车进入干燥路面时的速度为 $v$，由速度与位移的关系得 $v^2=12^2-2\\times2\\times20=64\\,\\mathrm{m^2/s^2}$。在干燥路面上的制动距离 $s_2=\\frac{v^2}{2\\times4}=8\\,\\mathrm{m}$，故总距离为 $20+8=28\\,\\mathrm{m}$。"
+        },
+        "topic": "刹车距离",
+        "refs": 2
+      },
+      {
+        "ms": 139072,
+        "title": "两车同时制动的安全间距",
+        "question": {
+          "kind": "填空题",
+          "mode": "blanks",
+          "level": "中等",
+          "prompt": "甲、乙两车在同一直车道上以 $20\\,\\mathrm{m/s}$ 的速度同向行驶，甲车在前。两车同时开始制动，均做匀减速直线运动直至停止，加速度大小分别为 $5\\,\\mathrm{m/s^2}$ 和 $4\\,\\mathrm{m/s^2}$。若制动过程中及停车后两车间距始终不小于 $5\\,\\mathrm{m}$，则开始制动时两车间距至少为 ___ $\\mathrm{m}$。",
+          "answer": [
+            "15"
+          ],
+          "solution": "甲、乙两车的制动距离分别为 $s_甲=\\frac{20^2}{2\\times5}=40\\,\\mathrm{m}$、$s_乙=\\frac{20^2}{2\\times4}=50\\,\\mathrm{m}$。制动后乙车速度始终不小于甲车速度，两车间距在乙车停止时达到最小值，故初始间距至少为 $50-40+5=15\\,\\mathrm{m}$。"
+        },
+        "topic": "刹车距离",
+        "refs": 2
+      },
+      {
+        "ms": 148185,
+        "title": "光滑支点对直杆的弹力方向",
+        "question": {
+          "kind": "填空题",
+          "mode": "blanks",
+          "level": "中等",
+          "prompt": "一根粗细均匀的直杆左低右高，与水平面成 $35^\\circ$ 角。杆身下侧抵在一个固定的光滑小圆柱上，二者相互挤压。圆柱轴线垂直于直杆所在的竖直平面。在该平面内，从水平向右的方向逆时针转到圆柱对直杆的弹力方向，所转过的角度为 ___ $^\\circ$（小于 $180^\\circ$）。",
+          "answer": [
+            "125"
+          ],
+          "solution": "光滑圆柱对杆的弹力垂直于杆身并指向杆，方向斜向左上方，故所求角度为 $35^\\circ+90^\\circ=125^\\circ$。"
+        },
+        "topic": "弹力的方向",
+        "refs": 2
+      },
+      {
+        "ms": 157936,
+        "title": "靠墙悬球所受绳拉力的方向",
+        "question": {
+          "kind": "填空题",
+          "mode": "blanks",
+          "level": "中等",
+          "prompt": "半径为 $10\\,\\mathrm{cm}$ 的光滑小球靠在竖直墙面上，球的左侧与墙面接触。长为 $10\\,\\mathrm{cm}$ 的轻绳一端固定在墙上的 $A$ 点，另一端系在球面上的 $B$ 点。小球静止时，轻绳绷紧，$A$、$B$ 与球心 $O$ 依次在同一直线上，$A$ 点高于球心。轻绳对小球的拉力方向与竖直向上方向的夹角为 ___ $^\\circ$。",
+          "answer": [
+            "30"
+          ],
+          "solution": "轻绳对小球的拉力沿绳由 $B$ 指向 $A$。由题意，$AO=AB+BO=20\\,\\mathrm{cm}$，球心到墙面的距离为 $10\\,\\mathrm{cm}$。设所求夹角为 $\\theta$，则 $\\sin\\theta=\\frac{10}{20}=\\frac12$，解得 $\\theta=30^\\circ$。"
+        },
+        "topic": "弹力的方向",
+        "refs": 2
+      },
+      {
+        "ms": 193855,
+        "title": "16. 列车的停车位置",
+        "question": {
+          "kind": "解答题",
+          "mode": "text",
+          "level": "中等",
+          "prompt": "某列车进站时开始制动，做匀减速直线运动直至停止。制动后的第一个 $2\\,\\mathrm{s}$ 内，列车行驶了 $36\\,\\mathrm{m}$，紧接着的第二个 $2\\,\\mathrm{s}$ 内行驶了 $28\\,\\mathrm{m}$。制动开始时，车头距前方停车标志 $102\\,\\mathrm{m}$。\n（1）求列车开始制动时的速度和加速度大小。\n（2）判断列车停止时车头是否越过停车标志，并求车头与停车标志的距离。要求写出推导过程。",
+          "answer": "（1）初速度为 $20\\,\\mathrm{m/s}$，加速度大小为 $2\\,\\mathrm{m/s^2}$。\n（2）车头未越过停车标志，距停车标志 $2\\,\\mathrm{m}$。",
+          "solution": "（1）取列车行驶方向为正方向，设初速度为 $v_0$，加速度为 $a$。由连续相等时间内的位移差关系得 $a=\\frac{28-36}{2^2}\\,\\mathrm{m/s^2}=-2\\,\\mathrm{m/s^2}$。由 $s_1=v_0t+\\frac12at^2$ 得 $36=2v_0-4$，解得 $v_0=20\\,\\mathrm{m/s}$。\n（2）列车停止时速度为零，由 $0-v_0^2=2as$ 得制动距离 $s=-\\frac{v_0^2}{2a}=100\\,\\mathrm{m}$。因 $100\\,\\mathrm{m}<102\\,\\mathrm{m}$，故车头未越过停车标志，相距 $102\\,\\mathrm{m}-100\\,\\mathrm{m}=2\\,\\mathrm{m}$。",
+          "requiresReasoning": true
+        },
+        "topic": "刹车距离",
+        "refs": 2
+      },
+      {
+        "ms": 200248,
+        "title": "17. 雾天行驶的安全限速",
+        "question": {
+          "kind": "解答题",
+          "mode": "text",
+          "level": "中等",
+          "prompt": "雾天，驾驶员只能看清正前方 $45\\,\\mathrm{m}$ 范围内的物体。汽车在平直道路上匀速行驶，驾驶员发现前方静止障碍物后，经过 $0.5\\,\\mathrm{s}$ 才开始制动。反应时间内汽车保持原速度，制动后以大小为 $4\\,\\mathrm{m/s^2}$ 的加速度做匀减速直线运动。若要求汽车停止时距障碍物至少 $5\\,\\mathrm{m}$，求汽车允许的最大行驶速度，并将结果换算为 $\\mathrm{km/h}$。要求写出推导过程。",
+          "answer": "允许的最大行驶速度为 $16\\,\\mathrm{m/s}$，即 $57.6\\,\\mathrm{km/h}$。",
+          "solution": "设汽车行驶速度为 $v$，反应时间为 $t$，制动加速度大小为 $a$。反应距离为 $s_1=vt$，由 $0-v^2=-2as_2$ 得制动距离 $s_2=\\frac{v^2}{2a}$。为满足安全要求，应有 $s_1+s_2\\leq 45\\,\\mathrm{m}-5\\,\\mathrm{m}$。各物理量取国际单位制中的数值，得 $0.5v+\\frac{v^2}{8}\\leq40$，整理得 $(v-16)(v+20)\\leq0$。因 $v\\geq0$，故 $v_{\\max}=16\\,\\mathrm{m/s}=57.6\\,\\mathrm{km/h}$。",
+          "requiresReasoning": true
+        },
+        "topic": "刹车距离",
+        "refs": 2
+      },
+      {
+        "ms": 207895,
+        "title": "18. 制动过程中的最小车距",
+        "question": {
+          "kind": "解答题",
+          "mode": "text",
+          "level": "中等",
+          "prompt": "在平直道路的同一车道上，一辆养护车以 $8\\,\\mathrm{m/s}$ 的速度匀速行驶，后方一辆客车以 $24\\,\\mathrm{m/s}$ 的速度同向行驶。当两车间距为 $36\\,\\mathrm{m}$ 时，客车开始以大小为 $4\\,\\mathrm{m/s^2}$ 的加速度做匀减速直线运动直至停止，养护车始终保持原速度。\n（1）求客车的制动距离。\n（2）求从客车开始制动到停止的过程中，两车间距的最小值及出现该最小值的时刻。要求写出推导过程。",
+          "answer": "（1）客车的制动距离为 $72\\,\\mathrm{m}$。\n（2）客车制动后 $4\\,\\mathrm{s}$ 时，两车间距最小，为 $4\\,\\mathrm{m}$。",
+          "solution": "（1）取行驶方向为正方向，由 $0-v_0^2=2as$ 得 $s=\\frac{24^2}{2\\times4}\\,\\mathrm{m}=72\\,\\mathrm{m}$，制动时间为 $t_0=\\frac{24}{4}\\,\\mathrm{s}=6\\,\\mathrm{s}$。\n（2）客车速度大于养护车速度时，两车间距减小；客车速度小于养护车速度时，间距增大。因此两车速度相等时间距最小。由 $24-4t=8$ 得 $t=4\\,\\mathrm{s}<t_0$。此时客车行驶的距离为 $s_1=24\\times4\\,\\mathrm{m}-\\frac12\\times4\\times4^2\\,\\mathrm{m}=64\\,\\mathrm{m}$，养护车行驶的距离为 $s_2=8\\times4\\,\\mathrm{m}=32\\,\\mathrm{m}$。故最小间距为 $d_{\\min}=36\\,\\mathrm{m}+s_2-s_1=4\\,\\mathrm{m}$。",
+          "requiresReasoning": true
+        },
+        "topic": "刹车距离",
+        "refs": 2
+      },
+      {
+        "ms": 217187,
+        "title": "19. 台阶棱角对小球的弹力",
+        "question": {
+          "kind": "解答题",
+          "mode": "text",
+          "level": "中等",
+          "prompt": "一个半径为 $5\\,\\mathrm{cm}$、重力为 $20\\,\\mathrm{N}$ 的光滑小球，静止在左侧竖直墙面与右侧台阶的棱角之间，不与地面接触。在垂直于台阶棱线且通过球心 $O$ 的竖直截面内，棱角与小球的接触点为 $P$，$P$ 点位于 $O$ 点的右下方，且两点的水平距离为 $3\\,\\mathrm{cm}$。\n（1）判断墙面和台阶棱角分别对小球施加的弹力方向，并求棱角对小球的弹力方向与竖直向上方向夹角的正弦值。\n（2）求上述两个弹力的大小。要求写出推导过程。",
+          "answer": "（1）墙面的弹力水平向右，台阶棱角的弹力沿 $PO$ 由 $P$ 指向 $O$，斜向左上方，所求夹角的正弦值为 $\\frac35$。\n（2）墙面的弹力为 $15\\,\\mathrm{N}$，台阶棱角的弹力为 $25\\,\\mathrm{N}$。",
+          "solution": "（1）光滑接触处的弹力沿接触面的法线指向受力物体，故墙面对小球的弹力水平向右，棱角对小球的弹力沿球面在 $P$ 点的法线由 $P$ 指向球心 $O$。设后一弹力与竖直向上方向的夹角为 $\\theta$，由 $OP=5\\,\\mathrm{cm}$ 得 $\\sin\\theta=\\frac35$，$\\cos\\theta=\\frac45$。\n（2）设墙面和棱角对小球的弹力大小分别为 $N_1$、$N_2$。由竖直方向平衡得 $N_2\\cos\\theta=20\\,\\mathrm{N}$，解得 $N_2=25\\,\\mathrm{N}$。由水平方向平衡得 $N_1=N_2\\sin\\theta=15\\,\\mathrm{N}$。",
+          "requiresReasoning": true
+        },
+        "topic": "弹力的方向",
+        "refs": 2
+      },
+      {
+        "ms": 228087,
+        "title": "20. 绳的拉力对杆的弹力方向的影响",
+        "question": {
+          "kind": "解答题",
+          "mode": "text",
+          "level": "中等",
+          "prompt": "一根水平轻杆的左端固定在竖直墙上，右端固连一个重力为 $10\\,\\mathrm{N}$ 的小球。一根轻绳将小球与墙上高于轻杆的固定点相连，绳与水平方向成 $30^\\circ$ 角。小球可视为质点，始终静止，且只受重力、绳的拉力和杆的弹力。\n（1）当绳的拉力为 $10\\,\\mathrm{N}$ 时，求杆对小球的弹力大小及方向。\n（2）若保持杆和绳的方向不变，调节绳的拉力，使杆对小球的弹力沿杆的方向，求此时绳的拉力大小，并判断杆对小球的弹力指向何方。要求写出推导过程。",
+          "answer": "（1）杆的弹力大小为 $10\\,\\mathrm{N}$，方向斜向右上方，与水平向右方向成 $30^\\circ$ 角。\n（2）绳的拉力为 $20\\,\\mathrm{N}$，杆对小球的弹力水平向右。",
+          "solution": "（1）绳沿自身方向斜向左上方拉小球。设杆的弹力水平向右、竖直向上的分量分别为 $F_x$、$F_y$。由平衡条件得 $F_x=T\\cos30^\\circ=5\\sqrt3\\,\\mathrm{N}$，$F_y=G-T\\sin30^\\circ=5\\,\\mathrm{N}$。故 $F=\\sqrt{F_x^2+F_y^2}=10\\,\\mathrm{N}$。设弹力与水平向右方向的夹角为 $\\alpha$，则 $\\tan\\alpha=\\frac{F_y}{F_x}=\\frac{\\sqrt3}{3}$，得 $\\alpha=30^\\circ$，方向斜向右上方。\n（2）杆的弹力沿水平方向时，其竖直分量为零，由竖直方向平衡得 $T'\\sin30^\\circ=G$，解得 $T'=20\\,\\mathrm{N}$。绳的水平分力向左，故杆的弹力水平向右。固定端能限制杆的转动，杆的弹力不一定沿杆。",
+          "requiresReasoning": true
+        },
+        "topic": "弹力的方向",
+        "refs": 2
+      }
+    ]
+  },
+  "after-PL": {
+    "originalKeys": "BCADBBDACB",
+    "items": [
+      {
+        "ms": 22141,
+        "title": "指定时间内的刹车位移",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "一辆汽车以 $20\\,\\mathrm{m/s}$ 的速度行驶，刹车后以大小为 $5\\,\\mathrm{m/s^2}$ 的加速度做匀减速直线运动，停止后保持静止。从开始刹车计时，汽车在第 $2\\,\\mathrm{s}$ 末到第 $5\\,\\mathrm{s}$ 末之间行驶的距离为（　　）",
+          "options": [
+            "$7.5\\,\\mathrm{m}$",
+            "$10\\,\\mathrm{m}$",
+            "$30\\,\\mathrm{m}$",
+            "$40\\,\\mathrm{m}$"
+          ],
+          "answer": "B",
+          "solution": "汽车的刹车时间为 $t_0=\\frac{20}{5}\\,\\mathrm{s}=4\\,\\mathrm{s}$，第 $2\\,\\mathrm{s}$ 末的速度为 $v=20-5\\times2=10\\,\\mathrm{m/s}$。此后汽车运动至停止的距离为 $s=\\frac{v^2}{2|a|}=10\\,\\mathrm{m}$，停止后不再运动。"
+        },
+        "topic": "刹车距离",
+        "refs": 2
+      },
+      {
+        "ms": 26900,
+        "title": "紧急制动的反应时间",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "一辆汽车以 $72\\,\\mathrm{km/h}$ 的速度匀速行驶，驾驶员发现正前方 $62\\,\\mathrm{m}$ 处有静止的障碍物。汽车在驾驶员的反应时间内保持原速，随后以大小为 $5\\,\\mathrm{m/s^2}$ 的加速度做匀减速直线运动。若要求汽车停下时与障碍物的距离至少为 $6\\,\\mathrm{m}$，则驾驶员的反应时间最长为（　　）",
+          "options": [
+            "$0.3\\,\\mathrm{s}$",
+            "$0.6\\,\\mathrm{s}$",
+            "$1.1\\,\\mathrm{s}$",
+            "$0.8\\,\\mathrm{s}$"
+          ],
+          "answer": "D",
+          "solution": "初速度 $v_0=72\\,\\mathrm{km/h}=20\\,\\mathrm{m/s}$，制动距离 $s_2=\\frac{v_0^2}{2|a|}=40\\,\\mathrm{m}$。由 $v_0t+s_2\\leqslant62\\,\\mathrm{m}-6\\,\\mathrm{m}$，得 $t\\leqslant0.8\\,\\mathrm{s}$。"
+        },
+        "topic": "刹车距离",
+        "refs": 2
+      },
+      {
+        "ms": 30401,
+        "title": "刹车过程中的剩余距离",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "一辆汽车刹车后做匀减速直线运动，行驶 $32\\,\\mathrm{m}$ 后，速度由 $20\\,\\mathrm{m/s}$ 减小到 $12\\,\\mathrm{m/s}$。若继续以相同的加速度减速，汽车还需行驶多远才能停止（　　）",
+          "options": [
+            "$18\\,\\mathrm{m}$",
+            "$19.2\\,\\mathrm{m}$",
+            "$32\\,\\mathrm{m}$",
+            "$48\\,\\mathrm{m}$"
+          ],
+          "answer": "A",
+          "solution": "由 $v^2-v_0^2=2as$，得 $a=\\frac{12^2-20^2}{2\\times32}\\,\\mathrm{m/s^2}=-4\\,\\mathrm{m/s^2}$。剩余制动距离为 $s'=\\frac{0-12^2}{2\\times(-4)}\\,\\mathrm{m}=18\\,\\mathrm{m}$。"
+        },
+        "topic": "刹车距离",
+        "refs": 2
+      },
+      {
+        "ms": 36248,
+        "title": "两次停车测试",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "同一驾驶员驾驶同一辆汽车进行两次停车测试。两次测试中，驾驶员的反应时间相同，汽车在反应时间内匀速行驶，制动后均以相同的加速度做匀减速直线运动。初速度分别为 $12\\,\\mathrm{m/s}$ 和 $24\\,\\mathrm{m/s}$ 时，从驾驶员收到停车信号到汽车停止，汽车行驶的距离分别为 $36\\,\\mathrm{m}$ 和 $120\\,\\mathrm{m}$。第一次测试中，汽车从开始制动到停止行驶的距离为（　　）",
+          "options": [
+            "$12\\,\\mathrm{m}$",
+            "$18\\,\\mathrm{m}$",
+            "$24\\,\\mathrm{m}$",
+            "$30\\,\\mathrm{m}$"
+          ],
+          "answer": "C",
+          "solution": "设第一次测试的反应距离和制动距离分别为 $x$、$y$。由 $s_1=v_0t$ 和 $s_2=\\frac{v_0^2}{2|a|}$ 可知，初速度变为原来的 $2$ 倍时，两段距离分别变为原来的 $2$ 倍和 $4$ 倍。故 $x+y=36\\,\\mathrm{m}$，$2x+4y=120\\,\\mathrm{m}$，联立得 $y=24\\,\\mathrm{m}$。"
+        },
+        "topic": "刹车距离",
+        "refs": 2
+      },
+      {
+        "ms": 43216,
+        "title": "试车道上的最大速度",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "一辆试验车从长 $144\\,\\mathrm{m}$ 的直线试车道一端由静止出发，先以 $3\\,\\mathrm{m/s^2}$ 的加速度匀加速行驶，随后立即刹车，以大小为 $6\\,\\mathrm{m/s^2}$ 的加速度匀减速行驶。为使试验车停止时不越过试车道另一端，试验车在此过程中的最大速度不能超过（　　）",
+          "options": [
+            "$12\\,\\mathrm{m/s}$",
+            "$12\\sqrt{6}\\,\\mathrm{m/s}$",
+            "$24\\,\\mathrm{m/s}$",
+            "$24\\sqrt{3}\\,\\mathrm{m/s}$"
+          ],
+          "answer": "C",
+          "solution": "设开始刹车时的速度为 $v$。由速度与位移的关系，加速距离 $s_1=\\frac{v^2}{2a_1}$，制动距离 $s_2=\\frac{v^2}{2|a_2|}$。当 $s_1+s_2=144\\,\\mathrm{m}$ 时，速度达到允许的最大值。代入数据得 $\\frac{v^2}{2\\times3}+\\frac{v^2}{2\\times6}=144$（各物理量均取国际单位制单位），解得 $v=24\\,\\mathrm{m/s}$。"
+        },
+        "topic": "刹车距离",
+        "refs": 2
+      },
+      {
+        "ms": 69233,
+        "title": "斜面受到的压力",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "一固定斜面左低右高，与水平面的夹角为 $30°$。一木块正沿斜面下滑，木块对斜面的压力方向为（　　）",
+          "options": [
+            "斜向右下方，与水平方向成 $60°$ 角",
+            "斜向左下方，与水平方向成 $30°$ 角",
+            "斜向左上方，与水平方向成 $60°$ 角",
+            "斜向右下方，与水平方向成 $30°$ 角"
+          ],
+          "answer": "A",
+          "solution": "木块对斜面的压力垂直于斜面并指向斜面内部，即斜向右下方，与水平方向的夹角为 $90°-30°=60°$。"
+        },
+        "topic": "弹力的方向",
+        "refs": 2
+      },
+      {
+        "ms": 74098,
+        "title": "碗内小球受到的支持力",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "一光滑半球形碗开口水平向上，小球从碗底沿右侧内壁向上滑动，始终与碗壁接触且未到达碗口。在此过程中，碗壁对小球的支持力方向如何变化（　　）",
+          "options": [
+            "始终竖直向上",
+            "由竖直向上逐渐偏向左方",
+            "始终沿碗壁切线方向向上",
+            "由竖直向上逐渐偏向右方"
+          ],
+          "answer": "B",
+          "solution": "碗壁的支持力沿接触处的法线指向半球形碗的球心。小球从碗底沿右侧内壁上滑时，该方向由竖直向上逐渐偏向左方。"
+        },
+        "topic": "弹力的方向",
+        "refs": 2
+      },
+      {
+        "ms": 77450,
+        "title": "狭槽中两球间的弹力",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "两光滑小球甲、乙静止在竖直狭槽内。甲球靠左壁和槽底，乙球靠右壁并压在甲球上，乙球的球心位于甲球球心的右上方。乙球对甲球的弹力和乙球对右壁的压力方向分别为（　　）",
+          "options": [
+            "竖直向下、水平向右",
+            "斜向右上方、水平向右",
+            "斜向左下方、水平向左",
+            "斜向左下方、水平向右"
+          ],
+          "answer": "D",
+          "solution": "两球间的弹力沿球心连线，乙球对甲球的弹力指向甲球球心，即斜向左下方；乙球对右壁的压力垂直于右壁，水平向右。"
+        },
+        "topic": "弹力的方向",
+        "refs": 2
+      },
+      {
+        "ms": 82327,
+        "title": "细绳固定光滑杆上的小环",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "一根光滑直杆固定在竖直平面内，左低右高，与水平面的夹角为 $30°$。小环套在杆上，一根绷紧的轻绳一端系住小环，另一端固定在同一竖直平面内的 $P$ 点。若小环静止，$P$ 点可能位于小环的（　　）",
+          "options": [
+            "水平正左方",
+            "竖直正下方",
+            "水平正右方",
+            "沿垂直于杆的方向斜向左上方"
+          ],
+          "answer": "C",
+          "solution": "杆对小环的弹力垂直于杆，重力沿杆的分力指向左下方，因此绳的拉力必须有沿杆向右上方的分力。绳沿自身方向拉向 $P$ 点，只有 $P$ 点位于水平正右方时满足条件。"
+        },
+        "topic": "弹力的方向",
+        "refs": 2
+      },
+      {
+        "ms": 87249,
+        "title": "固定斜杆对小球的作用力",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "一根直杆的左端固定在墙上，杆从左向右斜向上伸出，与水平方向成 $30°$ 角。杆的右端固连一个小球，另用水平轻绳向右拉住小球。小球静止，绳的拉力大小等于小球的重力，忽略其他作用力。杆对小球的弹力方向为（　　）",
+          "options": [
+            "沿杆斜向右上方",
+            "竖直向上",
+            "垂直于杆斜向左上方",
+            "斜向左上方，与水平方向成 $45°$ 角"
+          ],
+          "answer": "D",
+          "solution": "小球受到等大的水平向右的拉力和竖直向下的重力，二者的合力斜向右下方，与水平方向成 $45°$ 角。由平衡条件，杆的弹力与该合力等大反向，故斜向左上方，与水平方向成 $45°$ 角。固定杆的弹力不一定沿杆。"
+        },
+        "topic": "弹力的方向",
+        "refs": 2
+      },
+      {
+        "ms": 109724,
+        "title": "第11题　由末段位移求刹车距离",
+        "question": {
+          "kind": "填空题",
+          "mode": "blanks",
+          "level": "中等",
+          "prompt": "一辆汽车刹车后做匀减速直线运动，经 $5\\,\\mathrm{s}$ 停止。已知汽车在停止前最后 $2\\,\\mathrm{s}$ 内行驶了 $6\\,\\mathrm{m}$，则汽车从开始刹车到停止共行驶了 ___ $\\mathrm{m}$。",
+          "answer": [
+            "37.5"
+          ],
+          "solution": "将刹车过程逆向看作初速度为零的匀加速直线运动，由 $s=\\frac12at^2$ 得 $\\frac{s}{6}=\\frac{5^2}{2^2}$，解得 $s=37.5\\,\\mathrm{m}$。"
+        },
+        "topic": "刹车距离",
+        "refs": 2
+      },
+      {
+        "ms": 114117,
+        "title": "第12题　自动制动系统的限速",
+        "question": {
+          "kind": "填空题",
+          "mode": "blanks",
+          "level": "中等",
+          "prompt": "某无人驾驶运输车检测到正前方 $48\\,\\mathrm{m}$ 处的停车线后，保持原速行驶 $1\\,\\mathrm{s}$，随后以大小为 $4\\,\\mathrm{m/s^2}$ 的加速度做匀减速直线运动。为使运输车停止时不越过停车线，检测到停车线时的速度最大为 ___ $\\mathrm{m/s}$。",
+          "answer": [
+            "16"
+          ],
+          "solution": "设最大速度为 $v$，临界情况下运输车恰好停在停车线处。由匀速运动和匀减速运动的位移关系得 $v\\times1+\\frac{v^2}{2\\times4}=48$，解得 $v=16\\,\\mathrm{m/s}$，负根舍去。"
+        },
+        "topic": "刹车距离",
+        "refs": 2
+      },
+      {
+        "ms": 118373,
+        "title": "第13题　不同路面上的连续制动",
+        "question": {
+          "kind": "填空题",
+          "mode": "blanks",
+          "level": "中等",
+          "prompt": "一辆汽车以 $18\\,\\mathrm{m/s}$ 的速度在干燥路面上开始刹车，随后驶入湿滑路面，继续制动并在驶入湿滑路面 $25\\,\\mathrm{m}$ 后停止。汽车在两段路面上均做匀减速直线运动，加速度大小分别为 $4\\,\\mathrm{m/s^2}$ 和 $2\\,\\mathrm{m/s^2}$，交界处速度连续。汽车在干燥路面上的刹车距离为 ___ $\\mathrm{m}$。",
+          "answer": [
+            "28"
+          ],
+          "solution": "设汽车驶入湿滑路面时的速度为 $v$，由速度与位移的关系得 $v^2=2\\times2\\times25=100\\,\\mathrm{m^2/s^2}$。干燥路面上的刹车距离为 $s=\\frac{18^2-100}{2\\times4}\\,\\mathrm{m}=28\\,\\mathrm{m}$。"
+        },
+        "topic": "刹车距离",
+        "refs": 2
+      },
+      {
+        "ms": 122009,
+        "title": "第14题　直杆与圆柱间的弹力",
+        "question": {
+          "kind": "填空题",
+          "mode": "blanks",
+          "level": "中等",
+          "prompt": "一根直杆在竖直平面内左低右高，与水平面成 $30°$ 角。杆身压在固定光滑圆柱的上侧，圆柱的轴线垂直于该竖直平面。杆对圆柱的压力方向与水平向右方向的夹角为 ___ $°$。",
+          "answer": [
+            "60"
+          ],
+          "solution": "杆对圆柱的压力垂直于接触处的公切面，指向圆柱内部，即垂直于杆斜向右下方，与水平向右方向的夹角为 $90°-30°=60°$。"
+        },
+        "topic": "弹力的方向",
+        "refs": 2
+      },
+      {
+        "ms": 126160,
+        "title": "第15题　轻绳与墙面对球的弹力",
+        "question": {
+          "kind": "填空题",
+          "mode": "blanks",
+          "level": "中等",
+          "prompt": "一小球用轻绳悬挂在光滑竖直墙壁上，静止时紧靠墙壁右侧。轻绳的延长线通过球心，绳的上端固定在墙上，绳与竖直方向成 $30°$ 角。轻绳对小球的拉力与墙壁对小球的支持力之间的夹角为 ___ $°$。",
+          "answer": [
+            "120"
+          ],
+          "solution": "墙壁对小球的支持力垂直于墙面，水平向右；轻绳对小球的拉力沿绳斜向左上方，与竖直向上方向成 $30°$ 角，故两力的夹角为 $90°+30°=120°$。"
+        },
+        "topic": "弹力的方向",
+        "refs": 2
+      },
+      {
+        "ms": 159177,
+        "title": "制动测试中的停车位置",
+        "question": {
+          "kind": "解答题",
+          "mode": "text",
+          "level": "中等",
+          "prompt": "一辆汽车从距停车线 $85\\,\\mathrm{m}$ 处开始刹车，做匀减速直线运动直至停止。记录仪显示，汽车在开始刹车后的第一个 $2\\,\\mathrm{s}$ 内行驶了 $44\\,\\mathrm{m}$，第二个 $2\\,\\mathrm{s}$ 内行驶了 $28\\,\\mathrm{m}$。\n（1）求汽车开始刹车时的速度和加速度大小。\n（2）判断汽车停止时是否越过停车线，并求停止位置与停车线之间的距离。\n要求写出推导过程。",
+          "answer": "（1）初速度为 $26\\,\\mathrm{m/s}$，加速度大小为 $4\\,\\mathrm{m/s^2}$。\n（2）未越过停车线，距停车线 $0.5\\,\\mathrm{m}$。",
+          "solution": "（1）取汽车初速度方向为正方向，设初速度为 $v_0$，加速度为 $a$。由匀变速直线运动的位移公式，代入数据得 $2v_0+2a=44$，$4v_0+8a=44+28$。联立解得 $v_0=26\\,\\mathrm{m/s}$，$a=-4\\,\\mathrm{m/s^2}$。\n（2）汽车的刹车时间为 $t=\\frac{0-v_0}{a}=6.5\\,\\mathrm{s}$。由 $0-v_0^2=2as$，得刹车距离 $s=-\\frac{v_0^2}{2a}=84.5\\,\\mathrm{m}$。因 $84.5\\,\\mathrm{m}<85\\,\\mathrm{m}$，故汽车未越过停车线，距停车线 $85\\,\\mathrm{m}-84.5\\,\\mathrm{m}=0.5\\,\\mathrm{m}$。",
+          "requiresReasoning": true
+        },
+        "topic": "刹车距离",
+        "refs": 2
+      },
+      {
+        "ms": 170489,
+        "title": "跟车行驶的最小安全距离",
+        "question": {
+          "kind": "解答题",
+          "mode": "text",
+          "level": "中等",
+          "prompt": "甲、乙两车在同一平直车道上同向行驶，甲车在前，以 $12\\,\\mathrm{m/s}$ 的速度匀速行驶。乙车驾驶员发现甲车时，乙车的速度为 $22\\,\\mathrm{m/s}$。此后乙车保持原速行驶 $1\\,\\mathrm{s}$，再以大小为 $2.5\\,\\mathrm{m/s^2}$ 的加速度匀减速行驶至停止。甲车始终保持原速。\n（1）从乙车驾驶员发现甲车开始计时，经过多长时间两车间距最小？\n（2）若整个过程中两车间距不得小于 $5\\,\\mathrm{m}$，则发现甲车时两车间距至少为多少？\n要求写出推导过程。",
+          "answer": "（1）$5\\,\\mathrm{s}$。\n（2）$35\\,\\mathrm{m}$。",
+          "solution": "（1）乙车速度大于甲车速度时，两车间距减小；乙车速度小于甲车速度时，两车间距增大。因此两车速度相等时间距最小。设乙车从开始刹车到两车等速所用时间为 $t_1$，则 $22-2.5t_1=12$，解得 $t_1=4\\,\\mathrm{s}$。故从发现甲车到间距最小共用时 $t=1\\,\\mathrm{s}+4\\,\\mathrm{s}=5\\,\\mathrm{s}$。\n（2）这段时间内，乙车行驶的距离为 $s_{乙}=22\\times1\\,\\mathrm{m}+\\frac{22+12}{2}\\times4\\,\\mathrm{m}=90\\,\\mathrm{m}$，甲车行驶的距离为 $s_{甲}=12\\times5\\,\\mathrm{m}=60\\,\\mathrm{m}$。两车间距最多减小 $\\Delta s=s_{乙}-s_{甲}=30\\,\\mathrm{m}$，故初始间距至少为 $30\\,\\mathrm{m}+5\\,\\mathrm{m}=35\\,\\mathrm{m}$。",
+          "requiresReasoning": true
+        },
+        "topic": "刹车距离",
+        "refs": 2
+      },
+      {
+        "ms": 181734,
+        "title": "不同初速度下的制动对比",
+        "question": {
+          "kind": "解答题",
+          "mode": "text",
+          "level": "中等",
+          "prompt": "某汽车在平直试车道上进行两次制动测试，两次均从 $A$ 点开始刹车，以大小为 $5\\,\\mathrm{m/s^2}$ 的加速度做匀减速直线运动。第一次测试时，汽车恰好停在 $B$ 点；第二次测试时，开始刹车的速度是第一次的 $1.25$ 倍，汽车经过 $B$ 点时的速度为 $15\\,\\mathrm{m/s}$。\n（1）求第一次测试时汽车开始刹车的速度及 $A$、$B$ 两点间的距离。\n（2）若以第二次测试的初速度行驶，要使汽车恰好停在 $B$ 点，应比 $A$ 点提前多远开始刹车？\n要求写出推导过程。",
+          "answer": "（1）$20\\,\\mathrm{m/s}$，$40\\,\\mathrm{m}$。\n（2）应提前 $22.5\\,\\mathrm{m}$ 开始刹车。",
+          "solution": "（1）设第一次开始刹车的速度为 $v_0$，$A$、$B$ 两点间的距离为 $s$，加速度大小为 $a$。两次测试中汽车从 $A$ 点运动到 $B$ 点的位移相同，由速度与位移的关系得 $0-v_0^2=-2as$，$15^2-(1.25v_0)^2=-2as$。两式联立得 $(1.25^2-1)v_0^2=15^2$，解得 $v_0=20\\,\\mathrm{m/s}$。故 $s=\\frac{v_0^2}{2a}=40\\,\\mathrm{m}$。\n（2）第二次测试的初速度为 $v_0'=1.25v_0=25\\,\\mathrm{m/s}$，对应的刹车距离为 $s'=\\frac{v_0'^2}{2a}=62.5\\,\\mathrm{m}$。故应提前 $\\Delta s=s'-s=22.5\\,\\mathrm{m}$ 开始刹车。",
+          "requiresReasoning": true
+        },
+        "topic": "刹车距离",
+        "refs": 2
+      },
+      {
+        "ms": 193593,
+        "title": "墙壁与台阶对球的弹力",
+        "question": {
+          "kind": "解答题",
+          "mode": "text",
+          "level": "中等",
+          "prompt": "一个半径为 $10\\,\\mathrm{cm}$、重力为 $40\\,\\mathrm{N}$ 的光滑均匀球静止在竖直墙壁与台阶之间。墙壁在球的左侧，球与墙壁相切，并压在右下方的台阶棱角 $P$ 处。球心 $O$ 与 $P$ 点在同一垂直于墙壁的竖直平面内，$P$ 点到墙壁的距离为 $16\\,\\mathrm{cm}$。球不与其他物体接触。\n（1）判断墙壁和台阶分别对球施加的弹力方向。\n（2）求这两个弹力的大小。\n要求说明方向判断的依据，并写出推导过程。",
+          "answer": "（1）墙壁对球的弹力水平向右，台阶对球的弹力沿 $PO$ 方向斜向左上方。\n（2）墙壁对球的弹力为 $30\\,\\mathrm{N}$，台阶对球的弹力为 $50\\,\\mathrm{N}$。",
+          "solution": "（1）光滑接触处的弹力沿接触处的法线指向受力物体。墙壁竖直，故墙壁对球的弹力水平向右；球面在 $P$ 点处的法线通过球心 $O$，故台阶对球的弹力沿 $PO$ 方向斜向左上方。\n（2）球心到墙壁的距离等于球的半径，故 $O$、$P$ 两点的水平距离为 $16\\,\\mathrm{cm}-10\\,\\mathrm{cm}=6\\,\\mathrm{cm}$，竖直距离为 $\\sqrt{10^2-6^2}\\,\\mathrm{cm}=8\\,\\mathrm{cm}$。设墙壁和台阶对球的弹力大小分别为 $N_1$、$N_2$。由球的平衡条件，竖直方向有 $\\frac{8}{10}N_2=40\\,\\mathrm{N}$，解得 $N_2=50\\,\\mathrm{N}$；水平方向有 $N_1=\\frac{6}{10}N_2=30\\,\\mathrm{N}$。",
+          "requiresReasoning": true
+        },
+        "topic": "弹力的方向",
+        "refs": 2
+      },
+      {
+        "ms": 205726,
+        "title": "固定支架对滑轮的弹力",
+        "question": {
+          "kind": "解答题",
+          "mode": "text",
+          "level": "中等",
+          "prompt": "一根水平支架左端固定在墙上，右端装有质量不计的光滑定滑轮。一根轻绳跨过滑轮，左段绳从滑轮向左下方伸出，与水平方向成 $30°$ 角，绳端固定在墙上；右段绳竖直向下，绳端悬挂一个重力为 $20\\,\\mathrm{N}$ 的物体。整个装置静止，两段绳位于同一竖直平面内。\n（1）判断两段绳分别对滑轮施加的拉力方向，并求两个拉力之间的夹角。\n（2）求支架对滑轮的弹力大小及方向，并判断该弹力是否沿支架方向。\n要求说明判断依据并写出推导过程。",
+          "answer": "（1）左段绳的拉力沿绳斜向左下方，右段绳的拉力竖直向下，两个拉力的夹角为 $60°$。\n（2）支架对滑轮的弹力大小为 $20\\sqrt{3}\\,\\mathrm{N}$，方向斜向右上方，与水平向右方向成 $60°$ 角，不沿支架方向。",
+          "solution": "（1）绷紧的轻绳沿绳的方向拉滑轮，故左段绳对滑轮的拉力斜向左下方，右段绳对滑轮的拉力竖直向下，夹角为 $90°-30°=60°$。\n（2）物体静止且滑轮光滑，故两段绳的拉力大小均为 $T=20\\,\\mathrm{N}$。两等大拉力的合力沿夹角平分线斜向左下方，与竖直向下方向成 $30°$ 角，大小为 $F=2T\\cos30°=20\\sqrt{3}\\,\\mathrm{N}$。滑轮静止，支架对滑轮的弹力与两段绳拉力的合力等大反向，故其大小为 $20\\sqrt{3}\\,\\mathrm{N}$，方向斜向右上方，与水平向右方向成 $60°$ 角。支架左端固定，能够限制支架转动，其弹力不一定沿支架方向。",
+          "requiresReasoning": true
+        },
+        "topic": "弹力的方向",
+        "refs": 2
+      }
+    ]
+  }
+}

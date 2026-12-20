@@ -525,6 +525,11 @@ export function initPractice(app, db, core, ai) {
       pending.delete(key)
     }
   }
+  // Enrich only the server-side generation context. Public summaries must not expose answer keys.
+  function forGeneration(items) {
+    const read = sql('SELECT snapshot FROM attempts WHERE id=?')
+    return items.map(item => ({ ...item, question: decode(read.get(item.id).snapshot).question }))
+  }
   async function pick(userId, spaceId, config, session, materialId, prediction) {
     const path = config.adaptive ? (session?.progress || adaptiveProgress(config, [])).next : undefined
     const original = session?.items[path?.origin]
@@ -547,7 +552,7 @@ export function initPractice(app, db, core, ai) {
       materials,
       catalog,
       history,
-      currentItems: session?.items || [],
+      currentItems: config.source === 'generate' ? forGeneration(session?.items || []) : session?.items || [],
       materialId,
       path: original ? { ...path, originalPrompt: original.prompt, evidence: original.result.gap.evidence } : path,
     })
@@ -701,7 +706,7 @@ export function initPractice(app, db, core, ai) {
       expect(!materials.length || isDeepStrictEqual(materials, pinned()), '指定资料已变化，请重新规划', 409)
     }
     const original = config.followupOf ? practice(userId, config.followupOf).items : []
-    const previous = original.filter(item => !item.excluded).concat(session?.items || [])
+    const previous = forGeneration(original.filter(item => !item.excluded).concat(session?.items || []))
     let ready = session?.items.length || 0
     const first = session ? null : Promise.withResolvers()
     function onItem(snapshot, position) {

@@ -1,0 +1,15 @@
+run,slots,images,duration_ms,first_delta_ms,model,effort,service_tier,input,cached,output,reasoning,total
+before-CK,1..5,0,64897,36891,gpt-6.3-astra,high,default,4912,0,2989,869,7901
+before-CK,6..10,0,52080,24737,gpt-6.3-astra,high,default,5373,0,2474,477,7847
+after-CK,1..5,0,63842,36660,gpt-6.3-astra,high,default,5005,0,2866,871,7871
+after-CK,6..10,0,50668,27306,gpt-6.3-astra,high,default,5419,0,2407,570,7826
+final-CK,1..5,0,58993,35017,gpt-6.3-astra,high,default,4994,0,2826,830,7820
+final-CK,6..10,0,55848,34025,gpt-6.3-astra,high,default,5460,0,2604,826,8064
+before-PL,1..5,2,43407,15777,gpt-6.3-astra,high,default,5715,0,2018,327,7733
+before-PL,6..10,2,38482,20211,gpt-6.3-astra,high,default,6337,0,1749,319,8086
+before-PL,11..15,2,75966,34533,gpt-6.3-astra,high,default,6809,0,1662,317,8471
+before-PL,16..20,2,70149,28233,gpt-6.3-astra,high,default,7440,0,3229,516,10669
+after-PL,1..5,2,43139,17193,gpt-6.3-astra,high,default,5804,0,1968,274,7772
+after-PL,6..10,2,44090,22498,gpt-6.3-astra,high,default,6412,0,1616,399,8028
+after-PL,11..15,2,38831,19263,gpt-6.3-astra,high,default,6830,0,1492,339,8322
+after-PL,16..20,2,79513,28208,gpt-6.3-astra,high,default,7354,0,3813,967,11167

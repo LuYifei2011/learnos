@@ -191,7 +191,7 @@ test('a truncated worksheet resumes from the first missing question while preser
         await cut.promise
         return prefix
       }
-      if (calls.length === 2) return JSON.stringify({ items: [question(1), question(3)] })
+      if (calls.length <= 3) return JSON.stringify({ items: [question(1), question(3)] })
       onDelta('{"items":[' + JSON.stringify(question(2)) + ',')
       await finish.promise
       return JSON.stringify({ items: [question(2), question(3)] })
@@ -215,7 +215,7 @@ test('a truncated worksheet resumes from the first missing question while preser
   await stranger('/me')
   await assert.rejects(stranger(path + '/generate', {}), { status: 404 })
   const resume = () => user(path + '/generate', {})
-  await resume() // The first retry repeated question 1.
+  await resume() // Both attempts repeated question 1.
   assert.equal((await summary()).generation.status, 'failed')
   await Promise.all([resume(), resume()])
   const second = await user(path + '/open', { position: 1 })
@@ -224,7 +224,7 @@ test('a truncated worksheet resumes from the first missing question while preser
   assert.equal(done.generation.status, 'done')
   assert.equal(done.currentId, second.item.id)
   await resume()
-  assert.deepEqual(calls, [[1, 2, 3], [2, 3], [2, 3]])
+  assert.deepEqual(calls, [[1, 2, 3], [2, 3], [2, 3], [2, 3]])
   const restored = (await user(path + '/open', { position: 0 })).item
   assert.deepEqual(restored.events, [stroke])
   assert.deepEqual(restored.state.answer, ['1'])
