@@ -495,7 +495,57 @@ function CauseFeedback({ item, edit }) {
   )
 }
 
-function Feedback({ item, session, summary, review, self, retry, correct, editCause, makeCard, ready, openBoard, openAnnotations }) {
+const stepLabels = { correct: '正确', error: '独立错误', carried: '沿用错值，方法正确', blank: '未作答', unclear: '待核实' }
+
+function StepReview({ item, openSetup }) {
+  const { rubric, result } = item
+  const written = item.question.mode === 'text'
+  const steps = rubric.map((s, i) => ({ ...s, ...result.steps?.[i] }))
+  const first = steps.find(s => s.status === 'error')
+  const mistakes = [...new Set(steps.filter(s => s.status === 'error').map(s => s.topic))]
+  function practiceErrors() {
+    openSetup({
+      subject: item.subject, source: 'generate', count: mistakes.length,
+      ...(mistakes.length === 1 ? { topic: mistakes[0] } : { topics: mistakes, mix: 'balanced' }),
+      request: '逐点换情境检验出错的步骤，每题只考主考点，不在题面透露解法。',
+    })
+  }
+  function score(rows) {
+    if (!written) return ''
+    const full = rows.reduce((n, s) => n + s.marks, 0)
+    const pending = rows.some(s => s.earned == null)
+    const earned = rows.reduce((n, s) => n + (s.earned || 0), 0)
+    return pending ? '得分待核实 · 满分 ' + full : earned + ' / ' + full + ' 分'
+  }
+  const parts = [...new Set(steps.map(s => s.part))]
+  return <details className="step-review" open={written || !!result.steps}>
+    <summary>{written ? '分步批改 · ' + score(steps) : '考点与判断依据'}</summary>
+    {!result.steps && <p className="muted">{written ? '缺少分步批改结果，可用 AI 复核作答过程。' :
+      '仅凭选项无法确认每个考点的掌握情况。'}</p>}
+    {parts.map(part => {
+      const rows = steps.filter(s => s.part === part)
+      return <div key={part}>
+        {written && <strong>第 {part} 问 · {score(rows)}</strong>}
+        {rows.map(s => <div key={s.id}>
+          <div className="row wrap">
+            <b>{s.topic}</b>
+            <span className={s.status === 'error' ? 'review' : s.status === 'correct' || s.from ? 'mastered' : 'muted'}>
+              {s === first ? '首个错误' : stepLabels[s.status] || '待核实'}
+              {s.from && '（来自第 ' + rubric[s.from - 1].part + ' 问 · ' + rubric[s.from - 1].topic + '）'}
+            </span>
+            {written && <small>{score([s])}</small>}
+          </div>
+          {s.evidence && <Content text={s.evidence} />}
+          <details><summary>{written ? '评分依据' : '考查内容'}</summary><Content text={s.criterion} /></details>
+        </div>)}
+      </div>
+    })}
+    {!item.excluded && mistakes.length > 0 &&
+      <button type="button" className="link" onClick={practiceErrors}>逐点补练 · {mistakes.length} 个出错考点<ArrowRight /></button>}
+  </details>
+}
+
+function Feedback({ item, session, summary, review, self, retry, correct, editCause, makeCard, ready, openBoard, openAnnotations, openSetup }) {
   const { question: q, result: r } = item
   const { order } = draftBook(item.events)
   const pages = [...new Set(r.annotations?.map((a) => a.page))].sort((a, b) => a - b)
@@ -526,6 +576,7 @@ function Feedback({ item, session, summary, review, self, retry, correct, editCa
         )}
       </div>
       <Content text={r.feedback} />
+      {item.rubric && !r.skipped && <StepReview item={item} openSetup={openSetup} />}
       {isMistake(item) && <CauseFeedback item={item} edit={editCause} />}
       {session.progress && !item.excluded && <PathFeedback item={item} session={session} />}
       <BoardLinks order={order} board={r.board} open={(page) => openBoard('grade', page)} />
@@ -700,6 +751,7 @@ export function Practice({
   configureAI,
   openCorrection,
   setup,
+  openSetup,
   resume,
   report,
   reportLabel,
@@ -1077,7 +1129,7 @@ export function Practice({
       }
       const { correct, mastery } = graded.item.result
       if (
-        config.example || graded.item.correction || result || !correct || mastery !== 'mastered' || graded.item.state.uncertain ||
+        (item.rubric && item.question.mode === 'text') || config.example || graded.item.correction || result || !correct || mastery !== 'mastered' || graded.item.state.uncertain ||
         graded.session.progress?.reason === 'limit' || graded.session.items[position].independent === false
       ) {
         show({ ...graded, justSubmitted: !result || justSubmitted })
@@ -1263,7 +1315,7 @@ export function Practice({
         <div className={'topic' + (repairing ? ' repair-topic' : '')} title={topicTitle}>
           <span>{repairing ? config.topic : item.subject || '综合'}</span>
           <ChevronRight size={16} />
-          <h1>{topicTitle}</h1>
+          <h1>{item.rubric && item.tags.length > 1 ? '综合练习 · ' + item.tags.length + ' 个考点' : topicTitle}</h1>
         </div>
         <div className="study-tools">
           <button
@@ -1462,6 +1514,7 @@ export function Practice({
             </div>
             {result && (
               <Feedback
+                openSetup={openSetup}
                 item={item}
                 session={session}
                 summary={summary}

@@ -38,13 +38,14 @@ function subjectsFor(items) {
 
 const normalize = s => searchText(s).toLowerCase()
 
-function Batch({ subject, rows, action, onConfirm, mix = 'balanced', countFor, minSelected = 1, estimate }) {
+function Batch({ subject, rows, action, onConfirm, mix = 'balanced', countFor, minSelected = 1, maxSelected = 100, estimate }) {
   const [query, setQuery] = useState('')
-  const [picked, setPicked] = useState(() => new Set(rows.slice(0, 10).map(r => r.key)))
+  const [picked, setPicked] = useState(() => new Set(rows.slice(0, Math.min(10, maxSelected)).map(r => r.key)))
   const search = normalize(query.trim())
   const matches = rows.filter(r => !search || normalize(r.topic + ' ' + (r.detail || '')).includes(search))
   const optional = matches.filter(r => !r.required)
   const selected = rows.filter(r => r.required || picked.has(r.key))
+  const tooMany = selected.length > maxSelected
   const all = optional.every(r => picked.has(r.key))
   const count = Math.min(100, countFor ? countFor(selected.length) : Math.max(3, selected.length))
   function toggle(entries, checked) {
@@ -85,9 +86,10 @@ function Batch({ subject, rows, action, onConfirm, mix = 'balanced', countFor, m
       {!matches.length && <p className="muted">本组没有匹配的考点。</p>}
     </div>
     <div className="row wrap">
-      <small className="muted">{selected.length < minSelected ? '请至少选择 ' + minSelected + ' 个考点' :
+      <small className={tooMany ? 'error' : 'muted'}>{tooMany ? '请减少到 ' + maxSelected + ' 个考点以内' :
+        selected.length < minSelected ? '请至少选择 ' + minSelected + ' 个考点' :
         estimate ? estimate(count) : '预设 ' + count + ' 题，可在下一步调整'}</small>
-      <button className="btn primary ml" type="button" disabled={selected.length < minSelected} onClick={confirm}>
+      <button className="btn primary ml" type="button" disabled={tooMany || selected.length < minSelected} onClick={confirm}>
         {action}<ArrowRight />
       </button>
     </div>

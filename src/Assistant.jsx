@@ -97,8 +97,9 @@ function PracticeCard({ config, openSetup }) {
   const title = sessionName({ config })
   const details = [
     sourceLabels[config.source],
+    config.mix === 'smart' && '智能综合',
     config.worksheet && '深入规划',
-    config.worksheet && config.count == null ? '题量自动' : (config.adaptive ? '自动 · 最多 ' : '') + config.count + ' 题',
+    config.count == null ? '题量自动' : (config.adaptive ? '自动 · 最多 ' : '') + config.count + ' 题',
     config.kind,
     config.level,
     config.target && config.target + ' 秒 / 题',

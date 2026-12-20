@@ -107,6 +107,7 @@ export function PlanPreview({ proposal, setProposal, submit, busy, error, back, 
       {proposal.modified
         ? <details><summary>已修改方案 · 查看 AI 原建议</summary><Rich text={reply} /></details>
         : <Rich text={reply} />}
+      {config.mix === 'combined' && <small>合成一题 · {config.topics.join('、')}</small>}
       {paper && <PaperReview {...{ paper, used }} mode={config.examMode} />}
       {paper && used.size < paper.items.length && <small className="muted">
         {paper.items.length - used.size} 道原题未引用，展开上方考卷查看。
@@ -116,7 +117,7 @@ export function PlanPreview({ proposal, setProposal, submit, busy, error, back, 
           <details key={i}>
             <summary>
               <div>
-                <strong>{group.topic}</strong>
+                <strong>{[group.topic, ...(group.related || [])].join('、')}</strong>
                 <small>{[group.kind, group.level, group.evidence.length
                   ? '源题 ' + group.evidence.join('、')
                   : paper && (config.examExpand ? '拓展题' : '请选择来源题目')].filter(Boolean).join(' · ')}</small>
@@ -127,10 +128,11 @@ export function PlanPreview({ proposal, setProposal, submit, busy, error, back, 
               {[['topic', '考点'], ['count', '题量'], ['kind', '题型'], ['level', '难度']].map(([key, name]) => (
                 <label key={key} className="field">{name}
                   {key === 'topic' && config.topics ?
-                    <select value={group.topic} onChange={e => update(i, { topic: e.target.value })}>
+                    <select disabled={config.mix === 'smart'} value={group.topic} onChange={e => update(i, { topic: e.target.value })}>
                       {config.topics.map(topic => <option key={topic}>{topic}</option>)}
                     </select> :
                     <input value={group[key] || ''} type={key === 'count' ? 'number' : 'text'}
+                      readOnly={['combined', 'smart'].includes(config.mix) && ['count', 'kind'].includes(key)}
                       min={1} max={maxWorksheetCount} maxLength={120}
                       onChange={e => update(i, { [key]: key === 'count' ? +e.target.value : e.target.value })} />}
                 </label>

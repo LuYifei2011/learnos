@@ -4,6 +4,8 @@ import { api } from './api'
 import { isRestDay, shiftDate, weekStart } from '../shared/studyDays'
 import { Modal, sessionProgress } from './ui'
 import { PracticeSelection } from './PracticeSelection'
+import { CombinedKind } from './TopicInput'
+import { combinedLimit } from '../shared/topics'
 import { focusLabels, FocusSummary } from './TopicChecklist'
 import { StudyPlanEditor, WeekPlanEditor } from './StudyPlanEditor'
 import { StudyCoach } from './StudyCoach'
@@ -92,7 +94,7 @@ function ExamGoal({ goal, edit, nodes, returning, select, sessions, resume, busy
         {total === covered && <small className="mastered">已覆盖全部可练考点</small>}
         {total > covered && <details open={expanded} onToggle={e => setExpanded(e.currentTarget.open)}>
           <summary>未覆盖 {total - covered} 个 · 摸底约 {goal.diagnosticMinutes} 分钟</summary>
-          <small>每个考点先做一道题，含已排入今日计划的考点。</small>
+          <small>按逐点练习估时，同科考点也可智能分组。</small>
           {expanded && <>
             <button type="button" className="link" disabled={busy} aria-haspopup="dialog"
               onClick={() => select({ goal, gaps })}>按学科摸底<ArrowRight /></button>
@@ -112,29 +114,61 @@ function ExamGoal({ goal, edit, nodes, returning, select, sessions, resume, busy
   )
 }
 
-function Diagnostic({ goal, gaps, close, diagnose, busy, ready, configureAI, reload }) {
+function DayPractice({ goal, gaps, tasks, close, diagnose, practice, busy, ready, configureAI, reload }) {
   const [error, setError] = useState()
-  const items = gaps.map(({ id, subject, topic, books, chapters }) => ({
+  const [mix, setMix] = useState(goal ? 'balanced' : 'smart')
+  const [chosen, setChosen] = useState('')
+  const [count, setCount] = useState(null)
+  const smart = mix === 'smart'
+  const combined = mix === 'combined'
+  const kind = chosen || (combined ? '单选题' : '')
+  const items = goal ? gaps.map(({ id, subject, topic, books, chapters }) => ({
     id, subject, topic, detail: [focusLabels[goal.focus?.[id]], chapters[0] || books[0]].filter(Boolean).join(' · '),
+  })) : tasks.map(({ key, subject, topic, category, count, completed, minutes }) => ({
+    taskKey: key, subject, topic, minutes: minutes * (count - completed) / count, detail: labels[category] + ' · 还剩 ' + (count - completed) + ' 题',
   }))
-  function start(_, selected) {
+  function start(config, selected) {
     setError(null)
     if (!ready) {
       close()
       configureAI()
       return
     }
-    diagnose(goal.id, selected.map(r => r.id), setError)
+    if (smart && count !== null && (!Number.isInteger(count) || count < 1 || count > 100))
+      return setError(new Error('题量可留空，或填写 1–100 的整数。'))
+    if (goal) {
+      const options = smart ? { mix, kind, count } : combined ? { combinedKind: kind } : {}
+      diagnose(goal.id, selected.map(r => r.id), setError, options)
+    } else {
+      const minutes = Math.ceil(selected.reduce((sum, r) => sum + r.minutes, 0))
+      const request = '今日所选任务预计还可用 ' + minutes + ' 分钟，优先节省时间。'
+      practice({ ...config, kind, count: smart ? count : 1, request }, undefined, selected.map(r => r.taskKey), setError)
+    }
   }
   return (
-    <Modal title="考试摸底" onClose={busy ? undefined : close}>
+    <Modal title={goal ? '考试摸底' : '合并今日练习'} onClose={busy ? undefined : close}>
       <div className="stack day-diagnostic" inert={busy}>
-        <div>
-          <strong>{goal.name}</strong>
-          <p>仅列出未覆盖的可练考点。每点一道 AI 新题，逐题生成。答错也计入覆盖，掌握情况另行统计。</p>
+        {goal && <strong>{goal.name}</strong>}
+        <div className="segment" role="group" aria-label={goal ? '摸底方式' : '合并方式'}>
+          {Object.entries({ ...(goal && { balanced: '逐点练习' }), smart: '智能综合', combined: '合成一题' })
+            .map(([key, name]) => <button key={key} type="button" aria-pressed={mix === key}
+              className={mix === key ? 'current' : ''} onClick={() => { setMix(key); setError(null) }}>{name}</button>)}
         </div>
-        <PracticeSelection items={items} action={ready ? '开始摸底' : '连接 AI'} onConfirm={start}
-          countFor={n => n} estimate={n => n + ' 题 · 约 ' + Math.round(goal.diagnosticMinutes * n / gaps.length) + ' 分钟'} />
+        {smart || combined ? <>
+          <p>{smart ? 'AI 按关联性分组，能一起考的放在同一题，其余单独考。' :
+            '选同科 2–' + combinedLimit + ' 个相关考点，全部放在一道题里。'}大题按小问批改，各考点按作答计进度。</p>
+          <div className="pair">
+            <CombinedKind kind={kind} change={setChosen} automatic={smart} />
+            {smart && <label className="field">题量（可留空）
+              <input type="number" inputMode="numeric" min="1" max="100" placeholder="自动" value={count ?? ''}
+                onChange={e => setCount(e.target.value === '' ? null : e.target.valueAsNumber)} />
+            </label>}
+          </div>
+        </> : <p>仅列出未覆盖的可练考点。每点一道 AI 新题，逐题生成。答错也计入覆盖，掌握情况另行统计。</p>}
+        <PracticeSelection items={items} action={!ready ? '连接 AI' : goal ? '开始摸底' : 'AI 出题'} onConfirm={start}
+          {...(smart || combined ? { mix, minSelected: 2, maxSelected: combined ? combinedLimit : 100,
+            estimate: () => combined ? '共 1 道' + kind : count == null ? 'AI 自动安排题量' : '共 ' + count + ' 题' } :
+            { countFor: n => n, estimate: n => n + ' 题 · 约 ' + Math.round(goal.diagnosticMinutes * n / gaps.length) + ' 分钟' })} />
         {error && <div role="alert" className="row wrap">
           <span className="error">{error.message}</span>
           {error.status === 409 && <button className="link" onClick={() => { close(); reload() }}>刷新考试范围</button>}
@@ -216,7 +250,7 @@ function TaskList({ tasks, exams, busy, active, activeTask, ...actions }) {
 export function StudyPlan({ day, recall, openLessons, diagnose, returnGoal, ...actions }) {
   const { plan, map, error, reload, update } = day
   const [editor, setEditor] = useState(null)
-  const [diagnostic, setDiagnostic] = useState(null)
+  const [selection, setSelection] = useState(null)
   const nodes = useMemo(() => map?.nodes.filter(n => n.planExcluded != null)
     .map(n => n.excluded === n.planExcluded ? n : { ...n, excluded: n.planExcluded }), [map])
   const warning = error && <div className="row wrap" role="alert">
@@ -232,6 +266,9 @@ export function StudyPlan({ day, recall, openLessons, diagnose, returnGoal, ...a
   const exams = plan.goals.filter(g => g.days >= 0)
     .map(g => ({ ...settings.goals.find(s => s.id === g.id), ...g })).sort((a, b) => a.days - b.days)
   const done = tasks.filter(t => t.completed === t.count).length
+  const ongoing = new Set(actions.sessions.filter(s => !sessionProgress(s).complete).map(s => s.id))
+  const pending = tasks.filter(t => !t.activity && t.completed < t.count && !ongoing.has(t.sessionId))
+  const combinable = pending.filter(t => pending.some(other => other !== t && other.subject === t.subject))
   const plannedCards = tasks.some(t => t.activity === 'cards')
   const plannedLessons = tasks.some(t => t.activity === 'lesson')
   const minutes = tasks.reduce((sum, t) => sum + t.minutes, 0)
@@ -252,6 +289,8 @@ export function StudyPlan({ day, recall, openLessons, diagnose, returnGoal, ...a
           {tasks.length > 0 && <small>{done === tasks.length ? '今日任务已完成' : '已完成 ' + done + ' / ' + tasks.length + ' 项'} · 预计 {minutes} 分钟</small>}
         </div>
         <div className="row wrap">
+          {!!combinable.length && <button type="button" className="link" disabled={actions.busy}
+            aria-haspopup="dialog" onClick={() => setSelection({ tasks: combinable })}>合并练习<ArrowRight /></button>}
           {settings.weekOverrides[monday] && <button type="button" className="link" onClick={() => setEditor({ week: 'current' })}>
             本周单独安排<ChevronRight />
           </button>}
@@ -268,7 +307,7 @@ export function StudyPlan({ day, recall, openLessons, diagnose, returnGoal, ...a
         {!!exams.length && <aside>
           <h3 className="row"><Target size={17} />考试目标</h3>
           {exams.map(goal => <ExamGoal key={goal.id} goal={goal} nodes={nodes} edit={() => edit(goal.id)}
-            returning={goal.id === returnGoal} select={setDiagnostic} {...actions} />)}
+            returning={goal.id === returnGoal} select={setSelection} {...actions} />)}
         </aside>}
         {tasks.length ? <TaskList key={today} {...{ tasks, exams, openLessons, recall, ...actions }} /> :
           <p className="day-empty">{exams.length ? '考试范围内暂无可练考点，请检查考试范围和未学标记。'
@@ -294,7 +333,7 @@ export function StudyPlan({ day, recall, openLessons, diagnose, returnGoal, ...a
         </div>
         {!!(cards.due || cards.fresh) && <button className="link" onClick={() => recall()}>{plannedCards ? '回忆全部待学卡' : '开始回忆'}<ChevronRight /></button>}
       </div>}
-      {diagnostic && <Diagnostic {...diagnostic} {...actions} {...{ diagnose, reload }} close={() => setDiagnostic(null)} />}
+      {selection && <DayPractice {...selection} {...actions} {...{ diagnose, reload }} close={() => setSelection(null)} />}
       {editor?.week ? <WeekPlanEditor day={day} current={editor.week === 'current'} onClose={() => setEditor(null)} /> :
         editor && <StudyPlanEditor {...editor} {...{ nodes, today, calendar, save }} onClose={() => setEditor(null)} />}
     </section>

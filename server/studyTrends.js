@@ -58,7 +58,7 @@ function report(db, core, userId, spaceId, input, includeRecall) {
     return (!subject || name === subject) && date <= days[6].date
   }
 
-  function practice({ subject, topic, kind, elapsed, assisted, result, evidence, repeat }) {
+  function practice({ subject, topic, kind, elapsed, assisted, result, evidence, repeat, outcomes }) {
     const { sessionId, position, title, at } = evidence
     const date = format.format(at)
     if (!matches(subject, date)) return
@@ -67,10 +67,12 @@ function report(db, core, userId, spaceId, input, includeRecall) {
     // Compare consecutive judged, unaided first attempts on the same primary
     // skill. A successful retry or a hint cannot reset a previous mistake.
     let previous
-    if (group === 'independent' && topic && correct !== null) {
+    const skillCorrect = outcomes
+      ? ({ correct: true, wrong: false }[outcomes.find(o => o.topic === topic)?.outcome] ?? null) : correct
+    if (group === 'independent' && topic && skillCorrect !== null) {
       const skill = topicKey(subject, topic)
       previous = last.get(skill)
-      last.set(skill, { date, sessionId, position, title, correct })
+      last.set(skill, { date, sessionId, position, title, correct: skillCorrect })
     }
     if (date < weeks[0].week) return
     const stats = weeks.findLast(w => w.week <= date)
@@ -80,7 +82,7 @@ function report(db, core, userId, spaceId, input, includeRecall) {
     stats.elapsed += elapsed
     score(stats[group], correct)
     const recurrence = previous?.correct === false
-    if (recurrence) score(stats.recurrence, !correct)
+    if (recurrence) score(stats.recurrence, !skillCorrect)
     let retention = null
     if (previous?.correct && date > previous.date) {
       retention = date >= shiftDate(previous.date, 7) ? 'week' : 'day'

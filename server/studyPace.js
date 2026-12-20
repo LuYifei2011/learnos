@@ -31,8 +31,11 @@ export function studyRecords() {
   }
   return {
     causes, attempts, estimate, includeCauses: true,
-    practice({ subject, topic, evidence, attribution, result, kind, level, elapsed, assisted, repeat }) {
-      const labels = record(subject, topic, evidence, attribution, result.cause)
+    practice({ subject, topic, evidence, attribution, result, kind, level, elapsed, assisted, repeat, outcomes }) {
+      const focus = outcomes?.find(o => o.outcome === 'wrong') || outcomes?.find(o => o.topic === topic)
+      if (focus) topic = focus.topic
+      const outcome = focus?.outcome || evidence.outcome
+      const labels = record(subject, topic, { ...evidence, outcome }, attribution, result.cause)
       const independent = !assisted && !repeat && !result.self
       if (independent && elapsed >= 5000 && elapsed <= 3600000) {
         const skill = topicKey(subject, topic)
@@ -44,7 +47,8 @@ export function studyRecords() {
         sample(JSON.stringify([subject]), elapsed)
       }
       const correct = result.reasoningValid === false ? false : result.correct
-      attempts.push({ subject, topic, correct, at: evidence.at, outcome: evidence.outcome, independent, elapsed: elapsed || 0, labels })
+      attempts.push({ subject, topic, correct, at: evidence.at, outcome, independent, elapsed: elapsed || 0, labels,
+        ...(outcomes && { outcomes: outcomes.map(({ topic, outcome }) => ({ topic, outcome })) }) })
     },
     exam({ item, topic, evidence }) {
       record(item.subject, topic, evidence, item.attribution, item.cause)

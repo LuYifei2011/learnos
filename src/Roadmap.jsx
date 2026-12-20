@@ -11,7 +11,7 @@ import { learningDirectory, locate, matchesStep, routeSteps } from '../shared/di
 import { bookLabels } from '../shared/chapters'
 import { searchText } from '../shared/topics'
 import { defaultLimit } from '../shared/adaptive'
-import { reviewQueue } from '../shared/review'
+import { reviewEvidence, reviewQueue } from '../shared/review'
 import { lessonSeed } from './lesson'
 import './roadmap.css'
 
@@ -234,7 +234,7 @@ function Sources({ node, materials, sessions, resume, exam, material }) {
             detail = item.goal
           } else {
             const paper = item.kind === 'exam'
-            const outcome = item.clue ? '疑似错因' : item.repeat ? '同题答对' :
+            const outcome = item.combined ? '综合题覆盖' : item.clue ? '疑似错因' : item.repeat ? '同题答对' :
               outcomeLabels[item.outcome] || (paper ? '答对' : '独立通过')
             if (paper) title += ' · 题号 ' + item.number
             description = [paper ? '考卷' : '练习', outcome, shortDate.format(item.at)].join(' · ')
@@ -418,7 +418,7 @@ function MapView({ day, openSetup, openLessons, exam, places, placeKey, mapRef, 
   const outside = book && active && !active.books.includes(book)
     ? scope.some(n => index.get(active.id).to.get(n.id) === 'material') ? '册外前置' : '册外关联'
     : ''
-  const recent = active?.evidence.find((e) => !e.repeat && !['unknown', 'unstudied'].includes(e.outcome))
+  const recent = active?.evidence.find(reviewEvidence)
   const focus = index?.get(recent?.focusId)?.node
   const retest = active?.status === 'steady' && active.evidence
     .map((e) => index.get(e.mainId)?.node)

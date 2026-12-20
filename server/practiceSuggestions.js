@@ -1,6 +1,7 @@
 import { roadmap } from './roadmap.js'
 import { practiceCandidates } from './practiceCandidates.js'
 import { structured } from './tutor.js'
+import { reviewEvidence } from '../shared/review.js'
 
 const fail = (message, status) => Object.assign(new Error(message), { status })
 
@@ -45,7 +46,7 @@ function summaries(suggestions, nodes) {
   const byId = new Map(nodes.map(n => [n.id, n]))
   return suggestions.map(({ id, subject, topic, category, reason, request }, index) => {
     const node = byId.get(id)
-    const recent = node?.evidence.filter(e => !e.repeat && !['unknown', 'unstudied'].includes(e.outcome))
+    const recent = node?.evidence.filter(reviewEvidence)
       .slice(0, 5).map(e => e.clue ? '疑点' : e.outcome)
     return { id: index + 1, subject, topic, category, reason, objective: request, stage: node?.stage.slice(0, 40), recent }
   })

@@ -1,4 +1,4 @@
-import { reviewQueue } from '../shared/review.js'
+import { reviewEvidence, reviewQueue } from '../shared/review.js'
 
 // Preserve the order within each group while giving smaller groups a turn.
 function interleave(groups, limit) {
@@ -50,7 +50,7 @@ export function practiceCandidates(nodes, { subject = '', now = Date.now(), limi
   }
   if (!items.length) {
     for (const node of scope) {
-      const last = node.evidence.find(e => !e.repeat && !['unknown', 'unstudied'].includes(e.outcome))
+      const last = node.evidence.find(reviewEvidence)
       if (last?.outcome !== 'correct') continue
       items.push({
         id: node.id, subject: node.subject, topic: node.topic, category: 'challenge',

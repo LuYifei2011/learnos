@@ -215,7 +215,7 @@ export function Worksheet({
                   <b>{i + 1}</b>
                   <span>
                     {row.flag && <Bookmark size={13} aria-label="已标记" />}
-                    {row.tags[0] || row.title}
+                    {(['smart', 'combined'].includes(config.mix) ? row.tags.join('、') : row.tags[0]) || row.title}
                     <small>{details.join(' · ')}</small>
                   </span>
                   <strong className={color}>{label}</strong>

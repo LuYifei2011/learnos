@@ -67,15 +67,20 @@ function review(db, key, first, today, format, records) {
   for (const a of records.attempts) {
     const date = format.format(a.at)
     if (date < first || date > today) continue
-    const skill = topicKey(a.subject, a.topic)
     const plan = byDate.get(date)
-    if (plan && a.topic) plan.counts.set(skill, (plan.counts.get(skill) || 0) + 1)
+    for (const { topic, outcome } of a.outcomes || [a]) {
+      if (!topic || outcome === 'unknown') continue
+      const skill = topicKey(a.subject, topic)
+      if (plan) plan.counts.set(skill, (plan.counts.get(skill) || 0) + 1)
+      const correct = a.outcomes ? ({ correct: true, wrong: false }[outcome]) : a.correct
+      if (!a.independent || correct == null) continue
+      if (!follow.has(skill)) follow.set(skill, [])
+      follow.get(skill).push({ date, correct })
+    }
     if (!a.independent || a.correct == null) continue
     const stats = history.find(w => w.start === weekStart(date))
     stats.judged++
     if (a.correct) stats.hits++
-    if (!follow.has(skill)) follow.set(skill, [])
-    follow.get(skill).push({ date, correct: a.correct })
   }
   if (!byDate.size) return history
   const cards = new Set()

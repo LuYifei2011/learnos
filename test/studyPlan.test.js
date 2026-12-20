@@ -383,3 +383,91 @@ test('exam focus is private to each goal, validated against its scope and cleare
   const cleared = await save(narrowed.plan.version, { ...exam, focus: {} })
   assert.deepEqual(cleared.plan.settings.goals, [exam, other])
 })
+
+test('combined practice links and advances each selected daily task once, while correction and exam coverage follow the same attempt', async t => {
+  const calls = []
+  const { client } = await setup(t, () => ({
+    ready: () => true,
+    ask(_, input) {
+      calls.push(input)
+      const { subject, topics, kind } = JSON.parse(input.prompt).config
+      return JSON.stringify({
+        title: '刹车过程', subject, tags: topics, topicUses: topics.map(topic => '在制动过程中计算' + topic),
+        question: { kind, mode: 'multiple', prompt: '选择正确的判断' + calls.length, options: ['甲','乙','丙'],
+          answer: ['A', 'B'], solution: '由制动时间求出末速度及位移。' },
+      })
+    },
+  }))
+  const user = client()
+  const { id } = (await user('/me')).spaces[0]
+  const subject = '物理', topics = ['速度', '位移', '加速度']
+  for (const topic of topics) await user('/spaces/' + id + '/materials', { subject, title: topic, tags: [topic] })
+  const { goal } = await diagnosticGoal(user, id, topics)
+  const day = async () => (await user('/roadmap/' + id + '/day', clock)).plan
+  const study = '/study/' + id
+  const { tasks } = await day()
+  const taskKey = tasks.slice(0, 2).map(t => t.key)
+  const config = { subject, topics: tasks.slice(0, 2).map(t => t.topic), source: 'generate', count: 1, mix: 'combined', kind: '多选题' }
+  const { item, session } = await user(study, { config, taskKey })
+  const pending = await day()
+  assert.deepEqual(pending.tasks.filter(t => t.sessionId === session.id).map(t => t.key), taskKey)
+  assert.equal(pending.goals[0].covered, 0)
+  assert.deepEqual((await user('/practice/' + session.id)).item.rubric, item.rubric)
+  const graded = await submit(user, item, item.question.answer)
+  const result = await day()
+  assert.deepEqual(result.tasks.map(t => t.completed), [1, 1, 0])
+  assert.equal(result.goals[0].covered, 2)
+  assert.equal(result.coach.pace.count, 1)
+  assert.deepEqual(result.tasks.slice(0, 2).map(t => t.last.sessionId), [session.id, session.id])
+  const diagnostic = { ...clock, goalId: goal.id, topicIds: goal.topicIds, combinedKind: config.kind }
+  await assert.rejects(user(study, { diagnostic }), { status: 409 })
+  await user('/items/' + item.id + '/correction', {
+    revision: graded.item.revision, action: 'report', category: '题干歧义', excluded: true,
+  })
+  const corrected = await day()
+  assert.equal(corrected.goals[0].covered, 0)
+  assert.deepEqual(corrected.tasks.map(t => t.completed), [0, 0, 0])
+  const exam = await user(study, { diagnostic })
+  assert.equal(exam.session.diagnosticGoalId, goal.id)
+  assert.equal(exam.session.config.count, 1)
+  await submit(user, exam.item, exam.item.question.answer)
+  assert.equal((await day()).goals[0].covered, 3)
+  for (const key of [goal.id, goal.name, ...goal.topicIds, ...taskKey]) assert.ok(!JSON.stringify(calls).includes(key))
+})
+
+test('a smart diagnostic resumes with the same non-adjacent groups and only counts answered questions', async t => {
+  const calls = []
+  const { client } = await setup(t, () => ({
+    ready: () => true,
+    ask(_, input) {
+      calls.push(input)
+      const data = JSON.parse(input.prompt)
+      if (!data.config) return JSON.stringify({ groups: [[3,1], [2]].map(points => ({ points, kind: '单选题', goal: '摸底' })) })
+      const { subject, topics, topic, kind } = data.config
+      return JSON.stringify({
+        subject, tags: topics, title: topic, topicUses: topics.map(t => '计算' + t),
+        question: { ...exercise(subject, topic).question, kind, solution: '根据定义计算。' },
+      })
+    },
+  }))
+  const user = client(), id = (await user('/me')).spaces[0].id
+  const topics = ['速度', '功', '加速度']
+  for (const topic of topics) await user('/spaces/' + id + '/materials', exercise('物理', topic))
+  const { goal } = await diagnosticGoal(user, id, topics)
+  const day = async () => (await user('/roadmap/' + id + '/day', clock)).plan
+  const { session, item } = await user('/study/' + id, {
+    diagnostic: { ...clock, goalId: goal.id, topicIds: goal.topicIds, mix: 'smart' },
+  })
+  assert.equal(session.config.count, 2)
+  assert.deepEqual(item.tags, ['加速度', '速度'])
+  await submit(user, item, 'B')
+  assert.equal((await day()).goals[0].covered, 2)
+  const next = await user('/practice/' + session.id + '/open', { position: 1 })
+  assert.deepEqual(next.item.tags, ['功'])
+  await submit(user, next.item, 'A')
+  const result = await day()
+  assert.equal(result.goals[0].covered, 3)
+  assert.equal(result.coach.pace.count, 2)
+  assert.equal(calls.length, 3)
+  for (const key of [goal.id, goal.name, ...goal.topicIds]) assert.ok(!JSON.stringify(calls).includes(key))
+})

@@ -1,3 +1,4 @@
+import { topicEvidence } from './combined.js'
 import { isDeepStrictEqual } from 'node:util'
 import { chapterPath } from '../shared/chapters.js'
 import { independentSuccess, mainGoal } from '../shared/adaptive.js'
@@ -53,6 +54,15 @@ function assess(node, onChange) {
     delete item.sourceKey
     delete item.itemId
     if (outcome === 'unstudied' || outcome === 'unknown') return
+    // A joint answer establishes participation, but cannot settle an earlier
+    // mistake or break an existing streak on a secondary skill.
+    if (item.combined) {
+      if (status === 'unseen') {
+        status = 'verify'
+        reason = '综合题中用过这个考点，可再逐点验证。'
+      } else item.coverageOnly = true
+      return
+    }
     const repeated = attempted.has(sourceKey)
     attempted.add(sourceKey)
     if (outcome === 'correct') {
@@ -297,9 +307,12 @@ export function roadmap(db, core, userId, spaceId, parentChange, history) {
       sourceKey,
     }
     const main = topic && point(subject, topic)
+    const assessed = snapshot.rubric && !result.skipped &&
+      topicEvidence(snapshot, result, state, row, name => point(subject, name))
     if (!result.skipped) history?.practice({
       subject, topic: main?.topic || '', kind: question.kind, level: question.level, elapsed: state.elapsed,
       assisted: row.assisted, result, evidence, repeat,
+      ...(assessed && { outcomes: [...assessed].map(([node, verdict]) => ({ topic: node.topic, ...verdict })) }),
       ...(history.includeCauses && { attribution: JSON.parse(row.attribution), revision: row.revision }),
     })
     if (!main) {
@@ -308,6 +321,10 @@ export function roadmap(db, core, userId, spaceId, parentChange, history) {
           ...evidence, outcome: 'verify', clue: true, detail: result.gap.evidence,
         })
       }
+      continue
+    }
+    if (assessed) {
+      for (const [node, verdict] of assessed) node.evidence.push({ ...evidence, ...verdict })
       continue
     }
     main.evidence.push(evidence)

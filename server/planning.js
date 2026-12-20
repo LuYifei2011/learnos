@@ -1,6 +1,6 @@
 import { maxWorksheetCount } from '../shared/worksheet.js'
 import { answerAssistant } from './assistant.js'
-import { topicOrder, topicWeights } from './topicMix.js'
+import { smartTask, topicOrder, topicWeights } from './topicMix.js'
 import { practiceSettings } from './practice.js'
 import { paperFor, planningExams } from './paperFor.js'
 import { checkEvidence, examInstructions, worksheetFiles } from './worksheetSources.js'
@@ -14,6 +14,7 @@ const instructions =
   '优先使用指定的 required 和 files。sources 是可选片段，不得因检索到无关资料改换训练主题。' +
   '有 paper 时依据 paper.items 及指定用法规划。保留考点原名，区分作答错误和待验证。' +
   '有证据支持的前置疑点可先单独验证，再回到原考点用新情境回测。不要照抄原题、把单次推测当成确诊或引入未学内容。' +
+  '补练来源有 errors 时只针对这些独立错误安排，沿用错误数值但方法正确的步骤不重复补练。' +
   '用于验证或回测时，不在题干提示待检验的规则、具体解法或关键变换。可以要求学生自己解释某一步。' +
   '没有 paper 时也可从本次附件、明确指定的资料或文字中核对错题。区分教师批注、学生作答与参考答案。' +
   '若要求按错题出卷但无错题证据、明确限定的资料缺失或要求互相矛盾，说明需要补充什么，设 sourceMissing:true、practice:null。' +
@@ -59,7 +60,9 @@ export function initPlanning(app, db, core, ai) {
       const weights = topicWeights(db, core, userId, spaceId, config)
       requirements.topics = config.topics
       mixTask = '本次限选 requirements.topics，逐字复制考点名。'
-      if (count !== null) {
+      if (config.mix === 'smart') {
+        mixTask += smartTask + '每组 count 为 1，topic 写主考点，新增 related 数组列出本题其他考点原名，单考点填空数组。最多 ' + maxWorksheetCount + ' 组。'
+      } else if (count !== null) {
         requirements.order = topicOrder(weights, count).map(i => config.topics[i])
         mixTask += 'requirements.order 逐题列出主考点，可合并同一主考点并调整顺序，保持各考点题量。'
       } else if (config.mix === 'weak') {
@@ -69,6 +72,7 @@ export function initPlanning(app, db, core, ai) {
         mixTask += '优先覆盖不同考点，尽量均衡，难度和训练价值相当时按所选顺序安排。'
       }
       if (config.mix === 'integrated') mixTask += '每题还应实际运用另一个所选考点，在 goal 中说明。'
+      if (config.mix === 'combined') mixTask += '全部所选考点合成一道题，用同一个情境，在 goal 中说明每个考点如何参与解题。'
     }
     if (!Array.isArray(config.materialIds)) throw fail('请检查知识库资料选择。')
     const attached = worksheetFiles(core, userId, config, paper)

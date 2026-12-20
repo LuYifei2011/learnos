@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef } from 'react'
 import { Plus, X } from 'lucide-react'
-import { mixLabels } from '../shared/topics'
+import { combinedLimit, combinedModes, mixLabels } from '../shared/topics'
 import { SuggestInput } from './SuggestInput'
 import { TopicPicker } from './TopicPicker'
 
@@ -48,21 +48,36 @@ export function TopicInput({
   )
 }
 
+export function CombinedKind({ kind, change, automatic }) {
+  return <label className="field">综合题型
+    <select value={kind} onChange={e => change(e.target.value)}>
+      {automatic && <option value="">自动搭配</option>}
+      {Object.keys(combinedModes).map(name => <option value={name} key={name}>
+        {name === '解答题' ? '解答大题' : name}
+      </option>)}
+    </select>
+  </label>
+}
+
 export function MixOptions({ mix = 'balanced', change, generate, count, selected }) {
-  const description = mix === 'weak' ? '先覆盖不同考点，再给待巩固、待验证的考点多分题。'
+  const description = mix === 'smart' ? 'AI 先按关联性分组，适合一起考的共用情境，其余单独出题。题量留空自动安排，也可指定多题。'
+    : mix === 'combined' ? `同一情境考查全部 2–${combinedLimit} 个考点。大题按小问和步骤分别批改。`
+    : mix === 'weak' ? '先覆盖不同考点，再给待巩固、待验证的考点多分题。'
     : mix === 'integrated' ? generate ? '每题结合至少两个所选知识点，按主考点记录掌握情况。'
       : '优先选同时命中多个考点的题，不足时用单考点题补齐。'
-    : '尽量让每个知识点的题量相近。'
+    : '逐点练习，尽量让每个知识点的题量相近。'
   return (
     <div className="topic-mix">
       <div className="segment" role="group" aria-label="组题方式">
-        {Object.entries(mixLabels).map(([value, label]) =>
+        {Object.entries(mixLabels).filter(([value]) => generate || !['smart', 'combined'].includes(value)).map(([value, label]) =>
           <button key={value} type="button" className={mix === value ? 'current' : ''}
             aria-pressed={mix === value} onClick={() => change({ mix: value })}>{label}</button>)}
       </div>
       <small className="muted" role="status">{description}
-        {count > 0 && count < selected.length && '题量少于考点数，部分考点不会作为主考点。'}
+        {!['smart', 'combined'].includes(mix) && count > 0 && count < selected.length && '题量少于考点数，部分考点不会作为主考点。'}
       </small>
+      {mix === 'combined' && selected.length > combinedLimit &&
+        <small className="error" role="alert">请减少到 {combinedLimit} 个以内，或选「智能综合」分组练习。</small>}
     </div>
   )
 }

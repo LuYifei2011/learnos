@@ -45,3 +45,15 @@
 .sheet-grid .btn > span {
   font-size: var(--type-13);
 }
+.step-review > div {
+  padding-block: 10px;
+  border-top: 1px solid var(--line);
+}
+.step-review > div > div {
+  margin-top: 8px;
+  font-size: var(--type-14);
+  overflow-wrap: anywhere;
+}
+.step-review .row { gap: 4px 12px; }
+.step-review small { margin-left: auto; }
+.step-review details summary { font-size: var(--type-13); }

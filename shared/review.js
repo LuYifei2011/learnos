@@ -25,11 +25,13 @@ export function compareReviews(a, b) {
   return a.priority - b.priority || b.overdue - a.overdue || b.evidence.at - a.evidence.at
 }
 
+export const reviewEvidence = e => !e.coverageOnly && !e.repeat && !['unknown', 'unstudied'].includes(e.outcome)
+
 export function reviewQueue(nodes, now = Date.now(), adjustInterval) {
   const studied = new Map()
   for (const node of nodes) {
     if (node.excluded || node.status === 'unseen') continue
-    const records = node.evidence.filter(e => !e.repeat && !['unknown', 'unstudied'].includes(e.outcome))
+    const records = node.evidence.filter(reviewEvidence)
     if (records.length) studied.set(node.id, { node, records, evidence: records[0] })
   }
 

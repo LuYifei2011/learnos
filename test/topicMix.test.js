@@ -157,3 +157,127 @@ test('both direct and planned worksheets enforce selected topics and integrated 
     assert.ok(items.every(i => i.tags.length === 2))
   }
 })
+
+test('one combined question requires every selected topic, a corresponding step and the chosen answer mode', async t => {
+  const input = { source: 'generate', mix: 'combined', count: 1, kind: '单选题' }
+  let reply, calls = 0
+  const { user, space, study, start } = await fixture(t, ({ config, sources }) => {
+    calls++
+    assert.deepEqual(config.topics, topics)
+    assert.deepEqual(sources.map(s => s.title), topics)
+    return reply
+  })
+  await user('/spaces/' + space + '/import', { items: topics.map(title => ({ title, subject, tags: [title], body: title })) })
+  for (const patch of [{ count: 2 }, { source: 'bank' }, { kind: '填空题' }, { topics: [topics[0]] },
+    { topics: undefined }, { topics: [...topics, '甲', '乙', '丙'] }])
+    await assert.rejects(start({ ...input, ...patch }), { status: 400 })
+  assert.equal(calls, 0)
+  const valid = {
+    ...exercise('图像与横轴', [topics[0], topics[2], topics[1]]),
+    topicUses: ['读出图像交点', '判断根的个数', '令函数值为零'],
+    question: { ...question, solution: '令函数值为零，根据判别式判断交点个数。' },
+  }
+  for (const patch of [{ tags: topics.slice(0, 2) }, { tags: [topics[0], topics[1], '其他'] },
+    { topicUses: ['判断', '', '计算'] }, { topicUses: undefined }, { question }]) {
+    reply = { ...valid, ...patch }
+    await assert.rejects(start(input), { status: 502 })
+  }
+  reply = { ...valid, question: { ...valid.question, kind: '解答题' } }
+  await assert.rejects(start({ ...input, kind: '解答题' }), { status: 502 })
+  assert.deepEqual(await user(study), [])
+  reply = valid
+  const { item, session } = await start(input)
+  assert.deepEqual(item.tags, topics)
+  assert.deepEqual(item.rubric.map(r => r.criterion), ['读出图像交点', '令函数值为零', '判断根的个数'])
+  assert.equal(session.items.length, 1)
+  await submit(user, item, 'B')
+  const { nodes } = await user('/roadmap/' + space)
+  assert.deepEqual(topics.map(topic => nodes.find(n => n.topic === topic).status), ['verify', 'verify', 'verify'])
+})
+
+test('a planned combined written question keeps one response, graded by steps, and an unanswered worksheet earns no credit', async t => {
+  const kind = '解答题'
+  const { user, space, start } = await fixture(t, ({ requirements, slots }) => {
+    if (requirements) return { reply: '一道综合题', practice: { plan: [{ topic: topics[0], kind, count: 1, goal: '综合判断' }] } }
+    assert.equal(slots.length, 1)
+    return { items: [{
+      subject, tags: topics, title: '函数的零点',
+      parts: topics.map(topic => ({ prompt: '分析' + topic, steps: [{ topic, criterion: '正确推导', marks: 2 }] })),
+      question: { kind, mode: 'text', prompt: '已知函数图像。', answer: '两个', solution: '判别式为正。' },
+    }] }
+  })
+  const { config } = await user('/planning/' + space, { subject, topics, mix: 'combined', count: 1, kind })
+  await assert.rejects(start({ ...config, plan: [{ ...config.plan[0], kind: '单选题' }] }), { status: 400 })
+  const { session, item } = await start(config)
+  assert.equal(item.question.requiresReasoning, true)
+  assert.equal(session.items.length, 1)
+  await user('/practice/' + session.id + '/submit', { revisions: [item.revision] })
+  const { nodes } = await user('/roadmap/' + space)
+  assert.ok(nodes.every(n => n.status === 'unseen'))
+  assert.ok(!nodes.some(n => n.evidence.some(e => e.combined)))
+})
+
+test('smart mixing freezes natural groups, accepts a standalone question, and respects manual totals', async t => {
+  const all = Array.from({ length: 10 }, (_, i) => '考点' + (i + 1))
+  const points = [[1, 5], [2, 4, 8], [6, 7, 9, 10], [3]]
+  let grouping = points
+  const plans = []
+  const { start, next, user, study } = await fixture(t, data => {
+    if (!data.config) {
+      plans.push(data)
+      return grouping ? { groups: grouping.map(points => ({ points, kind: '单选题', goal: '检验迁移' })) } : { infeasible: true }
+    }
+    const { config, slots, questionNumber } = data
+    const make = ({ topic, topics, number }) => {
+      assert.equal(topic, topics[0])
+      const title = '综合判断' + number
+      return { ...exercise(title, topics), topicUses: topics.map(t => '根据' + t + '作答'),
+        question: { ...question, prompt: title, solution: '推理过程' } }
+    }
+    return slots ? { items: slots.map(make) } : make({ ...config, number: questionNumber })
+  })
+  const config = { topics: all, source: 'generate', mix: 'smart', count: null, topicGroups: [{ topic: '外部' }] }
+  await assert.rejects(start({ ...config, count: 3 }), { status: 502 })
+  grouping = [[1, 2], [3]]
+  await assert.rejects(start(config), { status: 502 })
+  grouping = null
+  await assert.rejects(start({ ...config, count: 1 }), { status: 422 })
+  assert.equal((await user(study)).length, 0)
+  grouping = points
+  const { session } = await start(config)
+  assert.equal(plans.at(-1).count, null)
+  assert.equal(session.config.count, 4)
+  grouping = null
+  let view
+  for (let n = 1; n < 4; n++) view = await next(session, n)
+  assert.deepEqual(view.session.items.map(i => i.tags), points.map(p => p.map(i => all[i - 1])))
+  assert.equal(plans.length, 4)
+  grouping = points
+  const sheet = await start({ ...config, worksheet: true, count: 4 })
+  const reopened = await user('/practice/' + sheet.session.id)
+  assert.deepEqual(reopened.session.items.map(i => i.tags.length), [2, 3, 4, 1])
+  assert.equal(plans.at(-1).count, 4)
+})
+
+test('deep smart planning preserves the exact per-question scope and rejects missing or invented associations', async t => {
+  let related = [topics[2]]
+  const { user, space, start } = await fixture(t, ({ requirements, slots }) => {
+    if (requirements) {
+      assert.equal(requirements.order, undefined)
+      return { reply: '先综合，再单考', practice: { plan: [topics[0], topics[1]].map((topic, i) => ({
+        count: 1, topic, related: i ? [] : related, kind: '单选题', goal: '判断图像特征',
+      })) } }
+    }
+    return { items: slots.map(({ topics, number }) => ({
+      ...exercise('判断' + number, topics), topicUses: topics.map(t => '分析' + t + '的性质'),
+      question: { ...question, prompt: '判断' + number, solution: '图像与横轴相交。' },
+    })) }
+  })
+  const plan = () => user('/planning/' + space, { subject, topics, mix: 'smart', count: 2 })
+  const proposal = await plan()
+  assert.deepEqual(proposal.config.plan[0].related, related)
+  const { session } = await start(proposal.config)
+  const view = await user('/practice/' + session.id)
+  assert.deepEqual(view.session.items.map(i => i.tags), [[topics[0], topics[2]], [topics[1]]])
+  for (related of [[], [topics[0], topics[2]], ['外部', topics[2]]]) await assert.rejects(plan(), { status: 502 })
+})

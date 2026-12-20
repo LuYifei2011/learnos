@@ -1,3 +1,4 @@
+import { assessSteps, readRubric, rubricTask, stepTask } from './combined.js'
 import { checkAIMath, OutputFormatError } from './aiMath.js'
 import { kindAt, variation, variationTask } from './variation.js'
 import { checkSingleChoice, singleChoiceTask, singleChoiceWork, SingleChoiceError } from './singleChoice.js'
@@ -184,6 +185,25 @@ const integratedTask =
   '综合运用：每道题必须同时考查指定主考点和 config.topics 中至少一个不同的关联考点。' +
   '让解题必须用到两者，解析说明各自的作用，不可只在背景中提及。tags[0] 写指定主考点，后续标签逐字列出实际考查的其他所选考点。'
 
+function mixTask(config) {
+  if (config.mix === 'integrated') return integratedTask
+  if (!['combined', 'smart'].includes(config.mix)) return ''
+  const scope = config.worksheet && config.mix === 'smart' ? '各题只使用对应 slot.topics 和 goal' : '只使用本题的 config.topics 和给定目标'
+  return scope + '。单考点题独立检验该点，不要求关联其他内容。多考点题共享一个真实考试情境，解题要实际用到本题每个考点。不可拼接无关小题或只在背景中提及。' +
+    rubricTask
+}
+
+function combinedSources(materials, { subject, topics, request }) {
+  const sources = []
+  for (const topic of topics) {
+    if (sources.length >= 5) break
+    sources.push(...retrieveMaterials(materials, {
+      subject, topic, message: request, limit: 1, exclude: sources.map(s => s.id),
+    }))
+  }
+  return sources
+}
+
 // Narrow the pool before the AI sees its bounded shortlist. If that point
 // runs out, keep the rest of the selected union available.
 function prioritizeBank(candidates, config, scope, focus) {
@@ -204,6 +224,8 @@ function prioritizeBank(candidates, config, scope, focus) {
 
 export async function pickQuestion({ ai, core, userId, spaceId, config, materials, history, currentItems, materialId, path, catalog }) {
   const focus = config.topics?.[config.topicOrder?.[currentItems.length]]
+  const group = config.topicGroups?.[currentItems.length]
+  if (group) config = { ...config, topics: [group.topic, ...group.related], kind: group.kind, goal: group.goal, topicGroups: undefined }
   if (focus && config.source === 'generate') config = { ...config, topic: focus }
   if (config.source === 'generate') config = { ...config, kind: kindAt(config.kind, currentItems.length) }
   const mainTopic = config.topic
@@ -312,6 +334,7 @@ export async function pickQuestion({ ai, core, userId, spaceId, config, material
   const sources =
     required.length || attached.files.length || !config.topic
       ? []
+      : config.mix === 'combined' || group ? combinedSources(materials, config)
       : retrieveMaterials(materials, { subject: config.subject, topic: config.topic, message: config.request })
   const assetPaths = required.length ? assetURLs(required) : assetURLs(sources).slice(0, 6)
   const urls = [...assetPaths, ...attached.urls]
@@ -321,7 +344,7 @@ export async function pickQuestion({ ai, core, userId, spaceId, config, material
     `这一轮只生成第 ${questionNumber} 题。config.count 和 request 中的题量、顺序描述整组安排，按当前题号选取要求。直接返回这道题的对象，不要用 items 包装或输出其他题。` +
     (catalog ? catalogTask : 'sources 是可选参考，知识库和历史记录不限定出题范围。没有匹配资料也应根据自身知识出题，除非学生明确限定来源。') +
     (config.adaptive ? adaptiveTask(path) : '') +
-    (config.mix === 'integrated' ? integratedTask : '') +
+    mixTask(config) +
     'subject、tags[0]（主要知识点）、question.kind、question.level 分别原样使用 config 中非空的 subject、topic、kind、level。' +
     generationTask
   const comparison = [...currentItems, ...recent, ...unfinished]
@@ -337,7 +360,7 @@ export async function pickQuestion({ ai, core, userId, spaceId, config, material
     const snapshot = generatedSnapshot(item, { core, config, urls, sources, required, catalog })
     if (repeatedPrompt(snapshot.question, comparison) || similarQuestion(snapshot.question, comparison, config.request))
       throw new OutputFormatError('与近期练习题面或推理步骤重复，请改换已知条件、所求量和解题路径')
-    snapshot.question = balanceChoices(snapshot.question, currentItems, config.request)
+    balanceGenerated(snapshot, currentItems, config.request)
     return snapshot
   }
   let snapshot
@@ -363,6 +386,12 @@ export async function pickQuestion({ ai, core, userId, spaceId, config, material
   if (config.adaptive && currentItems.some((h) => h.questionKey === snapshot.questionKey))
     throw Object.assign(new Error('这道题与本次练习重复，请重试。已有进度已保留。'), { status: 502 })
   return snapshot
+}
+
+function balanceGenerated(snapshot, current, request) {
+  snapshot.question = balanceChoices(snapshot.question, current, request)
+  if (snapshot.rubric?.length === 1 && snapshot.question.mode !== 'text')
+    snapshot.rubric[0].criterion = snapshot.question.solution
 }
 
 function repeatedPrompt({ prompt, blocks }, recent) {
@@ -410,16 +439,20 @@ function generatedSnapshot(item, { core, config, urls, sources, required, catalo
   }
   checkScope(config, item, question)
   checkSingleChoice(question)
+  let rubric
   if (config.topics) {
     const tags = new Set(item.tags.slice(1).map(scopeKey))
     const related = config.topics.filter(t => t !== config.topic && tags.has(scopeKey(t)))
     if (config.mix === 'integrated' && !related.length)
       throw new OutputFormatError('综合题缺少另一个已选知识点，请在题目中实际运用并在 tags 中列出')
+    if (config.mix === 'combined' || config.mix === 'smart')
+      rubric = readRubric(item, question, [config.topic, ...config.topics.filter(t => t !== config.topic)], config.kind)
     item = { ...item, subject: config.subject, tags: [config.topic, ...related] }
   }
   if (chemistry(item.subject)) formatChemistryQuestion(question)
   const references = [...required, ...sources].map(({ id, title }) => ({ id, title, manual: required.length > 0 }))
   const snapshot = { title: item.title, subject: item.subject, tags: item.tags, question, references, source: 'generate' }
+  if (rubric) snapshot.rubric = rubric
   if (config.adaptive || config.worksheet) {
     if (/\\[hv]?phantom\b/.test(JSON.stringify([question.prompt, question.blocks, question.options])))
       throw Object.assign(new Error('题面含有隐藏内容，可能泄露答案，请重新出题。'), { status: 502 })
@@ -432,15 +465,16 @@ export async function generateWorksheet({ ai, core, userId, spaceId, config, pre
   const required = requiredSources(materials, config.materialIds)
   const attached = worksheetFiles(core, userId, config, paper)
   const { subject, topic, request, count, level, kind, target } = config
-  const groups = config.plan || config.topicOrder?.map(i => ({ topic: config.topics[i], count: 1 })) || [{ topic, count }]
+  const groups = config.plan || config.topicGroups || config.topicOrder?.map(i => ({ topic: config.topics[i], count: 1 })) || [{ topic, count }]
   const slots = groups.flatMap((group) => Array.from({ length: group.count }, () => ({
     subject, topic: group.topic, level: group.level || level, kind: group.kind || kind,
+    ...(config.mix === 'smart' && { topics: [group.topic, ...group.related] }),
     goal: group.goal, evidence: group.evidence,
   })))
   const task = variationTask +
     '按 config.request 和 slots 的顺序原创一份练习。各题独立，按整卷题号一题一题生成，每题检查完成即输出该对象。' +
     'slots 给出本批每题的题号、考点、题型、难度、训练目标和可选来源题号。题目标记 subject、tags[0]（主要知识点）、question.kind、question.level 分别原样使用该 slot 非空的 subject、topic、kind、level。' +
-    (config.mix === 'integrated' ? integratedTask : '') +
+    mixTask(config) +
     '学生可能修改过方案。题量和各组要求以 slots 为准，保留 request 中与之相容的要求。' +
     (catalog ? catalogTask : 'required 和 files 是学生指定的素材，sources 是可选参考。没有合适资料时按目标使用通用知识，除非学生明确限定来源。') +
     (paper ? 'examItems 为本批次引用的原卷题目，按每个 slot.evidence 对应的完整 number 匹配。' +
@@ -461,8 +495,10 @@ export async function generateWorksheet({ ai, core, userId, spaceId, config, pre
       ...slot, number: offset + i + 1, kind: kindAt(slot.kind, offset + i),
       design: variation({ ...slot, request }, covered.toReversed(), i),
     }))
-    const topics = new Set(batch.map((s) => s.topic).filter(Boolean))
-    const matches = required.length || attached.files.length ? [] : [...topics].flatMap((topic) =>
+    const topics = new Set(batch.flatMap(s => s.topics || [s.topic]).filter(Boolean))
+    const matches = required.length || attached.files.length ? [] :
+      config.mix === 'smart' ? combinedSources(materials, { subject, topics, request }) :
+      config.mix === 'combined' ? combinedSources(materials, config) : [...topics].flatMap((topic) =>
       retrieveMaterials(materials, { subject, topic, message: request, limit: Math.ceil(5 / topics.size) }))
     const sources = [...new Map(matches.map((m) => [m.id, m])).values()]
     const paths = required.length ? assetURLs(required) : assetURLs(sources).slice(0, 6)
@@ -475,12 +511,12 @@ export async function generateWorksheet({ ai, core, userId, spaceId, config, pre
       if (rejected) return
       const i = delivered.length
       const original = JSON.stringify(item)
-      const settings = { ...batch[i], topics: config.topics, mix: config.mix, worksheet: true }
+      const settings = { ...batch[i], topics: batch[i].topics || config.topics, mix: config.mix, worksheet: true }
       let snapshot
       try {
         snapshot = generatedSnapshot(item, { core, config: settings, urls, sources, required, catalog })
       } catch (err) {
-        if (!(err instanceof SingleChoiceError)) throw err
+        if (!(err instanceof SingleChoiceError) && !(['combined', 'smart'].includes(config.mix) && err instanceof OutputFormatError)) throw err
         rejected = err.reason
         return
       }
@@ -490,7 +526,7 @@ export async function generateWorksheet({ ai, core, userId, spaceId, config, pre
         rejected = '与已有题目重复，请改换条件、目标和推理方法'
         return
       }
-      snapshot.question = balanceChoices(snapshot.question, current, request)
+      balanceGenerated(snapshot, current, request)
       onItem(snapshot, offset + i)
       seen.add(snapshot.questionKey)
       prompts.push(snapshot)
@@ -505,7 +541,7 @@ export async function generateWorksheet({ ai, core, userId, spaceId, config, pre
     })
     const correction = retry ? '上次未通过校验（' + retry + '）。只重出本次 slots。' : ''
     const { items } = await structured(ai, userId, task + correction, {
-      config: { subject, topic, topics: config.topics, request, count, target, examMode: config.examMode, examExpand: config.examExpand },
+      config: { subject, topic, topics: config.mix === 'smart' ? undefined : config.topics, request, count, target, examMode: config.examMode, examExpand: config.examExpand },
       slots: batch, topicCatalog: catalog?.choices, previous: covered,
       examItems: paper?.items.filter((item) => numbers.has(item.number)), examSources: paper?.sources,
       sources, required, files: attached.files, urls,
@@ -710,7 +746,7 @@ export async function hint({
   }
   if (item.result) {
     const { correct, reasoningValid, mastery, feedback, optionNotes } = item.result
-    data.result = { correct, reasoningValid, mastery, feedback: feedback?.slice(0, 4000), optionNotes }
+    data.result = { correct, reasoningValid, mastery, steps: item.result.steps, rubric: item.rubric, feedback: feedback?.slice(0, 4000), optionNotes }
   }
   const task =
     (current.handwritten.length ? blankTask : '') +
@@ -818,7 +854,7 @@ export async function grade({ item, config, core, ai, userId, topics, captures: 
   const targets = teachingContext(item, current, data, { grade: true })
   const choice = ['single', 'multiple'].includes(item.question.mode)
   const written = [answer].flat().some((v) => typeof v === 'string' && v.trim()) || handwritten.length > 0
-  const diagnose = !repair && (pages.size > 0 || (!choice && written))
+  const diagnose = !item.rubric && !repair && (pages.size > 0 || (!choice && written))
   // Repair questions can reveal a recurring error without opening another
   // prerequisite branch. A choice alone or erased work isn't evidence.
   const missing = missingFrames(current)
@@ -831,9 +867,12 @@ export async function grade({ item, config, core, ai, userId, topics, captures: 
   })
   if (parents) data.parentTopics = parents.topics
   data.requiresReasoning = needsReason
+  const assess = item.rubric && canAttribute
+  if (assess) data.rubric = item.rubric
   if (config.target)
     data.speed = { targetSeconds: config.target, elapsedSeconds: Math.round(item.state.elapsed / 1000) }
   const task =
+    (item.rubric && !assess ? '缺少可核实的推导，不能定位具体考点错误。' : '') +
     '独立求解后核对参考答案，发现错误明确指出。尊重等价解法和自洽的正方向。分开判断结论和推理，结论正确但理由错时 correct=true、reasoningValid=false。只依据实际作答定位首错。' +
     '批改作答，核对参考答案。普通选择、填空题可以心算。题目未要求过程、独立答对且无反面证据时应判 mastered，无草稿本身不影响判断。' +
     (handwritten.length
@@ -851,7 +890,7 @@ export async function grade({ item, config, core, ai, userId, topics, captures: 
     (choice && exact !== true ? optionTask : '') +
     '输出紧凑 JSON。已掌握时只用一句 feedback 写判断依据，省略板书和选项批注。需纠错时 feedback 只说明根本错因和下次如何自查，board 在原稿上演示必要的订正和推导，两者不重复。选择题界面已标明正确选项，避免在各区重复答案、完整排序或选项字母。previousBoard 和 previousTeaching 是助教演示，不能算作学生独立完成。'
   const diagnosisTask = diagnose ? gapTask + (parents ? parentTask : '') + (data.returnFocus ? returnGapTask : '') : ''
-  const result = await structured(ai, userId, task + teaching + diagnosisTask + (canAttribute ? causeTask : ''), data, images, {
+  const result = await structured(ai, userId, task + teaching + diagnosisTask + (canAttribute ? causeTask : '') + (assess ? stepTask : ''), data, images, {
     task: item.question.level === '基础' && !needsReason && !hasWork && !chat.length && !images.length && !regrade
       ? 'basicGrading' : 'grading',
   })
@@ -868,10 +907,13 @@ export async function grade({ item, config, core, ai, userId, topics, captures: 
   // A selection alone cannot contain a separately requested explanation.
   const missingReason = choice && needsReason && !hasWork && !chat.length
   const inconclusive = missing || missingReason || ((pages.size || needsReason) && result.reasoningValid === null)
+  const steps = assess ? assessSteps(item.rubric, result.steps, formatter(item.subject)) : undefined
+  if (steps?.some(s => s.status === 'error')) result.reasoningValid = false
+  if (steps?.some(s => s.status === 'blank') && !choice) correct = false
   const mastery =
     uncertain || correct === false || result.reasoningValid === false
       ? 'review'
-      : correct === null || inconclusive
+      : correct === null || inconclusive || (!choice && steps?.some(s => s.status === 'unclear'))
         ? 'unknown'
         : result.mastery
   const format = formatter(item.subject)
@@ -892,6 +934,7 @@ export async function grade({ item, config, core, ai, userId, topics, captures: 
     mastery,
     feedback,
     reasoningValid: result.reasoningValid,
+    ...(steps && { steps }),
     ...(gap ? { gap } : {}),
     ...(cause ? { cause } : {}),
     ...(board.length ? { board, boardAt: Date.now() } : {}),

@@ -28,14 +28,20 @@ function report(db, core, userId, spaceId, timeZone) {
 
   // This callback runs in submission order. A successful retry can clear
   // the original, but only an unaided new question tests transfer.
-  function practice({ evidence, subject, topic, result, assisted, repeat, revision, attribution }) {
+  function practice({ evidence, subject, topic, result, assisted, repeat, revision, attribution, outcomes }) {
     const { sourceKey, outcome } = evidence
     const key = JSON.stringify([subject, sourceKey])
     if (outcome === 'correct' && questions.has(key)) retries.set(questions.get(key), link(evidence))
-    if (topic && !repeat && !assisted && !result.self && ['correct', 'wrong'].includes(outcome)) {
-      latestTest.set(topicKey(subject, topic), { ...link(evidence), correct: outcome === 'correct' })
+    if (!repeat && !assisted && !result.self) {
+      for (const point of outcomes || [{ topic, outcome }]) {
+        if (point.topic && ['correct', 'wrong'].includes(point.outcome))
+          latestTest.set(topicKey(subject, point.topic), { ...link(evidence), correct: point.outcome === 'correct' })
+      }
     }
-    if (outcome === 'wrong') add(evidence, subject, topic, revision, result.cause, attribution, key, repeat)
+    if (outcome === 'wrong') {
+      const focus = outcomes ? outcomes.find(o => o.outcome === 'wrong')?.topic || '' : topic
+      add(evidence, subject, focus, revision, result.cause, attribution, key, repeat)
+    }
   }
 
   function exam({ evidence, item, topic, revision }) {

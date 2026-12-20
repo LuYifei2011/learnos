@@ -113,9 +113,17 @@ export function diagnosticPlan(db, userId, spaceId, input, readMap) {
   }
   const initial = selection()
   const { subject, topics } = initial
+  const smart = input.mix === 'smart'
+  const combined = input.combinedKind !== undefined
   return {
     goalId,
-    config: {
+    config: smart ? {
+      subject, source: 'generate', topics, mix: 'smart', count: input.count ?? null, kind: input.kind ?? '',
+      request: '对未覆盖考点做一次考试摸底，每个考点优先考查一次，避免照搬例题或重复历史题目。',
+    } : combined ? {
+      subject, source: 'generate', topics, mix: 'combined', count: 1, kind: input.combinedKind,
+      request: '用一道新题摸底，避免重复历史题目和照搬例题。',
+    } : {
       subject, source: 'generate', count: topics.length,
       ...(topics.length === 1 ? { topic: topics[0] } : { topics, mix: 'balanced' }),
       request: '每个主考点出一道独立的新题，单独检验当前考点，不依赖其他题的题干或答案。避免重复历史题目和照搬例题。',
@@ -136,10 +144,13 @@ export function linkStudyTask(db, userId, spaceId, key, session) {
   const row = db.prepare('SELECT tasks FROM study_plans WHERE userId=? AND spaceId=?').get(userId, spaceId)
   if (!row) return
   const tasks = JSON.parse(row.tasks)
-  const task = tasks.find(t => t.key === key)
-  if (!task || task.activity || session.config.subject !== task.subject ||
-      (!session.config.retry && session.config.topic !== task.topic)) return
-  task.sessionId = session.id
+  const { config } = session
+  const combined = config.mix === 'combined' || config.mix === 'smart'
+  const selected = combined && Array.isArray(key) ? tasks.filter(t => key.includes(t.key)) : tasks.filter(t => t.key === key)
+  if (selected.length !== (combined ? config.topics.length : 1) || selected.some(task =>
+    task.activity || config.subject !== task.subject ||
+    (combined ? !config.topics.includes(task.topic) : !config.retry && config.topic !== task.topic))) return
+  for (const task of selected) task.sessionId = session.id
   db.prepare('UPDATE study_plans SET tasks=? WHERE userId=? AND spaceId=?')
     .run(JSON.stringify(tasks), userId, spaceId)
 }

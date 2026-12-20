@@ -71,9 +71,13 @@ function sourcePaper(db, userId, spaceId, config) {
     const items = attempts.flatMap(row => {
       const result = JSON.parse(row.result), state = JSON.parse(row.state)
       if (!needsReview({ result, uncertain: state.uncertain, excluded: row.excluded })) return []
-      const { subject, tags, question } = JSON.parse(row.snapshot)
+      const { subject, tags, question, rubric } = JSON.parse(row.snapshot)
+      const errors = result.steps?.filter(s => s.status === 'error').map(s => ({
+        topic: rubric[s.id - 1].topic, part: rubric[s.id - 1].part, evidence: s.evidence,
+      }))
       return [{
-        number: String(row.position + 1), subject, topic: tags[0] || source.topic, gap: result.gap,
+        number: String(row.position + 1), subject, topic: errors?.[0]?.topic || tags[0] || source.topic, gap: result.gap,
+        ...(errors?.length && { errors }),
         prompt: question.prompt.slice(0, 400), answer: JSON.stringify(state.answer).slice(0, 400),
         outcome: result.correct === false || result.reasoningValid === false ? 'wrong' : 'verify',
         evidence: result.feedback.slice(0, 500), uncertain: state.uncertain, assisted: result.assisted,
@@ -87,6 +91,11 @@ export function paperFor(db, core, userId, spaceId, config) {
   const paper = sourcePaper(db, userId, spaceId, config)
   if (!paper) return null
   const excluded = exclusions(db, core, userId, spaceId)
+  for (const item of paper.items) {
+    if (!item.errors) continue
+    item.errors = item.errors.filter(e => !excluded(item.subject, e.topic))
+    if (item.errors.length) item.topic = item.errors[0].topic
+  }
   const items = paper.items.filter(i => (!config.subject || normalize(config.subject) === normalize(i.subject)) &&
     i.outcome !== 'unstudied' && !excluded(i.subject, i.topic))
   // A hand-picked list must not silently shrink when the learner changes the map.

@@ -1,6 +1,6 @@
 import { AIOverlayProvider, useAIOverlay } from './AIOverlay'
 import { AIActivity } from './AIActivity'
-import { TopicInput, MixOptions } from './TopicInput'
+import { TopicInput, MixOptions, CombinedKind } from './TopicInput'
 import { TopicPicker } from './TopicPicker'
 import { SuggestInput } from './SuggestInput'
 import React, { lazy, Suspense, useState, useEffect, useLayoutEffect, useRef, useMemo } from 'react'
@@ -33,7 +33,7 @@ import { Modal, sourceLabels, adaptiveEndLabel } from './ui'
 import { defaultLimit, mainGoal, repairGoal, repairLimit } from '../shared/adaptive'
 import {
   aliasResolver, canUseTopicCatalog, catalogBatches, usesTopicCatalog, skillOf,
-  topicKey, topicsOf, practiceTopics, topicSelection, bankScope,
+  topicKey, topicsOf, practiceTopics, topicSelection, bankScope, combinedLimit, combinedModes,
 } from '../shared/topics'
 import { Assistant } from './Assistant'
 import { useMaterialRefs } from './MaterialRefs'
@@ -326,11 +326,11 @@ function App() {
     }
   }
   const retry = (itemIds, taskKey) => api('/study/' + spaceId + '/retry', { itemIds, taskKey }).then(openExercise)
-  const diagnose = (goalId, topicIds, onError) => run(async () => {
+  const diagnose = (goalId, topicIds, onError, options) => run(async () => {
     const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
     setStarting('正在生成摸底题')
     try {
-      openExercise(await api('/study/' + spaceId, { diagnostic: { goalId, topicIds, timeZone } }))
+      openExercise(await api('/study/' + spaceId, { diagnostic: { goalId, topicIds, timeZone, ...options } }))
     } catch (e) {
       onError(e)
     } finally {
@@ -529,7 +529,7 @@ function App() {
               key={practice.item.id + ':' + practice.item.revision}
               {...practice}
               scene={scene}
-              {...{ provider, configureAI, setup, resume, notify, beforeLeave, run, busy, focus, setFocus, followup, exam }}
+              {...{ provider, configureAI, setup, openSetup, resume, notify, beforeLeave, run, busy, focus, setFocus, followup, exam }}
               blocking={busy || !!modal}
               menuOpen={Boolean(menu)}
               show={setPractice}
@@ -604,7 +604,7 @@ function App() {
             recall={ids => run(() => load('cards', spaceId, account, { recall: ids ?? true }))}
             ready={provider.ready}
             retry={(itemIds, taskKey) => run(() => retry(itemIds, taskKey))}
-            practice={(config, materialId, taskKey) => run(() => start(config, materialId, taskKey))}
+            practice={(config, materialId, taskKey, onError) => run(() => start(config, materialId, taskKey).catch(onError))}
             example={() => run(example)}
           />
         )}
@@ -799,13 +799,19 @@ function Setup({ spaceId, materials, initial, provider, start, retry, example, o
   const committed = selection.unique(config.topics || [])
   const selected = selection.unique([...committed, config.topic])
   const multi = selected.length > 1
+  const combined = generate && multi && config.mix === 'combined'
+  const smart = generate && multi && config.mix === 'smart'
+  const [smartCount, setSmartCount] = useState(initial?.mix === 'smart' ? initial.count ?? null : null)
+  const combinedKind = (config.combinedKind ?? (Object.hasOwn(combinedModes, config.kind) ? config.kind : '')) || (smart ? '' : '单选题')
   const adaptive = generate && !worksheet && !!config.adaptive && !multi
   const scope = {
     ...config, worksheet, adaptive, planning,
     topic: multi ? '' : selected[0] || '',
     topics: multi ? selected : undefined,
-    mix: multi ? config.mix : undefined,
+    mix: multi && (generate || !['smart', 'combined'].includes(config.mix)) ? config.mix : undefined,
+    kind: combined || smart ? combinedKind : config.kind,
     topicOrder: undefined,
+    topicGroups: undefined,
     examRef: planning ? config.examRef : undefined,
     examSources: planning ? config.examSources : undefined,
     examMode: planning ? config.examMode : undefined,
@@ -821,7 +827,7 @@ function Setup({ spaceId, materials, initial, provider, start, retry, example, o
   const automatic = usesTopicCatalog({ ...scope, catalog: undefined }, materials)
   const catalog = chooseCatalog ? (config.catalog ?? automatic) : undefined
   const [limit, setLimit] = useState(initial?.adaptive ? initial.count ?? defaultLimit : defaultLimit)
-  const count = planning ? planCount : adaptive ? limit : config.count
+  const count = combined ? 1 : smart ? smartCount : planning ? planCount : adaptive ? limit : config.count
   const needsAI = config.source !== 'bank' && !provider.ready
   const warmCatalog =
     config.source !== 'bank' && provider.ready && provider.provider === 'chatgpt' &&
@@ -923,7 +929,7 @@ function Setup({ spaceId, materials, initial, provider, start, retry, example, o
         ...scope,
         catalogTopics: range,
         catalog,
-        prefetch: !worksheet && config.prefetch,
+        prefetch: !worksheet && !combined && config.prefetch,
         localGrading: !adaptive && config.localGrading,
         count: generate ? count : Math.min(count, available),
       }
@@ -939,6 +945,7 @@ function Setup({ spaceId, materials, initial, provider, start, retry, example, o
     // worksheet, files, material references or adaptive settings.
     setConfig({ ...defaults, ...options })
     setPlanCount(null)
+    setSmartCount(null)
     setLimit(defaultLimit)
     files.setAttachments([])
     refs.setIds([])
@@ -1010,10 +1017,10 @@ function Setup({ spaceId, materials, initial, provider, start, retry, example, o
           </div> : <TopicInput id="practice-topic" spaceId={spaceId} subject={config.subject} selected={selected}
             draft={config.topic} committed={committed} items={topicItems} getValue={bankTopics}
             pick={pickTopics} edit={topic => change({ topic, ...(!generate && { kind: '' }) })} />}
-          {multi && <MixOptions {...{ generate, change, selected }} mix={config.mix}
+          {multi && <MixOptions {...{ generate, change, selected }} mix={scope.mix}
             count={generate ? count : Math.min(count, available)} />}
         </div>}
-        {list(
+        {combined || smart ? <CombinedKind automatic={smart} kind={combinedKind} change={combinedKind => change({ combinedKind })} /> : list(
           'kind',
           '题型',
           topics.map((m) => m.question?.kind)
@@ -1021,7 +1028,7 @@ function Setup({ spaceId, materials, initial, provider, start, retry, example, o
         {list('level', '难度', ['基础', '中等', '进阶', ...topics.map((m) => m.question?.level)])}
         <div className="field">
           <div className="count-label">
-            <label htmlFor="question-count">{adaptive ? '题量上限' : planning ? '题量（可留空）' : '题量'}</label>
+            <label htmlFor="question-count">{adaptive ? '题量上限' : smart || (planning && !combined) ? '题量（可留空）' : '题量'}</label>
             {generate && !worksheet && !range && !multi && (
               <label>
                 <input
@@ -1037,15 +1044,17 @@ function Setup({ spaceId, materials, initial, provider, start, retry, example, o
           <input
             id="question-count"
             type="number"
-            required={!planning}
-            placeholder={planning ? '自动' : undefined}
+            readOnly={combined}
+            required={!planning && !smart}
+            placeholder={planning || smart ? '自动' : undefined}
             inputMode="numeric"
             min={adaptive ? mainGoal : 1}
             max={worksheet ? maxWorksheetCount : 100}
             value={count ?? ''}
             onChange={e => {
               const value = e.target.value === '' ? null : e.target.valueAsNumber
-              if (planning) setPlanCount(value)
+              if (smart) setSmartCount(value)
+              else if (planning) setPlanCount(value)
               else if (adaptive) setLimit(value)
               else change({ count: value })
             }}
@@ -1130,7 +1139,7 @@ function Setup({ spaceId, materials, initial, provider, start, retry, example, o
           </button>
         </div>
       )}
-      {generate && !worksheet && (adaptive || config.count > 1) && (
+      {generate && !worksheet && (adaptive || count > 1) && (
         <label className="row" title="作答时预备一题。确认掌握后使用，需巩固时按实际表现重新出题。">
           <input
             type="checkbox"
@@ -1143,7 +1152,7 @@ function Setup({ spaceId, materials, initial, provider, start, retry, example, o
       )}
       {error && <span className="error">{error}</span>}
       <footer className="setup-foot">
-        {worksheet && <small className="muted">{planning
+        {worksheet && !combined && <small className="muted">{planning
           ? '题量留空时按考点和错因自动安排，最多 ' + maxWorksheetCount + ' 题。按需检索当前空间，支持时提高思考等级。先核对方案，再组卷。'
           : '首题就绪即可作答，其余题目后台生成。交卷后统一批改。'}</small>}
         {!generate && !available ? (
@@ -1157,13 +1166,13 @@ function Setup({ spaceId, materials, initial, provider, start, retry, example, o
             <ArrowRight />
           </button>
         ) : (
-          <button className="btn primary" disabled={busy || files.uploading}>
+          <button className="btn primary" disabled={busy || files.uploading || (combined && selected.length > combinedLimit)}>
             {busy ? (
               config.source === 'bank' ? '准备题目中…' : <AIActivity>{activity}</AIActivity>
             ) : <>
-              {planning ? '生成方案' : count == null ? '请填写题量' : worksheet ? '生成整份 · ' + count + ' 题'
+              {planning ? '生成方案' : smart && count == null ? '智能分组并出题' : count == null ? '请填写题量' : worksheet ? '生成整份 · ' + count + ' 题'
                 : adaptive ? '开始练习 · 最多 ' + limit + ' 题'
-                : '开始练习 · ' + (generate ? config.count : Math.min(config.count, available)) + ' 题'}
+                : '开始练习 · ' + (generate ? count : Math.min(count, available)) + ' 题'}
               <ArrowRight />
             </>}
           </button>

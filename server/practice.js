@@ -7,7 +7,7 @@ import { gradingTopics } from './parents.js'
 import { paperFor } from './paperFor.js'
 import { checkEvidence, worksheetSources } from './worksheetSources.js'
 import { maxExamItems } from '../shared/examSources.js'
-import { mixSettings, prepareMix } from './topicMix.js'
+import { groupTopics, mixSettings, prepareMix } from './topicMix.js'
 import { generationCatalog, roadmap } from './roadmap.js'
 import { diagnosticPlan, linkStudyTask } from './studyPlan.js'
 import { canUseTopicCatalog, catalogLimit } from '../shared/topics.js'
@@ -32,7 +32,7 @@ function canSelfAssess(result, state) {
   return result.mastery === 'unknown' || (result.mastery === 'review' && state.uncertain)
 }
 
-function worksheetPlan(plan, count) {
+function worksheetPlan(plan, count, smart) {
   expect(Array.isArray(plan) && plan.length > 0 && plan.length <= count, '请检查出题方案')
   const groups = plan.map((group) => {
     expect(record(group), '请检查出题方案')
@@ -44,7 +44,10 @@ function worksheetPlan(plan, count) {
     )
     expect(Array.isArray(evidence) && evidence.length <= maxExamItems &&
       evidence.every((n) => typeof n === 'string' && n.length <= 120), '请检查来源题号')
-    return { topic: topic.trim(), kind: kind.trim(), level: level.trim(), goal: goal.trim(), count, evidence: [...new Set(evidence)] }
+    const related = group.related ?? []
+    if (smart) expect(Array.isArray(related) && related.length <= catalogLimit.count, '请检查关联考点')
+    return { topic: topic.trim(), kind: kind.trim(), level: level.trim(), goal: goal.trim(), count, evidence: [...new Set(evidence)],
+      ...(smart && { related }) }
   })
   expect(groups.reduce((n, g) => n + g.count, 0) === count, '方案中的题量与总题量不一致')
   return groups
@@ -54,8 +57,7 @@ export function practiceSettings(config = {}, { planning = false } = {}) {
   expect(record(config), '请检查练习设置')
   const adaptive = config.adaptive === true
   const worksheet = config.worksheet === true
-  // Only an unconfirmed planning request can leave the total open.
-  const automatic = planning && worksheet && config.count == null && !config.plan
+  const automatic = ((planning && worksheet) || config.mix === 'smart') && config.count == null && !config.plan
   const {
     subject = '',
     topic = '',
@@ -91,7 +93,7 @@ export function practiceSettings(config = {}, { planning = false } = {}) {
       catalogTopics.join('').length + subject.trim().length <= catalogLimit.characters, '请检查目录练习的考点范围')
   }
   expect(worksheet || !plan, '出题方案仅适用于整份练习')
-  const groups = plan && worksheetPlan(plan, count)
+  const groups = plan && worksheetPlan(plan, count, config.mix === 'smart')
   return {
     ...mixSettings(config, subject.trim(), topic.trim(), groups),
     subject: subject.trim(),
@@ -888,9 +890,15 @@ export function initPractice(app, db, core, ai) {
     expect(!config.topics || !req.body.materialId, '多选练习不能固定首题')
     prepareMix(db, core, userId, spaceId, config)
     expect(!config.catalogTopics || !req.body.materialId, '目录练习需要按所选考点出题')
-    const result = await exclusive(userId + spaceId, () => config.worksheet
-      ? startWorksheet(userId, spaceId, config)
-      : add(userId, spaceId, config, null, { materialId: req.body.materialId, diagnostic }))
+    const result = await exclusive(userId + spaceId, async () => {
+      if (config.mix === 'smart' && !config.plan) {
+        await groupTopics(ai, userId, config)
+        core.space(userId, spaceId)
+        diagnostic?.verify()
+      }
+      return config.worksheet ? startWorksheet(userId, spaceId, config)
+        : add(userId, spaceId, config, null, { materialId: req.body.materialId, diagnostic })
+    })
     linkStudyTask(db, userId, spaceId, req.body.taskKey, result.session)
     res.json(result)
   })

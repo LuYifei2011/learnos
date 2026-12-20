@@ -30,6 +30,7 @@ const task =
   '返回 {reply:字符串,citations:实际引用的资料 id 字符串数组,practice:null或练习配置}。' +
   '仅在学生想开始练习或要你安排练习时提供配置，由学生审核后启动。不要声称已经创建或执行练习。' +
   '配置格式 {source:"generate"|"select", subject, topic, kind, level, request, count, adaptive, worksheet, target, materialIds, attachments}。' +
+  '明确想把同科多个考点综合出题时，另加 topics 知识点名数组和 mix:"smart"，subject 必填、topic 留空，source:"generate"、adaptive:false。按关联性自然分组，可单考。count 未指定填 null，kind 只选单选题、多选题、解答题或空字符串。' +
   '想整份组卷、交卷后统一批改或按考卷错题补练时设 worksheet:true、adaptive:false、source:generate。除非学生明确指定题量，否则 count 填 null，交给深入规划决定，request 和回复中也不要预设题数。学生可再选择考卷并核对方案。' +
   '默认 generate 出新题，subject 学科、topic 知识点、kind 题型、level 难度均可自定义，无须库中已有同类题。未指定的字段可留空。' +
   '仅在明确要求从当前空间题库选题时用 select，保留学生的筛选条件。request 完整写明学生指定的主题与练习要求，只补充与本题相关的训练目标。' +
