@@ -59,10 +59,31 @@ export async function structured(ai, userId, task, data, images = [], { allowTex
   } catch {
     /* Preserve the original exercise if the model returns invalid JSON. */
   }
-  if (value && typeof value === 'object') return onDelta ? value : checkAIMath(value)
+  if (value && typeof value === 'object') {
+    // Worksheet items are checked individually before publishing each streamed prefix.
+    if (onDelta) return value
+    if (route === 'grading' || route === 'basicGrading') return checkedGrade(value)
+    return checkAIMath(value)
+  }
   if (allowText && typeof value === 'string') return checkAIMath({ reply: value })
   if (allowText && typeof reply === 'string' && !/^\s*(?:\{|```json)/i.test(reply)) return checkAIMath({ reply })
   throw new OutputFormatError('需要完整的 JSON 对象')
+}
+
+function checkedGrade(result) {
+  const { board, ...grade } = result
+  checkAIMath(grade)
+  if (!board) return grade
+  try {
+    checkAIMath(board)
+    return result
+  } catch (err) {
+    // Keep only an independently usable grade. Partial board actions can depend
+    // on one another, so discard the entire board without a second model call.
+    if (!(err instanceof OutputFormatError) || typeof grade.feedback !== 'string' || !grade.feedback.trim()) throw err
+    grade.feedback += '\n\n本次板书含无法显示的内容，已省略。'
+    return grade
+  }
 }
 
 export function assetURLs(data) {

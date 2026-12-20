@@ -74,3 +74,19 @@ test('basic grading routes only unassisted simple work and never a regrade', asy
   await grade(input)
   assert.deepEqual(tasks, ['basicGrading', 'grading', 'grading'])
 })
+
+test('a corrupt optional board cannot discard a usable grade or bypass feedback validation', async () => {
+  const item = { subject: '化学', tags: ['离子'], events: [], chat: [], state: { answer: '得电子' },
+    question: { mode: 'text', prompt: '如何形成阳离子？', answer: '失电子' } }
+  const reply = { correct: false, reasoningValid: false, mastery: 'review', feedback: '电子得失方向写反了。',
+    board: [{ type: 'write', text: '先看电荷' }, { type: 'write', text: '中性 $\x1b$' }] }
+  let calls = 0
+  const input = { item, config: { request: '' }, ai: { ask() { calls++; return JSON.stringify(reply) } } }
+  const result = await grade(input)
+  assert.equal(result.board, undefined)
+  assert.equal(result.correct, false)
+  assert.ok(result.feedback.startsWith(reply.feedback))
+  assert.equal(calls, 1)
+  reply.feedback = '$\\badCommand$'
+  await assert.rejects(grade(input), { status: 502 })
+})
