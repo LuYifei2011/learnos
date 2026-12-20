@@ -1,5 +1,6 @@
 import { checkAIMath, OutputFormatError } from './aiMath.js'
 import { kindAt, variation, variationTask } from './variation.js'
+import { checkSingleChoice, singleChoiceTask, singleChoiceWork, SingleChoiceError } from './singleChoice.js'
 import { balanceChoices, similarQuestion } from './questionDiversity.js'
 import { createHash } from 'node:crypto'
 import { imageData } from './core.js'
@@ -149,7 +150,7 @@ function adaptiveTask(path) {
     '结合 records，改变任务情境、提问角度或条件来验证迁移，避免仅换名称、数字、选项顺序或重复例题。' +
     '检查学生能否绕过待测技能答对；若能，重设问题。关键的符号、词形、顺序和中间步骤都应由学生判断。' +
     '例如考查符号时，让学生写出完整的带符号项或整条式子，绝不在空前预填正负号。' +
-    '写步骤、说明理由或推导的题用 mode=text，可键入或写在草稿纸上。只有明确要求作图或手写时才用 ink。填空和选择题不额外要求过程，除非用户指定。' +
+    '写步骤、说明理由或推导的题用 mode=text，可键入或写在草稿纸上。只有明确要求作图或手写时才用 ink。单选题只选一项，填空和多选题除非用户指定也不额外要求过程。' +
     '填空用 ___ 或公式中的 \\square，禁止用 \\phantom 等隐藏答案。'
   if (path?.phase === 'repair')
     return (
@@ -372,6 +373,7 @@ function repeatedPrompt({ prompt, blocks }, recent) {
 }
 
 const generationTask =
+    singleChoiceTask +
     '除非明确要求重复训练或只换数字，不同题要改变已知量与所求量的关系、适用条件或推理步骤，不能仅替换数值、人物、物体或语序。' +
     '选择题不要给选项加序号，不用“以上都对”等依赖位置的选项。解析优先直接说明依据；凡引用选项字母必须写成【选项A】这样的标记，不得用位置指代。' +
     '交付前独立复算新题，检查条件是否充分、单位和守恒、边界与退化情形，按题意核查解集。逐个验证选项，干扰项对应真实误区，单选仅一个正确。' +
@@ -381,7 +383,7 @@ const generationTask =
     '公式中的每个反斜杠都须按 JSON 字符串规则转义。填空答案按空序逐个写成字符串，即使只有一空或答案是数字也要用字符串数组。' +
     '只在选择题中加 options:string[]，省略空数组和非必要标签。solution 只写关键依据，简单题一句话，多步题保留必要推导和得分点。' +
     '其余标签可写具体考点。未指定的字段自行确定，默认难度选基础、中等或进阶。选项无需字母。单选答案为大写字母，多选及填空为字符串数组，其他为字符串。' +
-    '对学生标记不确定（uncertain=true）且待巩固的知识点，可用变式题检验掌握情况。若题目要求说明理由或展示推导过程，在题干中写明并设 question.requiresReasoning=true。' +
+    '对学生标记不确定（uncertain=true）且待巩固的知识点，可用变式题检验掌握情况。若非单选题要求说明理由或展示推导过程，在题干中写明并设 question.requiresReasoning=true。' +
     '可加 blocks 如 {type:"graph",expression:"x^2",x:[-4,4],y:[-1,6],alt} 或 {type:"image",url,alt}。alt 供读屏，只描述图上给定的信息，不透露待求结论。函数图按试卷固定视口，设定 x、y 范围确保题目所需的点和曲线在图内。仅当用户明确要求交互探究时设 interactive:true。图片只能选取附图 urls 内地址，与附图顺序一致。'
 
 function generatedSnapshot(item, { core, config, urls, sources, required, catalog }) {
@@ -407,6 +409,7 @@ function generatedSnapshot(item, { core, config, urls, sources, required, catalo
     item = { ...item, subject: match.subject, tags: [...new Set([match.topic, ...item.tags.slice(1)])] }
   }
   checkScope(config, item, question)
+  checkSingleChoice(question)
   if (config.topics) {
     const tags = new Set(item.tags.slice(1).map(scopeKey))
     const related = config.topics.filter(t => t !== config.topic && tags.has(scopeKey(t)))
@@ -450,7 +453,7 @@ export async function generateWorksheet({ ai, core, userId, spaceId, config, pre
   const prompts = [...previous]
   const current = previous.slice(previous.length - offset)
   const covered = previous.map(p => ({ kind: p.kind, prompt: p.prompt.slice(0, 300) }))
-  let retry = false
+  let retry = ''
   let end = Math.min(count, offset + 5)
   while (offset < count) {
     checkSource()
@@ -467,17 +470,24 @@ export async function generateWorksheet({ ai, core, userId, spaceId, config, pre
     const images = [...paths.map((url) => core.assetData(userId, url, spaceId)), ...attached.images]
     const numbers = new Set(batch.flatMap((slot) => slot.evidence ?? []))
     const delivered = []
-    let duplicate = false
+    let rejected = ''
     function publish(item) {
-      if (duplicate) return
+      if (rejected) return
       const i = delivered.length
       const original = JSON.stringify(item)
       const settings = { ...batch[i], topics: config.topics, mix: config.mix, worksheet: true }
-      const snapshot = generatedSnapshot(item, { core, config: settings, urls, sources, required, catalog })
+      let snapshot
+      try {
+        snapshot = generatedSnapshot(item, { core, config: settings, urls, sources, required, catalog })
+      } catch (err) {
+        if (!(err instanceof SingleChoiceError)) throw err
+        rejected = err.reason
+        return
+      }
       if (seen.has(snapshot.questionKey) || repeatedPrompt(snapshot.question, prompts) ||
           similarQuestion(snapshot.question, prompts, request)) {
         // Finish consuming the stream for usage accounting, but never commit after a gap.
-        duplicate = true
+        rejected = '与已有题目重复，请改换条件、目标和推理方法'
         return
       }
       snapshot.question = balanceChoices(snapshot.question, current, request)
@@ -493,7 +503,7 @@ export async function generateWorksheet({ ai, core, userId, spaceId, config, pre
     const onDelta = worksheetStream(item => {
       if (delivered.length < batch.length - 1) publish(item)
     })
-    const correction = retry ? '上一批有题目与已出题的推理结构重复。只重出本次 slots，改换条件、目标和推理方法。' : ''
+    const correction = retry ? '上次未通过校验（' + retry + '）。只重出本次 slots。' : ''
     const { items } = await structured(ai, userId, task + correction, {
       config: { subject, topic, topics: config.topics, request, count, target, examMode: config.examMode, examExpand: config.examExpand },
       slots: batch, topicCatalog: catalog?.choices, previous: covered,
@@ -504,9 +514,9 @@ export async function generateWorksheet({ ai, core, userId, spaceId, config, pre
         delivered.some((text, i) => text !== JSON.stringify(items[i]))) badResponse()
     for (const item of items.slice(delivered.length)) publish(item)
     offset += delivered.length
-    if (duplicate && retry)
-      throw Object.assign(new Error(`第 ${offset + 1} 题与已有题目重复，请更换考法后重试。`), { status: 502 })
-    retry = duplicate
+    if (rejected && retry)
+      throw Object.assign(new Error(`第 ${offset + 1} 题未通过校验（${rejected}），请重试。`), { status: 502 })
+    retry = rejected
     if (!retry) end = Math.min(count, offset + 5)
   }
 }
@@ -727,8 +737,11 @@ export async function hint({
   }
 }
 
-export function requiresReasoning(question, request) {
+export function requiresReasoning(question, request, source) {
   if (question.requiresReasoning === true) return true
+  // A checked single choice has its own response format. Still honor manual edits.
+  if (source === 'generate' && question.mode === 'single' && question.requiresReasoning === false)
+    return singleChoiceWork(question)
   // Older questions may express a process requirement only in the prompt.
   const prompts = [request, question.prompt, ...(question.blocks || []).map((b) => b.text)]
   const directive =
@@ -775,7 +788,7 @@ export async function grade({ item, config, core, ai, userId, topics, captures: 
   const slow = config.target && item.state.elapsed > config.target * 1000
   const uncertain = item.state.uncertain === true
   const repair = item.path?.phase === 'repair'
-  const needsReason = requiresReasoning(item.question, repair ? '' : config.request)
+  const needsReason = requiresReasoning(item.question, repair ? '' : config.request, item.source)
   const chat = item.chat.filter((c) => !c.after)
   const hasWork =
     pages.size > 0 ||

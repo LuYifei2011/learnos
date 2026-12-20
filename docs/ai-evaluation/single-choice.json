@@ -1,0 +1,843 @@
+{
+  "CK": {
+    "request": "以所选两份教材和学案为依据，出高中第一册单元练习。单选均为四选一，填空每题一空，解答题要求推导。题目相互独立，表述简洁，每题给关键依据，不用作图。",
+    "items": [
+      {
+        "ms": 28390,
+        "title": "少量石灰水与碳酸氢钠反应",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "向足量的碳酸氢钠溶液中加入少量澄清石灰水，充分反应。下列离子方程式正确的是（　　）",
+          "options": [
+            "$\\mathrm{Ca^{2+}+HCO_3^-+OH^-=CaCO_3}\\downarrow+\\mathrm{H_2O}$",
+            "$\\mathrm{HCO_3^-+OH^-=CO_3^{2-}+H_2O}$",
+            "$\\mathrm{Ca^{2+}+2HCO_3^-+2OH^-=CaCO_3}\\downarrow+\\mathrm{CO_3^{2-}+2H_2O}$",
+            "$\\mathrm{2Ca^{2+}+2HCO_3^-+2OH^-=2CaCO_3}\\downarrow+\\mathrm{2H_2O}$"
+          ],
+          "answer": "C",
+          "solution": "少量的$\\mathrm{Ca(OH)_2}$提供的$\\mathrm{Ca^{2+}}$与$\\mathrm{OH^-}$的物质的量之比为$1:2$。两个$\\mathrm{OH^-}$使两个$\\mathrm{HCO_3^-}$转化为两个$\\mathrm{CO_3^{2-}}$，其中只有一个与$\\mathrm{Ca^{2+}}$形成沉淀。",
+          "requiresReasoning": false
+        },
+        "topic": "“以少定多”法书写离子方程式",
+        "refs": 2
+      },
+      {
+        "ms": 32358,
+        "title": "由离子方程式判断加料条件",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "下列操作中，能用离子方程式$\\mathrm{CO_3^{2-}+H^+=HCO_3^-}$表示的是（　　）",
+          "options": [
+            "向足量碳酸钠溶液中缓慢滴加少量稀盐酸并不断搅拌",
+            "向足量碳酸氢钠溶液中滴加少量稀盐酸",
+            "向足量稀盐酸中滴加少量碳酸钠溶液",
+            "向足量碳酸钠溶液中通入少量二氧化碳"
+          ],
+          "answer": "A",
+          "solution": "碳酸钠过量时，少量$\\mathrm{H^+}$与$\\mathrm{CO_3^{2-}}$结合生成$\\mathrm{HCO_3^-}$。盐酸过量时反应会继续生成$\\mathrm{CO_2}$和$\\mathrm{H_2O}$；通入$\\mathrm{CO_2}$时，反应为$\\mathrm{CO_3^{2-}+CO_2+H_2O=2HCO_3^-}$。",
+          "requiresReasoning": false
+        },
+        "topic": "“以少定多”法书写离子方程式",
+        "refs": 2
+      },
+      {
+        "ms": 37856,
+        "title": "石灰水吸收过量二氧化碳",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "向澄清石灰水中持续通入二氧化碳，溶液先变浑浊，随后又变澄清。下列能表示从开始通气到沉淀恰好完全溶解这一全过程的总离子方程式的是（　　）",
+          "options": [
+            "$\\mathrm{Ca^{2+}+2OH^-+CO_2=CaCO_3}\\downarrow+\\mathrm{H_2O}$",
+            "$\\mathrm{CaCO_3+CO_2+H_2O=Ca^{2+}+2HCO_3^-}$",
+            "$\\mathrm{CO_2+2OH^-=CO_3^{2-}+H_2O}$",
+            "$\\mathrm{CO_2+OH^-=HCO_3^-}$"
+          ],
+          "answer": "D",
+          "solution": "先发生$\\mathrm{Ca^{2+}+2OH^-+CO_2=CaCO_3}\\downarrow+\\mathrm{H_2O}$，随后发生$\\mathrm{CaCO_3+CO_2+H_2O=Ca^{2+}+2HCO_3^-}$。两式相加，消去中间产物和两侧相同的微粒，再将系数约为最简整数比，得到$\\mathrm{CO_2+OH^-=HCO_3^-}$。",
+          "requiresReasoning": false
+        },
+        "topic": "“以少定多”法书写离子方程式",
+        "refs": 2
+      },
+      {
+        "ms": 43916,
+        "title": "碳酸氢钙与过量碱反应的微粒数",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "向含$0.020\\,\\mathrm{mol}$碳酸氢钙的溶液中加入含$0.050\\,\\mathrm{mol}$氢氧化钠的溶液，充分反应。设$N_{\\mathrm A}$为阿伏加德罗常数的值，忽略离子水解及沉淀的溶解，反应消耗的$\\mathrm{OH^-}$数和反应后溶液中$\\mathrm{CO_3^{2-}}$数分别为（　　）",
+          "options": [
+            "$0.020N_{\\mathrm A}$、$0$",
+            "$0.040N_{\\mathrm A}$、$0.020N_{\\mathrm A}$",
+            "$0.040N_{\\mathrm A}$、$0.040N_{\\mathrm A}$",
+            "$0.050N_{\\mathrm A}$、$0.020N_{\\mathrm A}$"
+          ],
+          "answer": "B",
+          "solution": "$0.020\\,\\mathrm{mol}$碳酸氢钙提供$0.040\\,\\mathrm{mol}$的$\\mathrm{HCO_3^-}$，氢氧化钠过量。反应为$\\mathrm{Ca^{2+}+2HCO_3^-+2OH^-=CaCO_3}\\downarrow+\\mathrm{CO_3^{2-}+2H_2O}$。故消耗$0.040\\,\\mathrm{mol}$的$\\mathrm{OH^-}$，溶液中剩余$0.020\\,\\mathrm{mol}$的$\\mathrm{CO_3^{2-}}$，由$N=nN_{\\mathrm A}$可得相应微粒数。",
+          "requiresReasoning": false
+        },
+        "topic": "“以少定多”法书写离子方程式",
+        "refs": 2
+      },
+      {
+        "ms": 53006,
+        "title": "限定投料量下二氧化碳与碱的反应",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "将标准状况下$448\\,\\mathrm{mL}$二氧化碳通入$100\\,\\mathrm{mL}$、$0.30\\,\\mathrm{mol\\cdot L^{-1}}$的氢氧化钠溶液中，气体被完全吸收。取标准状况下气体摩尔体积为$22.4\\,\\mathrm{L\\cdot mol^{-1}}$，下列表示该反应的总离子方程式正确的是（　　）",
+          "options": [
+            "$\\mathrm{2CO_2+3OH^-=CO_3^{2-}+HCO_3^-+H_2O}$",
+            "$\\mathrm{CO_2+OH^-=HCO_3^-}$",
+            "$\\mathrm{CO_2+2OH^-=CO_3^{2-}+H_2O}$",
+            "$\\mathrm{3CO_2+4OH^-=CO_3^{2-}+2HCO_3^-+H_2O}$"
+          ],
+          "answer": "A",
+          "solution": "$n(\\mathrm{CO_2})=\\frac{0.448}{22.4}\\,\\mathrm{mol}=0.020\\,\\mathrm{mol}$，$n(\\mathrm{OH^-})=0.100\\times0.30\\,\\mathrm{mol}=0.030\\,\\mathrm{mol}$。二者的物质的量之比为$2:3$。每$2\\,\\mathrm{mol}$二氧化碳与$3\\,\\mathrm{mol}$氢氧根离子反应，生成$1\\,\\mathrm{mol}$碳酸根离子、$1\\,\\mathrm{mol}$碳酸氢根离子和$1\\,\\mathrm{mol}$水。",
+          "requiresReasoning": false
+        },
+        "topic": "“以少定多”法书写离子方程式",
+        "refs": 2
+      },
+      {
+        "ms": 82399,
+        "title": "不同条件下的原子数比较",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "设 $N_{\\mathrm A}$ 为阿伏加德罗常数的值，标准状况下气体摩尔体积为 $22.4\\,\\mathrm{L\\cdot mol^{-1}}$。下列物质中，所含原子总数为 $0.30N_{\\mathrm A}$ 的是（　　）",
+          "options": [
+            "标准状况下 $3.36\\,\\mathrm{L}$ 氖气",
+            "标准状况下 $2.24\\,\\mathrm{L}$ 水",
+            "标准状况下 $2.24\\,\\mathrm{L}$ 二氧化碳",
+            "常温常压下 $3.36\\,\\mathrm{L}$ 氧气"
+          ],
+          "answer": "C",
+          "solution": "标准状况下，$2.24\\,\\mathrm{L}$ 二氧化碳的物质的量为 $0.10\\,\\mathrm{mol}$，每个 $\\mathrm{CO_2}$ 分子含3个原子，故原子总数为 $0.30N_{\\mathrm A}$。氖为单原子气体；标准状况下水不是气体；常温常压下不能用 $22.4\\,\\mathrm{L\\cdot mol^{-1}}$ 换算气体的物质的量。",
+          "requiresReasoning": false
+        },
+        "topic": "阿伏加德罗常数与粒子数判断的六个角度",
+        "refs": 2
+      },
+      {
+        "ms": 86276,
+        "title": "混合气体中的分子数",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "设 $N_{\\mathrm A}$ 为阿伏加德罗常数的值。由 $\\mathrm{O_2}$ 和 $\\mathrm{O_3}$ 组成的混合气体质量为 $11.2\\,\\mathrm{g}$，分子总数为 $0.30N_{\\mathrm A}$。已知氧的相对原子质量为16，则其中 $\\mathrm{O_3}$ 的分子数为（　　）",
+          "options": [
+            "$0.05N_{\\mathrm A}$",
+            "$0.10N_{\\mathrm A}$",
+            "$0.15N_{\\mathrm A}$",
+            "$0.20N_{\\mathrm A}$"
+          ],
+          "answer": "B",
+          "solution": "设 $\\mathrm{O_3}$ 的物质的量为 $x\\,\\mathrm{mol}$，则 $\\mathrm{O_2}$ 的物质的量为 $(0.30-x)\\,\\mathrm{mol}$。由质量关系得 $48x+32(0.30-x)=11.2$，解得 $x=0.10$，故 $\\mathrm{O_3}$ 的分子数为 $0.10N_{\\mathrm A}$。",
+          "requiresReasoning": false
+        },
+        "topic": "阿伏加德罗常数与粒子数判断的六个角度",
+        "refs": 2
+      },
+      {
+        "ms": 91372,
+        "title": "氧化物与过氧化物中的离子计数",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "设 $N_{\\mathrm A}$ 为阿伏加德罗常数的值。甲、乙两份固体分别为纯净的 $\\mathrm{Na_2O_2}$ 和 $\\mathrm{Na_2O}$，所含氧原子数均为 $0.20N_{\\mathrm A}$。下列说法正确的是（　　）",
+          "options": [
+            "甲、乙所含阴离子数相等",
+            "甲所含钠离子数为 $0.40N_{\\mathrm A}$",
+            "乙所含离子总数为 $0.40N_{\\mathrm A}$",
+            "甲、乙所含离子总数之比为 $1:2$"
+          ],
+          "answer": "D",
+          "solution": "$\\mathrm{Na_2O_2}$ 中的阴离子是 $\\mathrm{O_2^{2-}}$，甲含 $0.10\\,\\mathrm{mol}$ 过氧根离子和 $0.20\\,\\mathrm{mol}$ 钠离子。乙含 $0.20\\,\\mathrm{mol}$ 氧离子和 $0.40\\,\\mathrm{mol}$ 钠离子。两者所含离子总数之比为 $0.30:0.60=1:2$。",
+          "requiresReasoning": false
+        },
+        "topic": "阿伏加德罗常数与粒子数判断的六个角度",
+        "refs": 2
+      },
+      {
+        "ms": 96713,
+        "title": "氢氧化钠溶液中的氧原子总数",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "设 $N_{\\mathrm A}$ 为阿伏加德罗常数的值。某氢氧化钠水溶液的体积为 $100\\,\\mathrm{mL}$，物质的量浓度为 $1.0\\,\\mathrm{mol\\cdot L^{-1}}$，质量为 $103\\,\\mathrm{g}$。已知 $\\mathrm{NaOH}$ 和 $\\mathrm{H_2O}$ 的摩尔质量分别为 $40\\,\\mathrm{g\\cdot mol^{-1}}$ 和 $18\\,\\mathrm{g\\cdot mol^{-1}}$。该溶液中氧原子总数为（　　）",
+          "options": [
+            "$5.60N_{\\mathrm A}$",
+            "$5.50N_{\\mathrm A}$",
+            "$0.10N_{\\mathrm A}$",
+            "$5.72N_{\\mathrm A}$"
+          ],
+          "answer": "A",
+          "solution": "溶质的物质的量为 $1.0\\,\\mathrm{mol\\cdot L^{-1}}\\times0.100\\,\\mathrm L=0.10\\,\\mathrm{mol}$，质量为 $4.0\\,\\mathrm g$。水的物质的量为 $\\dfrac{103-4.0}{18}\\,\\mathrm{mol}=5.50\\,\\mathrm{mol}$。溶质和溶剂均含氧，故氧原子总数为 $(0.10+5.50)N_{\\mathrm A}=5.60N_{\\mathrm A}$。",
+          "requiresReasoning": false
+        },
+        "topic": "阿伏加德罗常数与粒子数判断的六个角度",
+        "refs": 2
+      },
+      {
+        "ms": 103567,
+        "title": "金属置换反应中的电子转移",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "设 $N_{\\mathrm A}$ 为阿伏加德罗常数的值。将一根镁条浸入硫酸铜溶液中，一段时间后取出、洗涤、干燥，称得金属固体的质量比反应前增加了 $4.0\\,\\mathrm g$。假设析出的铜全部附着在镁条上，且不发生其他反应。已知 $\\mathrm{Mg}$、$\\mathrm{Cu}$ 的相对原子质量分别为24、64，则反应中转移的电子数为（　　）",
+          "options": [
+            "$0.10N_{\\mathrm A}$",
+            "$0.25N_{\\mathrm A}$",
+            "$0.20N_{\\mathrm A}$",
+            "$0.40N_{\\mathrm A}$"
+          ],
+          "answer": "C",
+          "solution": "反应的离子方程式为 $\\mathrm{Mg+Cu^{2+}=Mg^{2+}+Cu}$。每消耗 $1\\,\\mathrm{mol}$ 镁，金属固体质量增加 $(64-24)\\,\\mathrm g=40\\,\\mathrm g$，同时转移 $2\\,\\mathrm{mol}$ 电子。故转移电子数为 $\\dfrac{4.0}{40}\\times2N_{\\mathrm A}=0.20N_{\\mathrm A}$。",
+          "requiresReasoning": false
+        },
+        "topic": "阿伏加德罗常数与粒子数判断的六个角度",
+        "refs": 2
+      }
+    ]
+  },
+  "KC": {
+    "request": "依据指定学案，重点训练书写、配平离子方程式和粒子数计算。单选为四选一，解答题请写出方程式或计算过程并说明理由，每题给解析。",
+    "items": [
+      {
+        "ms": 39382,
+        "title": "碳酸氢钠溶液与少量石灰水的反应",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "向足量的碳酸氢钠溶液中加入少量澄清石灰水，充分反应后，能正确表示该反应的离子方程式是（　　）",
+          "options": [
+            "$\\mathrm{Ca^{2+}+HCO_3^-+OH^-=CaCO_3\\downarrow+H_2O}$",
+            "$\\mathrm{Ca^{2+}+2HCO_3^-+2OH^-=CaCO_3\\downarrow+CO_3^{2-}+2H_2O}$",
+            "$\\mathrm{HCO_3^-+OH^-=CO_3^{2-}+H_2O}$",
+            "$\\mathrm{2Ca^{2+}+2HCO_3^-+2OH^-=2CaCO_3\\downarrow+2H_2O}$"
+          ],
+          "answer": "B",
+          "solution": "澄清石灰水少量，以 $1\\ \\mathrm{mol}$ $\\mathrm{Ca(OH)_2}$ 为基准，提供 $1\\ \\mathrm{mol}$ $\\mathrm{Ca^{2+}}$ 和 $2\\ \\mathrm{mol}$ $\\mathrm{OH^-}$。过量的 $\\mathrm{HCO_3^-}$ 与全部 $\\mathrm{OH^-}$ 反应，生成 $2\\ \\mathrm{mol}$ $\\mathrm{CO_3^{2-}}$，其中只有 $1\\ \\mathrm{mol}$ 与 $\\mathrm{Ca^{2+}}$ 形成沉淀，另有 $1\\ \\mathrm{mol}$ 留在溶液中。故正确的离子方程式为 $\\mathrm{Ca^{2+}+2HCO_3^-+2OH^-=CaCO_3\\downarrow+CO_3^{2-}+2H_2O}$。",
+          "requiresReasoning": false
+        },
+        "topic": "“以少定多”法书写离子方程式",
+        "refs": 2
+      },
+      {
+        "ms": 46104,
+        "title": "由离子方程式判断反应物的用量",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "下列实验中，发生的反应能用离子方程式 $\\mathrm{Ba^{2+}+SO_4^{2-}+H^++OH^-=BaSO_4\\downarrow+H_2O}$ 表示的是（　　）",
+          "options": [
+            "向足量的 $\\mathrm{NaHSO_4}$ 溶液中加入少量 $\\mathrm{BaCl_2}$ 溶液",
+            "向足量的 $\\mathrm{NaHSO_4}$ 溶液中加入少量 $\\mathrm{Ba(OH)_2}$ 溶液",
+            "向足量的稀硫酸中加入少量 $\\mathrm{Ba(OH)_2}$ 溶液",
+            "将等体积、等物质的量浓度的 $\\mathrm{NaHSO_4}$ 溶液与 $\\mathrm{Ba(OH)_2}$ 溶液混合"
+          ],
+          "answer": "D",
+          "solution": "题给离子方程式中，生成的 $\\mathrm{BaSO_4}$ 与 $\\mathrm{H_2O}$ 的物质的量之比为 $1:1$。【选项D】两种溶质的物质的量相等，每 $1\\ \\mathrm{mol}$ $\\mathrm{NaHSO_4}$ 提供 $1\\ \\mathrm{mol}$ $\\mathrm{H^+}$ 和 $1\\ \\mathrm{mol}$ $\\mathrm{SO_4^{2-}}$，恰好生成 $1\\ \\mathrm{mol}$ $\\mathrm{H_2O}$ 和 $1\\ \\mathrm{mol}$ $\\mathrm{BaSO_4}$，另有 $1\\ \\mathrm{mol}$ $\\mathrm{OH^-}$ 剩余。【选项B】和【选项C】中 $\\mathrm{Ba(OH)_2}$ 均少量，生成的 $\\mathrm{BaSO_4}$ 与 $\\mathrm{H_2O}$ 的物质的量之比为 $1:2$。【选项A】只发生沉淀反应，不发生中和反应。",
+          "requiresReasoning": false
+        },
+        "topic": "“以少定多”法书写离子方程式",
+        "refs": 2
+      },
+      {
+        "ms": 52433,
+        "title": "持续通入二氧化碳的最终反应",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "向一杯澄清石灰水中持续通入 $\\mathrm{CO_2}$，观察到溶液先变浑浊，随后沉淀逐渐溶解，最终溶液重新变澄清。从开始通气到沉淀恰好完全溶解，整个过程的总离子方程式是（　　）",
+          "options": [
+            "$\\mathrm{CO_2+OH^-=HCO_3^-}$",
+            "$\\mathrm{CaCO_3+CO_2+H_2O=Ca^{2+}+2HCO_3^-}$",
+            "$\\mathrm{CO_2+2OH^-=CO_3^{2-}+H_2O}$",
+            "$\\mathrm{Ca^{2+}+2OH^-+CO_2=CaCO_3\\downarrow+H_2O}$"
+          ],
+          "answer": "A",
+          "solution": "开始通入 $\\mathrm{CO_2}$ 时发生反应：$\\mathrm{Ca^{2+}+2OH^-+CO_2=CaCO_3\\downarrow+H_2O}$。继续通入 $\\mathrm{CO_2}$，沉淀溶解：$\\mathrm{CaCO_3+CO_2+H_2O=Ca^{2+}+2HCO_3^-}$。将两个方程式相加，消去两边相同的微粒和中间产物，再将计量数约为最简整数比，得到 $\\mathrm{CO_2+OH^-=HCO_3^-}$。【选项D】和【选项B】均只表示其中一个阶段。",
+          "requiresReasoning": false
+        },
+        "topic": "“以少定多”法书写离子方程式",
+        "refs": 2
+      },
+      {
+        "ms": 60215,
+        "title": "定量滴加盐酸时总离子方程式的配平",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "向 $100\\ \\mathrm{mL}$ $0.20\\ \\mathrm{mol\\cdot L^{-1}}$ 的 $\\mathrm{Na_2CO_3}$ 溶液中缓慢滴加 $150\\ \\mathrm{mL}$ $0.20\\ \\mathrm{mol\\cdot L^{-1}}$ 的盐酸，边滴加边充分搅拌。不考虑生成的气体在水中的溶解，下列表示整个反应过程的总离子方程式正确的是（　　）",
+          "options": [
+            "$\\mathrm{CO_3^{2-}+H^+=HCO_3^-}$",
+            "$\\mathrm{CO_3^{2-}+2H^+=CO_2\\uparrow+H_2O}$",
+            "$\\mathrm{2CO_3^{2-}+3H^+=HCO_3^-+CO_2\\uparrow+H_2O}$",
+            "$\\mathrm{3CO_3^{2-}+4H^+=2HCO_3^-+CO_2\\uparrow+H_2O}$"
+          ],
+          "answer": "C",
+          "solution": "原溶液中 $n(\\mathrm{CO_3^{2-}})=0.100\\ \\mathrm{L}\\times0.20\\ \\mathrm{mol\\cdot L^{-1}}=0.020\\ \\mathrm{mol}$，加入的 $n(\\mathrm{H^+})=0.150\\ \\mathrm{L}\\times0.20\\ \\mathrm{mol\\cdot L^{-1}}=0.030\\ \\mathrm{mol}$。第一阶段发生 $\\mathrm{CO_3^{2-}+H^+=HCO_3^-}$，消耗 $0.020\\ \\mathrm{mol}$ $\\mathrm{H^+}$，生成 $0.020\\ \\mathrm{mol}$ $\\mathrm{HCO_3^-}$。第二阶段发生 $\\mathrm{HCO_3^-+H^+=CO_2\\uparrow+H_2O}$，剩余的 $0.010\\ \\mathrm{mol}$ $\\mathrm{H^+}$ 消耗等量的 $\\mathrm{HCO_3^-}$。最终剩余 $0.010\\ \\mathrm{mol}$ $\\mathrm{HCO_3^-}$，生成 $0.010\\ \\mathrm{mol}$ $\\mathrm{CO_2}$。按实际反应量之比配平，得到 $\\mathrm{2CO_3^{2-}+3H^+=HCO_3^-+CO_2\\uparrow+H_2O}$。",
+          "requiresReasoning": false
+        },
+        "topic": "“以少定多”法书写离子方程式",
+        "refs": 2
+      },
+      {
+        "ms": 75112,
+        "title": "不同情境下的微粒数计算与判断",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "设 $N_{\\mathrm A}$ 为阿伏加德罗常数的值。下列有关微粒数的说法正确的是（　　）\n\n已知相对原子质量：$\\mathrm{H}$—1，$\\mathrm{O}$—16，$\\mathrm{Na}$—23，$\\mathrm{Mg}$—24。",
+          "options": [
+            "标准状况下，$2.24\\ \\mathrm{L}$ 氖气中含有的氖原子数约为 $0.20N_{\\mathrm A}$",
+            "$3.9\\ \\mathrm{g}$ $\\mathrm{Na_2O_2}$ 固体中含有的阴离子数为 $0.10N_{\\mathrm A}$",
+            "$2.4\\ \\mathrm{g}$ 镁与足量稀盐酸完全反应，转移的电子数为 $1.0N_{\\mathrm A}$",
+            "$40.0\\ \\mathrm{g}$ 溶质质量分数为 $10.0\\%$ 的 $\\mathrm{NaOH}$ 水溶液中含有的氧原子总数为 $2.1N_{\\mathrm A}$"
+          ],
+          "answer": "D",
+          "solution": "【选项A】氖是单原子气体，氖原子的物质的量约为 $\\dfrac{2.24\\ \\mathrm{L}}{22.4\\ \\mathrm{L\\cdot mol^{-1}}}=0.10\\ \\mathrm{mol}$，原子数约为 $0.10N_{\\mathrm A}$。\n【选项B】$n(\\mathrm{Na_2O_2})=\\dfrac{3.9\\ \\mathrm{g}}{78\\ \\mathrm{g\\cdot mol^{-1}}}=0.050\\ \\mathrm{mol}$。每个 $\\mathrm{Na_2O_2}$ 化学式单位含有一个过氧根离子 $\\mathrm{O_2^{2-}}$，故阴离子数为 $0.050N_{\\mathrm A}$。\n【选项D】溶液中 $m(\\mathrm{NaOH})=40.0\\ \\mathrm{g}\\times10.0\\%=4.0\\ \\mathrm{g}$，$m(\\mathrm{H_2O})=36.0\\ \\mathrm{g}$。溶质和溶剂均含氧原子，氧原子的总物质的量为 $\\dfrac{4.0}{40}\\ \\mathrm{mol}+\\dfrac{36.0}{18}\\ \\mathrm{mol}=2.1\\ \\mathrm{mol}$，故氧原子总数为 $2.1N_{\\mathrm A}$。\n【选项C】反应的离子方程式为 $\\mathrm{Mg+2H^+=Mg^{2+}+H_2\\uparrow}$。每个镁原子失去两个电子，转移电子的物质的量为 $\\dfrac{2.4}{24}\\times2\\ \\mathrm{mol}=0.20\\ \\mathrm{mol}$，故转移的电子数为 $0.20N_{\\mathrm A}$。",
+          "requiresReasoning": false
+        },
+        "topic": "阿伏加德罗常数与粒子数判断的六个角度",
+        "refs": 2
+      },
+      {
+        "ms": 116644,
+        "title": "6. 混合气体中的原子总数",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "设 $N_{\\mathrm A}$ 为阿伏加德罗常数的值。标准状况下，由氖气和氮气组成的混合气体的体积为 $6.72\\ \\mathrm{L}$，质量为 $7.6\\ \\mathrm{g}$。该混合气体中含有的原子总数为（　　）\n\n已知相对原子质量：$\\mathrm{Ne}$—20，$\\mathrm{N}$—14。标准状况下气体摩尔体积取 $22.4\\ \\mathrm{L\\cdot mol^{-1}}$。",
+          "options": [
+            "$0.30N_{\\mathrm A}$",
+            "$0.40N_{\\mathrm A}$",
+            "$0.50N_{\\mathrm A}$",
+            "$0.60N_{\\mathrm A}$"
+          ],
+          "answer": "C",
+          "solution": "混合气体的总物质的量为 $\\dfrac{6.72}{22.4}\\ \\mathrm{mol}=0.30\\ \\mathrm{mol}$。设氖气和氮气的物质的量分别为 $x\\ \\mathrm{mol}$、$y\\ \\mathrm{mol}$，则 $x+y=0.30$，$20x+28y=7.6$，解得 $x=0.10$，$y=0.20$。氖气为单原子气体，每个氮气分子含有2个氮原子，故原子总数为 $(0.10+2\\times0.20)N_{\\mathrm A}=0.50N_{\\mathrm A}$。故选【选项C】。",
+          "requiresReasoning": false
+        },
+        "topic": "阿伏加德罗常数与粒子数判断的六个角度",
+        "refs": 2
+      },
+      {
+        "ms": 122029,
+        "title": "7. 过氧化钠中的阴离子与电子数",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "设 $N_{\\mathrm A}$ 为阿伏加德罗常数的值。某份纯净的 $\\mathrm{Na_2O_2}$ 固体中含有 $0.20N_{\\mathrm A}$ 个钠离子，则该固体中阴离子的数目和所有阴离子所含电子的总数分别为（　　）\n\n已知氧元素的原子序数为8。",
+          "options": [
+            "$0.10N_{\\mathrm A}$、$1.80N_{\\mathrm A}$",
+            "$0.10N_{\\mathrm A}$、$1.60N_{\\mathrm A}$",
+            "$0.20N_{\\mathrm A}$、$1.80N_{\\mathrm A}$",
+            "$0.20N_{\\mathrm A}$、$2.00N_{\\mathrm A}$"
+          ],
+          "answer": "A",
+          "solution": "$\\mathrm{Na_2O_2}$ 由 $\\mathrm{Na^+}$ 和 $\\mathrm{O_2^{2-}}$ 构成，二者的数目之比为 $2:1$，故阴离子数为 $0.20N_{\\mathrm A}\\div2=0.10N_{\\mathrm A}$。每个 $\\mathrm{O_2^{2-}}$ 含有 $2\\times8+2=18$ 个电子，所有阴离子所含电子的总数为 $0.10N_{\\mathrm A}\\times18=1.80N_{\\mathrm A}$。注意一个过氧根离子应作为一个整体计数。故选【选项A】。",
+          "requiresReasoning": false
+        },
+        "topic": "阿伏加德罗常数与粒子数判断的六个角度",
+        "refs": 2
+      },
+      {
+        "ms": 131424,
+        "title": "8. 溶液稀释、取样与反应后的粒子数",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "设 $N_{\\mathrm A}$ 为阿伏加德罗常数的值。将 $100\\ \\mathrm{mL}$ $0.20\\ \\mathrm{mol\\cdot L^{-1}}$ 的 $\\mathrm{K_2SO_4}$ 溶液加水稀释至 $250\\ \\mathrm{mL}$，混合均匀后取出 $50\\ \\mathrm{mL}$，向其中加入 $30\\ \\mathrm{mL}$ $0.10\\ \\mathrm{mol\\cdot L^{-1}}$ 的 $\\mathrm{BaCl_2}$ 溶液。充分反应后过滤，忽略沉淀的溶解、离子的水解及过滤时溶液的损失。下列关于所得滤液的说法正确的是（　　）",
+          "options": [
+            "含有的 $\\mathrm{K^+}$ 数目为 $0.040N_{\\mathrm A}$",
+            "含有的 $\\mathrm{SO_4^{2-}}$ 数目为 $0.0010N_{\\mathrm A}$",
+            "含有的氧原子总数为 $0.0040N_{\\mathrm A}$",
+            "含有的 $\\mathrm{Cl^-}$ 数目为 $0.0030N_{\\mathrm A}$"
+          ],
+          "answer": "B",
+          "solution": "取出的溶液中，$n(\\mathrm{K_2SO_4})=0.100\\times0.20\\times\\dfrac{50}{250}\\ \\mathrm{mol}=0.0040\\ \\mathrm{mol}$，加入的 $n(\\mathrm{BaCl_2})=0.030\\times0.10\\ \\mathrm{mol}=0.0030\\ \\mathrm{mol}$。\n反应的离子方程式为 $\\mathrm{Ba^{2+}+SO_4^{2-}=BaSO_4\\downarrow}$。\n【选项A】$\\mathrm{K^+}$ 不参与反应，其数目为 $2\\times0.0040N_{\\mathrm A}=0.0080N_{\\mathrm A}$，错误。\n【选项D】$\\mathrm{Cl^-}$ 的数目为 $2\\times0.0030N_{\\mathrm A}=0.0060N_{\\mathrm A}$，错误。\n【选项C】统计滤液中的氧原子时还须计入水中的氧原子，氧原子总数大于 $0.0040N_{\\mathrm A}$，错误。\n【选项B】$\\mathrm{Ba^{2+}}$ 完全反应，剩余 $\\mathrm{SO_4^{2-}}$ 的数目为 $(0.0040-0.0030)N_{\\mathrm A}=0.0010N_{\\mathrm A}$，正确。",
+          "requiresReasoning": false
+        },
+        "topic": "阿伏加德罗常数与粒子数判断的六个角度",
+        "refs": 2
+      },
+      {
+        "ms": 155364,
+        "title": "9. 不同用量下碳酸氢钙与氢氧化钠的反应",
+        "question": {
+          "kind": "解答题",
+          "mode": "text",
+          "level": "中等",
+          "requiresReasoning": true,
+          "prompt": "取三份相同的 $\\mathrm{Ca(HCO_3)_2}$ 溶液，分别置于甲、乙、丙三支试管中，每份溶液均含 $2.0\\ \\mathrm{mmol}$ $\\mathrm{Ca(HCO_3)_2}$。向三支试管中分别加入 $0.10\\ \\mathrm{mol\\cdot L^{-1}}$ 的 $\\mathrm{NaOH}$ 溶液 $10.0\\ \\mathrm{mL}$、$30.0\\ \\mathrm{mL}$、$50.0\\ \\mathrm{mL}$，充分反应。忽略沉淀的溶解及空气中 $\\mathrm{CO_2}$ 的影响。\n\n（1）写出甲试管中发生反应的离子方程式，并计算生成沉淀的物质的量。\n\n（2）写出乙试管中整个反应过程的总离子方程式，并计算反应后溶液中剩余 $\\mathrm{HCO_3^-}$ 和生成的可溶性 $\\mathrm{CO_3^{2-}}$ 的物质的量。\n\n（3）写出丙试管中发生反应的离子方程式，判断乙、丙两支试管中生成的沉淀质量是否相等。\n\n请写出必要的计算过程，并说明各离子方程式中化学计量数的确定依据。",
+          "answer": "（1）$\\mathrm{Ca^{2+}+HCO_3^-+OH^-=CaCO_3\\downarrow+H_2O}$。生成沉淀的物质的量为 $1.0\\ \\mathrm{mmol}$。\n（2）$\\mathrm{2Ca^{2+}+3HCO_3^-+3OH^-=2CaCO_3\\downarrow+CO_3^{2-}+3H_2O}$。剩余 $\\mathrm{HCO_3^-}$ 的物质的量为 $1.0\\ \\mathrm{mmol}$，生成的可溶性 $\\mathrm{CO_3^{2-}}$ 的物质的量为 $1.0\\ \\mathrm{mmol}$。\n（3）$\\mathrm{Ca^{2+}+2HCO_3^-+2OH^-=CaCO_3\\downarrow+CO_3^{2-}+2H_2O}$。乙、丙两支试管中生成的沉淀质量相等，因为两者均生成 $2.0\\ \\mathrm{mmol}$ $\\mathrm{CaCO_3}$。",
+          "solution": "每份溶液中，$n(\\mathrm{Ca^{2+}})=2.0\\ \\mathrm{mmol}$，$n(\\mathrm{HCO_3^-})=4.0\\ \\mathrm{mmol}$。甲、乙、丙三支试管中加入的 $\\mathrm{OH^-}$ 的物质的量分别为 $1.0\\ \\mathrm{mmol}$、$3.0\\ \\mathrm{mmol}$、$5.0\\ \\mathrm{mmol}$。\n反应涉及 $\\mathrm{HCO_3^-+OH^-=CO_3^{2-}+H_2O}$ 和 $\\mathrm{Ca^{2+}+CO_3^{2-}=CaCO_3\\downarrow}$。\n（1）甲中 $\\mathrm{OH^-}$ 不足，$1.0\\ \\mathrm{mmol}$ $\\mathrm{OH^-}$ 转化等物质的量的 $\\mathrm{HCO_3^-}$，生成的 $\\mathrm{CO_3^{2-}}$ 全部与 $\\mathrm{Ca^{2+}}$ 结合。因此三种反应离子的消耗量之比为 $1:1:1$，离子方程式为 $\\mathrm{Ca^{2+}+HCO_3^-+OH^-=CaCO_3\\downarrow+H_2O}$，生成 $1.0\\ \\mathrm{mmol}$ 沉淀。\n（2）乙中 $3.0\\ \\mathrm{mmol}$ $\\mathrm{OH^-}$ 可使 $3.0\\ \\mathrm{mmol}$ $\\mathrm{HCO_3^-}$ 转化为 $\\mathrm{CO_3^{2-}}$，但只有 $2.0\\ \\mathrm{mmol}$ $\\mathrm{Ca^{2+}}$ 可参与沉淀反应。故总离子方程式为 $\\mathrm{2Ca^{2+}+3HCO_3^-+3OH^-=2CaCO_3\\downarrow+CO_3^{2-}+3H_2O}$。剩余 $n(\\mathrm{HCO_3^-})=(4.0-3.0)\\ \\mathrm{mmol}=1.0\\ \\mathrm{mmol}$，溶液中 $n(\\mathrm{CO_3^{2-}})=(3.0-2.0)\\ \\mathrm{mmol}=1.0\\ \\mathrm{mmol}$。\n（3）丙中 $\\mathrm{NaOH}$ 过量，$4.0\\ \\mathrm{mmol}$ $\\mathrm{HCO_3^-}$ 全部转化为 $\\mathrm{CO_3^{2-}}$，其中 $2.0\\ \\mathrm{mmol}$ 形成沉淀，另有 $2.0\\ \\mathrm{mmol}$ 留在溶液中。按最简整数比写出离子方程式：$\\mathrm{Ca^{2+}+2HCO_3^-+2OH^-=CaCO_3\\downarrow+CO_3^{2-}+2H_2O}$。乙、丙中 $\\mathrm{Ca^{2+}}$ 均恰好全部形成沉淀，故沉淀质量相等。"
+        },
+        "topic": "“以少定多”法书写离子方程式",
+        "refs": 2
+      },
+      {
+        "ms": 178215,
+        "title": "10. 金属置换反应中的粒子数与电子数",
+        "question": {
+          "kind": "解答题",
+          "mode": "text",
+          "level": "中等",
+          "requiresReasoning": true,
+          "prompt": "向 $100\\ \\mathrm{mL}$ $0.70\\ \\mathrm{mol\\cdot L^{-1}}$ 的 $\\mathrm{CuSO_4}$ 溶液中加入 $2.8\\ \\mathrm{g}$ 铁粉，充分反应后过滤。忽略离子的水解、空气中氧气的影响及过滤时溶液的损失。设 $N_{\\mathrm A}$ 为阿伏加德罗常数的值。\n\n已知相对原子质量：$\\mathrm{Fe}$—56，$\\mathrm{Cu}$—64；原子序数：$\\mathrm{Fe}$—26，$\\mathrm{Cu}$—29。\n\n（1）写出反应的离子方程式，判断哪种反应物过量，并计算所得固体的质量。\n\n（2）计算反应过程中转移的电子数和滤液中剩余 $\\mathrm{Cu^{2+}}$ 的数目。\n\n（3）计算滤液中所有金属阳离子所含电子的总数，并与反应前原溶液中所有金属阳离子所含电子的总数比较，说明发生变化的原因。\n\n请写出必要的计算过程和理由，粒子数均用含 $N_{\\mathrm A}$ 的式子表示。",
+          "answer": "（1）$\\mathrm{Fe+Cu^{2+}=Fe^{2+}+Cu}$。$\\mathrm{CuSO_4}$ 过量，所得固体为铜，质量为 $3.2\\ \\mathrm{g}$。\n（2）转移的电子数为 $0.10N_{\\mathrm A}$，剩余 $\\mathrm{Cu^{2+}}$ 的数目为 $0.020N_{\\mathrm A}$。\n（3）反应后金属阳离子所含电子的总数为 $1.74N_{\\mathrm A}$，反应前为 $1.89N_{\\mathrm A}$，减少了 $0.15N_{\\mathrm A}$。原因是每消耗一个含27个电子的 $\\mathrm{Cu^{2+}}$，溶液中就生成一个含24个电子的 $\\mathrm{Fe^{2+}}$。",
+          "solution": "（1）反应的离子方程式为 $\\mathrm{Fe+Cu^{2+}=Fe^{2+}+Cu}$。\n$n(\\mathrm{Fe})=\\dfrac{2.8}{56}\\ \\mathrm{mol}=0.050\\ \\mathrm{mol}$，$n(\\mathrm{Cu^{2+}})=0.100\\times0.70\\ \\mathrm{mol}=0.070\\ \\mathrm{mol}$。由离子方程式可知，铁与铜离子按 $1:1$ 反应，故铁完全反应，$\\mathrm{CuSO_4}$ 过量。所得固体为铜，$m(\\mathrm{Cu})=0.050\\times64\\ \\mathrm{g}=3.2\\ \\mathrm{g}$。\n（2）铁元素的化合价由0升至 $+2$，每个铁原子失去2个电子，故转移的电子数为 $0.050\\times2N_{\\mathrm A}=0.10N_{\\mathrm A}$。剩余 $\\mathrm{Cu^{2+}}$ 的数目为 $(0.070-0.050)N_{\\mathrm A}=0.020N_{\\mathrm A}$。\n（3）每个 $\\mathrm{Fe^{2+}}$ 含有 $26-2=24$ 个电子，每个 $\\mathrm{Cu^{2+}}$ 含有 $29-2=27$ 个电子。反应后滤液中含有 $0.050\\ \\mathrm{mol}$ $\\mathrm{Fe^{2+}}$ 和 $0.020\\ \\mathrm{mol}$ $\\mathrm{Cu^{2+}}$，故金属阳离子所含电子总数为 $(0.050\\times24+0.020\\times27)N_{\\mathrm A}=1.74N_{\\mathrm A}$。反应前金属阳离子所含电子总数为 $0.070\\times27N_{\\mathrm A}=1.89N_{\\mathrm A}$。两者相差 $0.15N_{\\mathrm A}$。反应前后金属阳离子总数不变，但等量的 $\\mathrm{Cu^{2+}}$ 被所含电子数较少的 $\\mathrm{Fe^{2+}}$ 替代。金属阳离子所含电子总数的变化量不能等同于反应中转移的电子数。"
+        },
+        "topic": "阿伏加德罗常数与粒子数判断的六个角度",
+        "refs": 2
+      }
+    ]
+  },
+  "PL": {
+    "request": "按指定资料命题，单选均为四选一，解答题请列式并写出完整推导过程，解析需说明物理依据，不用作图。",
+    "items": [
+      {
+        "ms": 39138,
+        "title": "驾驶员的反应时间",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "一辆汽车以 $72\\,\\mathrm{km/h}$ 的速度沿平直公路匀速行驶，驾驶员发现正前方 $61\\,\\mathrm{m}$ 处有一个静止的障碍物。驾驶员在反应时间内保持原速度行驶，随后立即刹车，汽车以大小为 $5\\,\\mathrm{m/s^2}$ 的恒定加速度减速直至停止。若要求汽车停下时与障碍物的距离至少为 $5\\,\\mathrm{m}$，则驾驶员的反应时间最多为（　　）",
+          "options": [
+            "$0.55\\,\\mathrm{s}$",
+            "$2.80\\,\\mathrm{s}$",
+            "$1.05\\,\\mathrm{s}$",
+            "$0.80\\,\\mathrm{s}$"
+          ],
+          "answer": "D",
+          "solution": "汽车的初速度为 $v_0=72\\,\\mathrm{km/h}=20\\,\\mathrm{m/s}$。取汽车初速度方向为正方向，刹车时的加速度为 $a=-5\\,\\mathrm{m/s^2}$。根据匀变速直线运动的速度与位移关系 $0-v_0^2=2as_2$，得制动距离 $s_2=-\\frac{v_0^2}{2a}=40\\,\\mathrm{m}$。设驾驶员的反应时间为 $t$，反应距离为 $s_1=v_0t$。由安全距离要求可知 $s_1+s_2\\leqslant 61\\,\\mathrm{m}-5\\,\\mathrm{m}$，解得 $t\\leqslant\\frac{61-5-40}{20}\\,\\mathrm{s}=0.80\\,\\mathrm{s}$，故选【选项D】。",
+          "requiresReasoning": false
+        },
+        "topic": "刹车距离",
+        "refs": 2
+      },
+      {
+        "ms": 46649,
+        "title": "刹车后指定时间内的位移",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "一辆汽车在平直道路上以 $18\\,\\mathrm{m/s}$ 的速度行驶，驾驶员开始刹车后，汽车以大小为 $4.5\\,\\mathrm{m/s^2}$ 的恒定加速度做匀减速直线运动，停下后保持静止。从开始刹车时计时，汽车在第 $2\\,\\mathrm{s}$ 末至第 $6\\,\\mathrm{s}$ 末这段时间内通过的距离为（　　）",
+          "options": [
+            "$0\\,\\mathrm{m}$",
+            "$9\\,\\mathrm{m}$",
+            "$36\\,\\mathrm{m}$",
+            "$18\\,\\mathrm{m}$"
+          ],
+          "answer": "B",
+          "solution": "取汽车初速度方向为正方向，由 $v=v_0+at$ 得汽车从开始刹车到停止所需的时间为 $t_0=\\frac{0-18}{-4.5}\\,\\mathrm{s}=4\\,\\mathrm{s}$。因此第 $4\\,\\mathrm{s}$ 末至第 $6\\,\\mathrm{s}$ 末汽车保持静止。第 $2\\,\\mathrm{s}$ 末汽车的速度为 $v_2=(18-4.5\\times2)\\,\\mathrm{m/s}=9\\,\\mathrm{m/s}$。根据匀变速直线运动的平均速度公式，所求距离为 $s=\\frac{v_2+0}{2}(t_0-2\\,\\mathrm{s})=\\frac{9+0}{2}\\times(4-2)\\,\\mathrm{m}=9\\,\\mathrm{m}$，故选【选项B】。",
+          "requiresReasoning": false
+        },
+        "topic": "刹车距离",
+        "refs": 2
+      },
+      {
+        "ms": 54332,
+        "title": "两次制动的停车位置",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "在某汽车制动性能测试中，同一辆汽车先后两次沿同一平直道路向相同方向行驶，并在经过同一标志线时立即开始刹车。第一次开始刹车时的速度为 $12\\,\\mathrm{m/s}$，汽车停在标志线前方 $16\\,\\mathrm{m}$ 处；第二次开始刹车时的速度为 $18\\,\\mathrm{m/s}$。已知两次刹车过程中汽车均做匀减速直线运动，且加速度相同。则第二次停车位置比第一次停车位置向前移动了（　　）",
+          "options": [
+            "$24\\,\\mathrm{m}$",
+            "$8\\,\\mathrm{m}$",
+            "$20\\,\\mathrm{m}$",
+            "$36\\,\\mathrm{m}$"
+          ],
+          "answer": "C",
+          "solution": "设两次刹车时的加速度大小均为 $a_0$，制动距离分别为 $s_1$、$s_2$。根据速度与位移的关系，有 $0-v_1^2=-2a_0s_1$，$0-v_2^2=-2a_0s_2$。两式相除得 $\\frac{s_2}{s_1}=\\frac{v_2^2}{v_1^2}$，即加速度相同时，制动距离与初速度的平方成正比。因此 $s_2=16\\times\\left(\\frac{18}{12}\\right)^2\\,\\mathrm{m}=36\\,\\mathrm{m}$。两次停车位置之间的距离为 $\\Delta s=s_2-s_1=(36-16)\\,\\mathrm{m}=20\\,\\mathrm{m}$，故选【选项C】。",
+          "requiresReasoning": false
+        },
+        "topic": "刹车距离",
+        "refs": 2
+      },
+      {
+        "ms": 62850,
+        "title": "试验车最迟制动的位置",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "某汽车试验场有一条长为 $1200\\,\\mathrm{m}$ 的平直测试道。一辆试验车从测试道起点由静止开始，以 $2.5\\,\\mathrm{m/s^2}$ 的加速度做匀加速直线运动，随后立即改为以大小为 $5.0\\,\\mathrm{m/s^2}$ 的加速度做匀减速直线运动直至停止。不计加速与减速过程之间的转换时间。为保证试验车不驶出测试道，开始制动的位置距测试道起点最远为（　　）",
+          "options": [
+            "$800\\,\\mathrm{m}$",
+            "$600\\,\\mathrm{m}$",
+            "$400\\,\\mathrm{m}$",
+            "$1000\\,\\mathrm{m}$"
+          ],
+          "answer": "A",
+          "solution": "设试验车加速行驶的距离为 $s_1$，制动距离为 $s_2$，开始制动时的速度为 $v$。取试验车行驶方向为正方向，根据速度与位移的关系，加速阶段有 $v^2=2a_1s_1$，减速阶段有 $0-v^2=-2a_2s_2$，其中 $a_1=2.5\\,\\mathrm{m/s^2}$，$a_2=5.0\\,\\mathrm{m/s^2}$。联立得 $s_2=\\frac{a_1}{a_2}s_1=\\frac{1}{2}s_1$。为保证试验车不驶出测试道，应满足 $s_1+s_2\\leqslant1200\\,\\mathrm{m}$，即 $\\frac{3}{2}s_1\\leqslant1200\\,\\mathrm{m}$，解得 $s_1\\leqslant800\\,\\mathrm{m}$。因此最远可在距起点 $800\\,\\mathrm{m}$ 处开始制动，故选【选项A】。",
+          "requiresReasoning": false
+        },
+        "topic": "刹车距离",
+        "refs": 2
+      },
+      {
+        "ms": 70731,
+        "title": "固定斜杆对小球的作用力",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "一根直杆的下端固定在水平地面上，杆从下端向右上方倾斜，上端与一个小球固定连接。另有一根水平细绳，一端系在小球上，另一端固定在小球右侧的竖直墙壁上。细绳处于绷紧状态且拉力不为零，整个装置保持静止。小球仅受到重力、细绳的拉力和杆的作用力。则杆对小球的作用力方向为（　　）",
+          "options": [
+            "沿杆斜向右上方",
+            "斜向左上方",
+            "竖直向上",
+            "沿杆斜向左下方"
+          ],
+          "answer": "B",
+          "solution": "细绳只能沿绳的方向拉物体，因此细绳对小球的拉力水平向右，小球所受重力竖直向下。小球保持静止，所受合力为零。杆对小球的作用力必须具有水平向左的分量以平衡细绳的拉力，同时具有竖直向上的分量以平衡重力，因此其方向斜向左上方。由于杆的下端固定且上端与小球固定连接，杆的作用力不一定沿杆的方向，故选【选项B】。",
+          "requiresReasoning": false
+        },
+        "topic": "弹力的方向",
+        "refs": 2
+      },
+      {
+        "ms": 131664,
+        "title": "大小球接触时的弹力",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "半径不同的两个光滑实心球 $A$、$B$ 放在光滑水平地面上，球 $A$ 的半径大于球 $B$ 的半径。球 $A$ 位于球 $B$ 的左侧，且紧靠光滑竖直墙壁。现对球 $B$ 施加一个水平向左、作用线通过球心的恒力，使两球相互挤压并保持静止。已知两球均未离开地面，则下列说法正确的是（　　）",
+          "options": [
+            "球 $A$ 对球 $B$ 的弹力水平向右",
+            "球 $A$ 对球 $B$ 的弹力斜向右上方",
+            "地面对球 $B$ 的支持力大于球 $B$ 的重力",
+            "地面对球 $A$ 的支持力大于球 $A$ 的重力"
+          ],
+          "answer": "C",
+          "solution": "两光滑球之间的弹力沿球心连线。由于球 $A$ 的半径较大，其球心位于球 $B$ 球心的左上方，因此球 $A$ 对球 $B$ 的弹力斜向右下方，【选项A】【选项B】错误。设该弹力的竖直分力大小为 $F_y$，根据竖直方向的受力平衡，地面对球 $B$ 的支持力为 $N_B=G_B+F_y>G_B$，【选项C】正确。球 $B$ 对球 $A$ 的弹力斜向左上方，故 $N_A=G_A-F_y<G_A$，【选项D】错误。",
+          "requiresReasoning": false
+        },
+        "topic": "弹力的方向",
+        "refs": 2
+      },
+      {
+        "ms": 138797,
+        "title": "圆弧形轨道上的压力方向",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "一条固定在竖直平面内的光滑圆弧形轨道开口向上，圆心为 $O$。一个可视为质点的小滑块沿轨道内侧运动，经过轨道最低点右侧的 $P$ 点时，滑块仍与轨道相互挤压。已知从 $O$ 指向 $P$ 的方向与竖直向下的方向成 $30^\\circ$ 角，此时滑块正沿轨道向右上方运动。则滑块对轨道的压力方向为（　　）",
+          "options": [
+            "斜向右下方，与竖直向下的方向成 $30^\\circ$ 角",
+            "斜向左上方，与竖直向上的方向成 $30^\\circ$ 角",
+            "斜向右上方，与水平向右的方向成 $30^\\circ$ 角",
+            "竖直向下"
+          ],
+          "answer": "A",
+          "solution": "接触面之间的压力和支持力均沿接触处的法线方向。圆弧形轨道在 $P$ 点的法线沿半径 $OP$，轨道对滑块的支持力由 $P$ 指向 $O$。滑块对轨道的压力与该支持力方向相反，沿 $OP$ 由 $O$ 指向 $P$，即斜向右下方，与竖直向下的方向成 $30^\\circ$ 角。弹力方向不能由滑块的运动方向或重力方向直接确定，故【选项A】正确。",
+          "requiresReasoning": false
+        },
+        "topic": "弹力的方向",
+        "refs": 2
+      },
+      {
+        "ms": 145706,
+        "title": "定滑轮所受支撑力的方向",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "一根轻绳跨过一个质量不计、转动无摩擦的光滑定滑轮，滑轮通过固定轴安装在支架上。滑轮左侧的绳段竖直向下，右侧的绳段斜向右下方，与竖直向下的方向成 $60^\\circ$ 角。两绳段均处于绷紧状态，拉力大小相等且不为零，整个装置保持静止。则固定轴对滑轮的作用力方向为（　　）",
+          "options": [
+            "竖直向上",
+            "斜向右上方，与竖直向上的方向成 $30^\\circ$ 角",
+            "斜向左上方，与竖直向上的方向成 $60^\\circ$ 角",
+            "斜向左上方，与竖直向上的方向成 $30^\\circ$ 角"
+          ],
+          "answer": "D",
+          "solution": "绷紧的轻绳沿绳的方向拉滑轮，因此两绳段对滑轮的拉力分别竖直向下和斜向右下方，夹角为 $60^\\circ$。两个拉力大小相等，根据力的平行四边形定则，其合力沿两力夹角的平分线，斜向右下方，与竖直向下的方向成 $30^\\circ$ 角。滑轮质量不计且保持静止，固定轴对滑轮的作用力必须与上述合力等大反向，故其方向斜向左上方，与竖直向上的方向成 $30^\\circ$ 角，【选项D】正确。",
+          "requiresReasoning": false
+        },
+        "topic": "弹力的方向",
+        "refs": 2
+      },
+      {
+        "ms": 165990,
+        "title": "汽车驶入湿滑路面后的制动距离",
+        "question": {
+          "kind": "解答题",
+          "mode": "text",
+          "level": "中等",
+          "requiresReasoning": true,
+          "prompt": "在一次道路制动测试中，一辆汽车以 $72\\,\\mathrm{km/h}$ 的速度沿平直道路行驶，经过一段干燥路面的起点时立即开始刹车。汽车在干燥路面上做匀减速直线运动，经过 $2.0\\,\\mathrm{s}$ 恰好驶完这段长为 $32\\,\\mathrm{m}$ 的干燥路面，随后进入足够长的湿滑路面，继续以大小为 $2.0\\,\\mathrm{m/s^2}$ 的恒定加速度减速直至停止。汽车经过两种路面的交界处时速度不发生突变，停下后保持静止。\n\n（1）求汽车在干燥路面上刹车时的加速度大小及刚进入湿滑路面时的速度大小。\n\n（2）求从开始刹车到第 $9.0\\,\\mathrm{s}$ 末汽车通过的距离。\n\n（3）若整个测试道路均为干燥路面，汽车以相同的初速度开始刹车，且加速度与原测试中干燥路面上的加速度相同，则与这种情况相比，原测试中汽车的刹车距离增加了多少？\n\n请列式并写出完整推导过程，说明所依据的物理规律。",
+          "answer": "（1）加速度大小为 $4.0\\,\\mathrm{m/s^2}$，刚进入湿滑路面时的速度大小为 $12\\,\\mathrm{m/s}$。\n（2）$68\\,\\mathrm{m}$。\n（3）增加了 $18\\,\\mathrm{m}$。",
+          "solution": "（1）取汽车初速度方向为正方向，汽车的初速度为 $v_0=72\\,\\mathrm{km/h}=20\\,\\mathrm{m/s}$。\n\n设汽车在干燥路面上的加速度为 $a_1$，运动时间为 $t_1=2.0\\,\\mathrm{s}$，位移为 $s_1=32\\,\\mathrm{m}$。根据匀变速直线运动的位移公式，有\n\n$s_1=v_0t_1+\\frac12a_1t_1^2$。\n\n解得\n\n$a_1=\\frac{2(s_1-v_0t_1)}{t_1^2}=\\frac{2\\times(32-20\\times2)}{2^2}\\,\\mathrm{m/s^2}=-4.0\\,\\mathrm{m/s^2}$。\n\n负号表示加速度方向与初速度方向相反，故加速度大小为 $4.0\\,\\mathrm{m/s^2}$。\n\n根据速度与时间的关系，汽车刚进入湿滑路面时的速度为\n\n$v_1=v_0+a_1t_1=(20-4.0\\times2.0)\\,\\mathrm{m/s}=12\\,\\mathrm{m/s}$。\n\n（2）汽车在湿滑路面上的加速度为 $a_2=-2.0\\,\\mathrm{m/s^2}$。刹车问题中应先判断汽车实际运动的时间。由 $0=v_1+a_2t_2$，得汽车在湿滑路面上运动至停止所需的时间为\n\n$t_2=\\frac{0-v_1}{a_2}=\\frac{0-12}{-2.0}\\,\\mathrm{s}=6.0\\,\\mathrm{s}$。\n\n从开始刹车到停止的总时间为\n\n$t_0=t_1+t_2=2.0\\,\\mathrm{s}+6.0\\,\\mathrm{s}=8.0\\,\\mathrm{s}$。\n\n由于 $9.0\\,\\mathrm{s}>8.0\\,\\mathrm{s}$，汽车在第 $9.0\\,\\mathrm{s}$ 末已经停止，最后 $1.0\\,\\mathrm{s}$ 内没有发生位移。\n\n根据匀变速直线运动的速度与位移关系，有\n\n$0-v_1^2=2a_2s_2$，\n\n解得汽车在湿滑路面上的刹车距离为\n\n$s_2=\\frac{0-v_1^2}{2a_2}=\\frac{-12^2}{2\\times(-2.0)}\\,\\mathrm{m}=36\\,\\mathrm{m}$。\n\n故从开始刹车到第 $9.0\\,\\mathrm{s}$ 末汽车通过的距离为\n\n$s=s_1+s_2=(32+36)\\,\\mathrm{m}=68\\,\\mathrm{m}$。\n\n（3）若整个道路均为干燥路面，则汽车从开始刹车到停止始终以加速度 $a_1$ 做匀减速直线运动。设此时的刹车距离为 $s'$，根据速度与位移的关系，有\n\n$0-v_0^2=2a_1s'$。\n\n解得\n\n$s'=\\frac{0-v_0^2}{2a_1}=\\frac{-20^2}{2\\times(-4.0)}\\,\\mathrm{m}=50\\,\\mathrm{m}$。\n\n因此原测试中汽车的刹车距离增加了\n\n$\\Delta s=s-s'=(68-50)\\,\\mathrm{m}=18\\,\\mathrm{m}$。"
+        },
+        "topic": "刹车距离",
+        "refs": 2
+      },
+      {
+        "ms": 189594,
+        "title": "改变悬绳位置后轻杆的弹力",
+        "question": {
+          "kind": "解答题",
+          "mode": "text",
+          "level": "中等",
+          "requiresReasoning": true,
+          "prompt": "一个重为 $60\\,\\mathrm{N}$ 的吊灯通过一根竖直轻绳悬挂在小圆环 $B$ 的下方。圆环 $B$ 通过一根水平轻直杆 $AB$ 与左侧竖直墙壁连接，杆的两端均为可自由转动的铰接点。另有一根轻绳 $BC$，一端系在圆环 $B$ 上，另一端固定在墙壁上位于 $A$ 点正上方的 $C$ 点，绳 $BC$ 与水平方向成 $37^\\circ$ 角。圆环质量不计，整个装置保持静止，各连接点均处于同一竖直平面内。\n\n（1）判断轻绳 $BC$ 和轻杆 $AB$ 分别对圆环 $B$ 施加的弹力方向，并求这两个弹力的大小。\n\n（2）现将轻绳 $BC$ 换成另一根轻绳 $BD$，其中 $D$ 点位于 $B$ 点的右上方，绳 $BD$ 与水平方向仍成 $37^\\circ$ 角。杆 $AB$ 仍保持水平，吊灯和圆环的位置不变，装置重新保持静止。求此时轻杆对圆环的弹力大小和方向，并说明轻杆的受力状态发生了怎样的变化。\n\n已知 $\\sin37^\\circ=0.6$，$\\cos37^\\circ=0.8$。请列式并写出完整推导过程，说明判断弹力方向的物理依据。",
+          "answer": "（1）轻绳 $BC$ 对圆环的拉力大小为 $100\\,\\mathrm{N}$，方向沿绳由 $B$ 指向 $C$，即斜向左上方；轻杆对圆环的弹力大小为 $80\\,\\mathrm{N}$，方向水平向右。\n（2）轻杆对圆环的弹力大小为 $80\\,\\mathrm{N}$，方向水平向左。轻杆由受压状态变为受拉状态。",
+          "solution": "（1）吊灯保持静止，根据二力平衡条件，竖直轻绳的拉力大小等于吊灯的重力，即 $T_0=G=60\\,\\mathrm{N}$，因此竖直轻绳对圆环的拉力竖直向下，大小为 $60\\,\\mathrm{N}$。\n\n绷紧的轻绳只能沿绳拉物体，所以绳 $BC$ 对圆环的拉力沿 $BC$ 由 $B$ 指向 $C$，方向斜向左上方。轻杆质量不计，两端均为可自由转动的铰接点，且杆只在两端受力。根据二力平衡条件，杆两端所受的力必须沿杆所在直线，因此杆对圆环的弹力沿水平方向。\n\n设绳 $BC$ 的拉力大小为 $T_1$，杆对圆环的弹力大小为 $F_1$。由于绳 $BC$ 的拉力具有水平向左的分力，为使圆环在水平方向平衡，杆必须对圆环施加水平向右的推力。\n\n圆环处于静止状态，根据共点力的平衡条件，竖直方向有\n\n$T_1\\sin37^\\circ-G=0$，\n\n解得\n\n$T_1=\\frac{G}{\\sin37^\\circ}=\\frac{60}{0.6}\\,\\mathrm{N}=100\\,\\mathrm{N}$。\n\n水平方向有\n\n$F_1-T_1\\cos37^\\circ=0$，\n\n解得\n\n$F_1=T_1\\cos37^\\circ=100\\times0.8\\,\\mathrm{N}=80\\,\\mathrm{N}$。\n\n所以轻绳对圆环的拉力大小为 $100\\,\\mathrm{N}$，方向斜向左上方；轻杆对圆环的弹力大小为 $80\\,\\mathrm{N}$，方向水平向右，此时杆受压。\n\n（2）更换轻绳后，绳 $BD$ 对圆环的拉力沿绳由 $B$ 指向 $D$，方向斜向右上方。由于该拉力具有水平向右的分力，而竖直轻绳没有水平分力，因此轻杆对圆环的弹力必须水平向左，才能使圆环保持平衡。\n\n设绳 $BD$ 的拉力大小为 $T_2$，杆对圆环的弹力大小为 $F_2$。根据竖直方向的平衡条件，有\n\n$T_2\\sin37^\\circ-G=0$，\n\n解得\n\n$T_2=\\frac{G}{\\sin37^\\circ}=\\frac{60}{0.6}\\,\\mathrm{N}=100\\,\\mathrm{N}$。\n\n根据水平方向的平衡条件，有\n\n$T_2\\cos37^\\circ-F_2=0$，\n\n解得\n\n$F_2=T_2\\cos37^\\circ=100\\times0.8\\,\\mathrm{N}=80\\,\\mathrm{N}$。\n\n此时轻杆对圆环施加水平向左的拉力，大小为 $80\\,\\mathrm{N}$。由于杆的左端位于圆环的左侧，杆对圆环的作用由向右推变为向左拉，因此轻杆由受压状态变为受拉状态，弹力大小不变、方向相反。"
+        },
+        "topic": "弹力的方向",
+        "refs": 2
+      }
+    ]
+  },
+  "C": {
+    "request": "出五道四选一。第一题用0.020 mol碳酸氢钙与0.030 mol氢氧化钠溶液充分反应，考查总离子方程式中碳酸氢根、碳酸钙和碳酸根的计量数之比。其他题换不同反应和考法。每题写出总离子方程式并说明理由。",
+    "items": [
+      {
+        "ms": 32925,
+        "title": "碳酸氢钙与氢氧化钠反应的计量数之比",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "向含 $0.020\\ \\mathrm{mol}$ 碳酸氢钙的溶液中加入含 $0.030\\ \\mathrm{mol}$ 氢氧化钠的溶液，充分反应。所得总离子方程式中，$\\mathrm{HCO_3^-}$、$\\mathrm{CaCO_3}$、$\\mathrm{CO_3^{2-}}$ 的化学计量数之比为（　　）",
+          "options": [
+            "$2:1:1$",
+            "$3:1:2$",
+            "$4:2:1$",
+            "$3:2:1$"
+          ],
+          "answer": "D",
+          "solution": "$0.020\\ \\mathrm{mol}$ 碳酸氢钙提供 $0.020\\ \\mathrm{mol}$ $\\mathrm{Ca^{2+}}$ 和 $0.040\\ \\mathrm{mol}$ $\\mathrm{HCO_3^-}$。由于 $\\mathrm{OH^-}$ 不足，只有 $0.030\\ \\mathrm{mol}$ $\\mathrm{HCO_3^-}$ 转化为 $\\mathrm{CO_3^{2-}}$，其中 $0.020\\ \\mathrm{mol}$ 与 $\\mathrm{Ca^{2+}}$ 结合生成沉淀，剩余 $0.010\\ \\mathrm{mol}$。总离子方程式为 $\\mathrm{2Ca^{2+}+3HCO_3^-+3OH^-=2CaCO_3}\\downarrow+\\mathrm{CO_3^{2-}+3H_2O}$。故所求之比为 $3:2:1$。",
+          "requiresReasoning": false
+        },
+        "topic": "“以少定多”法书写离子方程式",
+        "refs": 1
+      },
+      {
+        "ms": 38688,
+        "title": "硫酸氢钠与少量氢氧化钡的反应",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "向足量硫酸氢钠溶液中滴加少量氢氧化钡溶液，充分反应。下列离子方程式能正确表示该反应的是（　　）",
+          "options": [
+            "$\\mathrm{Ba^{2+}+2OH^-+2H^++SO_4^{2-}=BaSO_4}\\downarrow+\\mathrm{2H_2O}$",
+            "$\\mathrm{H^++OH^-=H_2O}$",
+            "$\\mathrm{Ba^{2+}+OH^-+H^++SO_4^{2-}=BaSO_4}\\downarrow+\\mathrm{H_2O}$",
+            "$\\mathrm{Ba^{2+}+SO_4^{2-}=BaSO_4}\\downarrow$"
+          ],
+          "answer": "A",
+          "solution": "氢氧化钡少量，以其化学式确定参加反应的 $\\mathrm{Ba^{2+}}$ 与 $\\mathrm{OH^-}$ 的物质的量之比为 $1:2$。硫酸氢钠足量，能提供足够的 $\\mathrm{H^+}$ 和 $\\mathrm{SO_4^{2-}}$，使 $\\mathrm{Ba^{2+}}$ 完全沉淀、$\\mathrm{OH^-}$ 完全被中和。总离子方程式为 $\\mathrm{Ba^{2+}+2OH^-+2H^++SO_4^{2-}=BaSO_4}\\downarrow+\\mathrm{2H_2O}$。",
+          "requiresReasoning": false
+        },
+        "topic": "“以少定多”法书写离子方程式",
+        "refs": 1
+      },
+      {
+        "ms": 46331,
+        "title": "根据石灰水中沉淀的变化推算气体用量",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "向含 $0.010\\ \\mathrm{mol}$ 氢氧化钙的澄清石灰水中缓慢通入二氧化碳，观察到白色沉淀先增多后减少。当沉淀质量减少至 $0.40\\ \\mathrm{g}$ 时停止通气。假设通入的二氧化碳全部参与反应，$\\mathrm{CaCO_3}$ 的摩尔质量为 $100\\ \\mathrm{g/mol}$，则共通入二氧化碳的物质的量为（　　）",
+          "options": [
+            "$0.004\\ \\mathrm{mol}$",
+            "$0.006\\ \\mathrm{mol}$",
+            "$0.016\\ \\mathrm{mol}$",
+            "$0.020\\ \\mathrm{mol}$"
+          ],
+          "answer": "C",
+          "solution": "沉淀达到最大量时，$0.010\\ \\mathrm{mol}$ 氢氧化钙恰好全部转化为碳酸钙，消耗 $0.010\\ \\mathrm{mol}$ 二氧化碳。最终剩余碳酸钙 $\\frac{0.40}{100}\\ \\mathrm{mol}=0.004\\ \\mathrm{mol}$，说明有 $0.006\\ \\mathrm{mol}$ 碳酸钙继续与等物质的量的二氧化碳反应生成碳酸氢根。因此共通入二氧化碳 $0.010\\ \\mathrm{mol}+0.006\\ \\mathrm{mol}=0.016\\ \\mathrm{mol}$。合并两阶段反应并约去未实际消耗的钙离子，得到总离子方程式：$\\mathrm{2Ca^{2+}+10OH^-+8CO_2=2CaCO_3}\\downarrow+\\mathrm{6HCO_3^-+2H_2O}$。",
+          "requiresReasoning": false
+        },
+        "topic": "“以少定多”法书写离子方程式",
+        "refs": 1
+      },
+      {
+        "ms": 53956,
+        "title": "滴加顺序对碳酸钠与盐酸反应的影响",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "用等浓度、等体积的碳酸钠溶液和稀盐酸进行两组实验，每组所用碳酸钠和氯化氢的物质的量均为 $0.020\\ \\mathrm{mol}$。实验甲：将稀盐酸逐滴加入碳酸钠溶液中；实验乙：将碳酸钠溶液逐滴加入稀盐酸中。两组实验均边滴加边充分搅拌，直至滴完，假设生成的二氧化碳立即全部逸出。甲、乙两组实验产生二氧化碳的物质的量分别为（　　）",
+          "options": [
+            "$0.010\\ \\mathrm{mol}$、$0$",
+            "$0$、$0.010\\ \\mathrm{mol}$",
+            "$0.010\\ \\mathrm{mol}$、$0.010\\ \\mathrm{mol}$",
+            "$0$、$0.020\\ \\mathrm{mol}$"
+          ],
+          "answer": "B",
+          "solution": "实验甲中，逐滴加入的盐酸先与碳酸根反应生成碳酸氢根，二者物质的量相等，恰好全部转化为碳酸氢根，不产生气体。总离子方程式为 $\\mathrm{CO_3^{2-}+H^+=HCO_3^-}$。实验乙中，开始滴入的碳酸钠相对于盐酸少量，直接生成二氧化碳，直至盐酸耗尽。总离子方程式为 $\\mathrm{CO_3^{2-}+2H^+=CO_2}\\uparrow+\\mathrm{H_2O}$。因此产生二氧化碳的物质的量为 $0.020\\ \\mathrm{mol}\\div 2=0.010\\ \\mathrm{mol}$，随后加入的碳酸钠不再反应。",
+          "requiresReasoning": false
+        },
+        "topic": "“以少定多”法书写离子方程式",
+        "refs": 1
+      },
+      {
+        "ms": 60940,
+        "title": "氯气与溴化亚铁反应后的离子判断",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "向含 $0.040\\ \\mathrm{mol}$ 溴化亚铁的溶液中通入 $0.030\\ \\mathrm{mol}$ 氯气，充分反应，氯气全部被吸收。已知氯气优先氧化 $\\mathrm{Fe^{2+}}$，再氧化 $\\mathrm{Br^-}$，不考虑其他副反应。反应后溶液中 $\\mathrm{Fe^{2+}}$ 和 $\\mathrm{Br^-}$ 的物质的量分别为（　　）",
+          "options": [
+            "$0.010\\ \\mathrm{mol}$、$0.080\\ \\mathrm{mol}$",
+            "$0$、$0.040\\ \\mathrm{mol}$",
+            "$0$、$0.060\\ \\mathrm{mol}$",
+            "$0.020\\ \\mathrm{mol}$、$0.040\\ \\mathrm{mol}$"
+          ],
+          "answer": "C",
+          "solution": "$0.040\\ \\mathrm{mol}$ 溴化亚铁提供 $0.040\\ \\mathrm{mol}$ $\\mathrm{Fe^{2+}}$ 和 $0.080\\ \\mathrm{mol}$ $\\mathrm{Br^-}$。将全部 $\\mathrm{Fe^{2+}}$ 氧化为 $\\mathrm{Fe^{3+}}$ 需要 $0.020\\ \\mathrm{mol}$ 氯气，剩余 $0.010\\ \\mathrm{mol}$ 氯气可氧化 $0.020\\ \\mathrm{mol}$ $\\mathrm{Br^-}$。因此 $\\mathrm{Fe^{2+}}$ 无剩余，$\\mathrm{Br^-}$ 剩余 $0.060\\ \\mathrm{mol}$。总离子方程式为 $\\mathrm{4Fe^{2+}+2Br^-+3Cl_2=4Fe^{3+}+Br_2+6Cl^-}$。",
+          "requiresReasoning": false
+        },
+        "topic": "“以少定多”法书写离子方程式",
+        "refs": 1
+      }
+    ]
+  },
+  "M": {
+    "request": "参考指定习题出五道四选一的参数取值范围辨析题。重点考查端点、重根和开区间，给出完整推导过程，注意检验边界。",
+    "items": [
+      {
+        "ms": 34299,
+        "title": "端点异号条件的辨析",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "已知函数 $f(x)=x^2-2x+a$，其中 $a\\in\\mathbb R$。某同学认为，若 $f(x)$ 在开区间 $(-1,2)$ 内恰有一个零点，则由 $f(-1)f(2)<0$ 可得 $-3<a<0$。实际上，满足题意的实数 $a$ 的取值范围是（　　）",
+          "options": [
+            "$(-3,0]\\cup\\{1\\}$",
+            "$[-3,0]\\cup\\{1\\}$",
+            "$(-3,0)$",
+            "$(-3,0]\\cup[1,+\\infty)$"
+          ],
+          "answer": "A",
+          "solution": "将函数配方，得 $f(x)=(x-1)^2+a-1$，其对称轴为 $x=1$，且 $f(-1)=a+3$，$f(1)=a-1$，$f(2)=a$。\n① 当 $a<-3$ 时，$f(-1)<0$，$f(2)<0$。由于抛物线开口向上，区间内的函数值均小于 $0$，故没有零点。\n② 当 $a=-3$ 时，$f(x)=(x+1)(x-3)$，两个零点分别为 $-1$ 和 $3$，均不在开区间 $(-1,2)$ 内，不符合题意。\n③ 当 $-3<a<0$ 时，$f(-1)>0$，$f(1)<0$，$f(2)<0$。函数在 $(-1,1)$ 上单调递减，在 $(1,2)$ 上单调递增，故仅在 $(-1,1)$ 内有一个零点。\n④ 当 $a=0$ 时，$f(x)=x(x-2)$，零点 $2$ 为区间端点，不计入，故区间内恰有一个零点 $0$。\n⑤ 当 $0<a<1$ 时，$f(-1)>0$，$f(1)<0$，$f(2)>0$，故在 $(-1,1)$ 和 $(1,2)$ 内各有一个零点，不符合题意。\n⑥ 当 $a=1$ 时，$f(x)=(x-1)^2$，区间内恰有一个零点 $1$。当 $a>1$ 时，$f(x)>0$，没有零点。\n综上，$a\\in(-3,0]\\cup\\{1\\}$。原解答遗漏了端点为零和区间内有重根的情形。",
+          "requiresReasoning": false
+        },
+        "topic": "函数的应用（二）",
+        "refs": 1
+      },
+      {
+        "ms": 43182,
+        "title": "变化的开区间与零点个数",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "已知函数 $f(x)=x^2-5x+6$，实数 $a>0$。若 $f(x)$ 在开区间 $(a,2a)$ 内恰有一个零点，则 $a$ 的取值范围是（　　）",
+          "options": [
+            "$\\left(1,\\dfrac32\\right)\\cup(2,3)$",
+            "$\\left(1,\\dfrac32\\right]\\cup[2,3)$",
+            "$\\left[1,\\dfrac32\\right)\\cup(2,3]$",
+            "$\\left(1,\\dfrac32\\right]\\cup(2,3]$"
+          ],
+          "answer": "B",
+          "solution": "由 $f(x)=(x-2)(x-3)$，可知函数有两个不同的零点 $2$ 和 $3$。\n要使开区间 $(a,2a)$ 内恰有一个零点，需要分两种情况讨论。\n① 只有零点 $2$ 在区间内。由 $a<2<2a$，得 $1<a<2$。此时 $a<3$，要使零点 $3$ 不在区间内，必须有 $2a\\leqslant3$，即 $a\\leqslant\\dfrac32$。因此 $1<a\\leqslant\\dfrac32$。\n② 只有零点 $3$ 在区间内。由 $a<3<2a$，得 $\\dfrac32<a<3$。此时 $2a>2$，要使零点 $2$ 不在区间内，必须有 $a\\geqslant2$。因此 $2\\leqslant a<3$。\n检验边界：当 $a=1$ 时，区间为 $(1,2)$，没有零点；当 $a=\\dfrac32$ 时，区间为 $\\left(\\dfrac32,3\\right)$，只有零点 $2$；当 $a=2$ 时，区间为 $(2,4)$，只有零点 $3$；当 $a=3$ 时，区间为 $(3,6)$，没有零点。\n综上，$a\\in\\left(1,\\dfrac32\\right]\\cup[2,3)$。注意：零点恰好位于开区间的端点时，该零点不计入区间内的零点个数。",
+          "requiresReasoning": false
+        },
+        "topic": "函数的应用（二）",
+        "refs": 1
+      },
+      {
+        "ms": 56775,
+        "title": "含参数二次项与重根的辨析",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "已知函数 $f(x)=ax^2-(a+2)x+2$，其中 $a\\in\\mathbb R$。若 $f(x)$ 在开区间 $(-1,3)$ 内恰有一个零点，则实数 $a$ 的取值范围是（　　）",
+          "options": [
+            "$\\left[-2,\\dfrac23\\right]$",
+            "$\\left(-2,\\dfrac23\\right)\\cup\\{2\\}$",
+            "$\\left[-2,0\\right)\\cup\\left(0,\\dfrac23\\right]\\cup\\{2\\}$",
+            "$\\left[-2,\\dfrac23\\right]\\cup\\{2\\}$"
+          ],
+          "answer": "D",
+          "solution": "将函数因式分解，得 $f(x)=(x-1)(ax-2)$。无论 $a$ 取何值，$x=1$ 都是区间 $(-1,3)$ 内的一个零点。\n① 当 $a=0$ 时，$f(x)=-2(x-1)$ 为一次函数，只有零点 $1$，符合题意。\n② 当 $a\\ne0$ 时，方程 $f(x)=0$ 的两个根为 $x_1=1$，$x_2=\\dfrac2a$。要使区间内恰有一个零点，必须使 $x_2$ 不在开区间 $(-1,3)$ 内，或者使两个根重合。\n当 $a>0$ 时，$\\dfrac2a>0$，要使其不在区间内，只需 $\\dfrac2a\\geqslant3$，解得 $0<a\\leqslant\\dfrac23$。\n当 $a<0$ 时，$\\dfrac2a<0$，要使其不在区间内，只需 $\\dfrac2a\\leqslant-1$。两边同乘负数 $a$，得 $2\\geqslant-a$，解得 $-2\\leqslant a<0$。\n当两个根重合时，$\\dfrac2a=1$，解得 $a=2$。此时 $f(x)=2(x-1)^2$，恰有一个零点 $1$。\n检验边界：当 $a=-2$ 时，两个根为 $-1$ 和 $1$；当 $a=\\dfrac23$ 时，两个根为 $1$ 和 $3$。两种情况下均只有零点 $1$ 在开区间内，因此两个边界值都应保留。\n综上，$a\\in\\left[-2,\\dfrac23\\right]\\cup\\{2\\}$。",
+          "requiresReasoning": false
+        },
+        "topic": "函数的应用（二）",
+        "refs": 1
+      },
+      {
+        "ms": 70380,
+        "title": "指数函数零点与参数范围",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "已知函数 $f(x)=4^x-2a\\cdot2^x+4$，其中 $a\\in\\mathbb R$。若 $f(x)$ 在开区间 $(0,3)$ 内有两个不同的零点，则实数 $a$ 的取值范围是（　　）",
+          "options": [
+            "$\\left[2,\\dfrac52\\right)$",
+            "$\\left(2,\\dfrac52\\right]$",
+            "$\\left(2,\\dfrac52\\right)$",
+            "$\\left(2,\\dfrac{17}4\\right)$"
+          ],
+          "answer": "C",
+          "solution": "令 $t=2^x$。由于函数 $y=2^x$ 严格单调递增，当 $x\\in(0,3)$ 时，$t\\in(1,8)$，且 $x$ 与 $t$ 一一对应。\n因此，原问题等价于二次函数 $g(t)=t^2-2at+4$ 在 $(1,8)$ 内有两个不同的零点。\n先确定必要条件。设两个零点为 $t_1,t_2$，且 $1<t_1<t_2<8$。由根与系数的关系，得 $t_1t_2=4$。因为两个根均为正数且不相等，所以 $t_1<2<t_2$。于是 $g(2)<0$，即 $8-4a<0$，解得 $a>2$。又因为 $1<t_1<t_2$，所以 $g(1)>0$，即 $5-2a>0$，解得 $a<\\dfrac52$。\n再验证充分性。当 $2<a<\\dfrac52$ 时，$g(1)=5-2a>0$，$g(2)=8-4a<0$，$g(8)=68-16a>0$。由零点存在定理，$g(t)$ 在 $(1,2)$ 和 $(2,8)$ 内各至少有一个零点。又因为 $g(t)$ 是二次函数，所以恰有两个不同的零点。\n检验边界：当 $a=2$ 时，$g(t)=(t-2)^2$，只有一个零点，对应 $x=1$；当 $a=\\dfrac52$ 时，$g(t)=(t-1)(t-4)$，对应 $x=0$ 或 $x=2$，其中 $x=0$ 是开区间的端点，故区间内只有一个零点。两个边界值均应舍去。\n综上，$a\\in\\left(2,\\dfrac52\\right)$。",
+          "requiresReasoning": false
+        },
+        "topic": "函数的应用（二）",
+        "refs": 1
+      },
+      {
+        "ms": 84871,
+        "title": "绝对值函数的零点个数辨析",
+        "question": {
+          "kind": "单选题",
+          "mode": "single",
+          "level": "中等",
+          "prompt": "已知函数 $f(x)=|x^2-4x+3|-a$，其中 $a\\in\\mathbb R$。若 $f(x)$ 在开区间 $(0,3)$ 内恰有一个零点，则实数 $a$ 的取值范围是（　　）",
+          "options": [
+            "$\\{0\\}\\cup(1,3)$",
+            "$\\{0\\}\\cup[1,3)$",
+            "$(1,3)$",
+            "$\\{0\\}\\cup(1,3]$"
+          ],
+          "answer": "A",
+          "solution": "令 $g(x)=|x^2-4x+3|=|(x-1)(x-3)|$，则 $f(x)$ 的零点个数等于函数 $y=g(x)$ 的图象与直线 $y=a$ 在 $0<x<3$ 范围内的交点个数。\n当 $0<x<1$ 时，$g(x)=x^2-4x+3=(x-2)^2-1$，函数严格单调递减，值域为 $(0,3)$。\n当 $1\\leqslant x<3$ 时，$g(x)=-x^2+4x-3=1-(x-2)^2$。函数在 $[1,2]$ 上严格单调递增，在 $[2,3)$ 上严格单调递减，且 $g(1)=0$，$g(2)=1$。\n据此分情况讨论：\n① 当 $a<0$ 时，由于 $g(x)\\geqslant0$，没有零点。\n② 当 $a=0$ 时，方程 $(x-1)(x-3)=0$ 的根为 $1$ 和 $3$。由于 $3$ 是开区间端点，故只有零点 $1$，符合题意。\n③ 当 $0<a<1$ 时，方程 $g(x)=a$ 在 $(0,1)$、$(1,2)$ 和 $(2,3)$ 内各有一个解，共有三个零点，不符合题意。\n④ 当 $a=1$ 时，方程在 $(0,1)$ 内有一个解 $2-\\sqrt2$，在 $[1,3)$ 内有一个解 $2$。虽然 $x=2$ 处直线与函数图象相切，但仍需计为一个零点，故共有两个不同的零点，不符合题意。\n⑤ 当 $1<a<3$ 时，方程仅在 $(0,1)$ 内有一个解，符合题意。\n⑥ 当 $a=3$ 时，$g(0)=3$，但 $0$ 不属于开区间，且区间内恒有 $g(x)<3$，故没有零点。当 $a>3$ 时，同样没有零点。\n综上，$a\\in\\{0\\}\\cup(1,3)$。",
+          "requiresReasoning": false
+        },
+        "topic": "函数的应用（二）",
+        "refs": 1
+      }
+    ]
+  }
+}

@@ -82,12 +82,15 @@ test('a private correction keeps the question, updates evidence and retries, and
 })
 
 test('an excluded solution still makes its retry a repeat and manual reasoning stays separate', async t => {
-  const { client } = await setup(t, () => ({
-    ask: () => JSON.stringify({ ...problem, question: { ...problem.question, prompt: '一加一等于几？请说明理由。', answer: 'A' } }),
-  }))
+  // Authored questions may still require working alongside a selected answer.
+  const { client } = await setup(t)
   const learner = client()
-  const study = '/study/' + (await learner('/me')).spaces[0].id
-  const { item } = await learner(study, { config: { source: 'generate', count: 1 } })
+  const space = (await learner('/me')).spaces[0].id
+  const material = await learner('/spaces/' + space + '/materials', {
+    ...problem, question: { ...problem.question, prompt: '一加一等于几？请说明理由。', answer: 'A' },
+  })
+  const study = '/study/' + space
+  const { item } = await learner(study, { config: { count: 1 }, materialId: material.id })
   const graded = await answer(learner, item)
   const path = '/items/' + item.id
   const changed = await learner(path + '/correction', {

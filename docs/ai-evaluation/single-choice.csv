@@ -1,0 +1,9 @@
+run,slots,images,retry,duration_ms,first_delta_ms,model,effort,service_tier,input,cached,output,reasoning,total
+CK,1..5,0,0,52738,23826,gpt-6.3-astra,high,default,5111,0,2524,529,7635
+CK,6..10,0,0,50647,24882,gpt-6.3-astra,high,default,5566,0,2397,497,7963
+KC,1..5,0,0,75050,32619,gpt-6.3-astra,high,default,5101,0,3624,765,8725
+KC,6..10,0,0,103104,36113,gpt-6.3-astra,high,default,5544,0,5004,862,10548
+PL,1..5,2,0,70638,32056,gpt-6.3-astra,high,default,5895,0,2911,638,8806
+PL,6..10,2,0,118894,52759,gpt-6.3-astra,high,default,6602,0,5021,988,11623
+C,1..5,0,0,60819,27545,gpt-6.3-astra,high,default,3337,0,2932,601,6269
+M,1..5,1,0,84777,24692,gpt-6.3-astra,high,default,4292,0,4068,700,8360

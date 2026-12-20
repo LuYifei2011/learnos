@@ -36,7 +36,7 @@ function correctedGrade(item, decision, correction, config) {
   const { state, question } = item
   const current = { ...question, ...correction.current }
   const assisted = item.result.assisted || item.chat.some(c => !c.after)
-  const verified = correct !== null && !state.handwritten.length && !requiresReasoning(current, config.request) &&
+  const verified = correct !== null && !state.handwritten.length && !requiresReasoning(current, config.request, item.source) &&
     correction.original.result.reasoningValid !== false && item.result.reasoningValid !== false &&
     !item.events.some(event => event.type === 'stroke') && !Object.keys(state.values).length &&
     checkAnswer(current, state.answer) === correct
