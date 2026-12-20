@@ -157,3 +157,50 @@ test('a personalized estimate, two mistakes and a partial assignment lead to a c
   assert.equal(accepted.tasks[1].activity, 'lesson')
   assert.equal(accepted.coach.adjustment, undefined)
 })
+
+test('a four-week strategy informs subsequent days without replacing today or overriding manual preferences', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-20T12:00:00+08:00') })
+  const { user, id, read, save, calls, coach } = await prepare(t, data => data.future ? {
+    review: '需要更多验证', weeks: data.future.map(() => ({ priority: '化学', goal: '复测两个薄弱点' })),
+  } : reply([pick(data.choices.find(c => c.topic === '速度').index)]))
+  const path = '/roadmap/' + id + '/day/coach'
+  const strategy = async (action, draft) => user(path, { ...clock, today: (await read()).today, action: 'strategy-' + action, id: draft?.id })
+  const initial = await read()
+  const preview = await strategy('preview')
+  assert.equal(preview.strategy.future[0].minutes, initial.minutes)
+  assert.doesNotMatch(JSON.stringify(calls[0]), /私密|配平|速度|2026/)
+  const accepted = await strategy('accept', preview.strategy.draft)
+  assert.deepEqual(accepted.plan.tasks, initial.tasks)
+  assert.equal((await read()).coach.week.priority, '化学')
+  const first = await coach(await coach(await read(), 'preview'), 'accept')
+  assert.equal(calls.at(-1).week.priority, '化学')
+  await submit(user, id, 1, 90000)
+  const report = (await strategy('view')).strategy.history.at(-1)
+  assert.equal(report.done, 1)
+  assert.equal(report.hits, 0)
+  assert.equal(first.tasks[0].count, 1)
+  t.mock.timers.tick(86400000)
+  assert.equal((await read()).tasks[0].subject, '化学')
+  await submit(user, id, 2, 120000, 'A')
+  const lastWeek = (await strategy('view')).strategy.history.at(-2)
+  assert.equal(lastWeek.followTotal, 1)
+  assert.equal(lastWeek.followHits, 1)
+  assert.equal((await save(await read(), { priority: '物理' })).tasks[0].subject, '物理')
+  await strategy('clear', accepted.strategy.active)
+  assert.equal((await read()).coach.week, undefined)
+})
+
+test('forecasts share a single budget and credit a shared topic on two exams, stale weekly drafts cannot apply', async t => {
+  const { user, id, read, save } = await prepare(t, data => ({
+    review: '样本不足', weeks: data.future.map(() => ({ priority: '', goal: '先摸底' })),
+  }))
+  const plan = await read()
+  const [a, b, c] = plan.tasks.map(t => t.id)
+  const goals = [[a, b], [a, c]].map((topicIds, i) => ({ id: 'test' + i, name: '考试', date: plan.today, topicIds }))
+  const small = await save(plan, { minutes: 8, weekendMinutes: 8, goals })
+  const path = '/roadmap/' + id + '/day/coach'
+  const { strategy } = await user(path, { ...clock, today: plan.today, action: 'strategy-preview' })
+  assert.deepEqual(strategy.exams.map(g => g.projected), [1, 1])
+  await save(small, { goals: [] })
+  await assert.rejects(user(path, { ...clock, today: plan.today, action: 'strategy-accept', id: strategy.draft.id }), { status: 409 })
+})

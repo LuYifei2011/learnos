@@ -139,3 +139,24 @@
 @container (max-width: 530px) {
   .day-coach { padding-inline: 12px; }
 }
+.coach-history {
+  display: grid;
+  grid-template-columns: auto repeat(3, 1fr);
+  align-items: center;
+  font-variant-numeric: tabular-nums;
+  font-size: var(--type-13);
+  text-align: end;
+}
+.coach-history > div { display: contents; }
+.coach-history span { padding-block: 6px; border-bottom: 1px solid var(--line); }
+.coach-history > span { color: var(--muted); }
+.coach-coverage {
+  height: 6px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--bar);
+  margin-block: 7px;
+  display: grid;
+}
+.coach-coverage div { grid-area: 1 / 1; background: var(--blue); }
+.coach-coverage div:first-child { opacity: .3; }

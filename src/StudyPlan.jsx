@@ -232,6 +232,8 @@ export function StudyPlan({ day, recall, openLessons, diagnose, returnGoal, ...a
   const exams = plan.goals.filter(g => g.days >= 0)
     .map(g => ({ ...settings.goals.find(s => s.id === g.id), ...g })).sort((a, b) => a.days - b.days)
   const done = tasks.filter(t => t.completed === t.count).length
+  const plannedCards = tasks.some(t => t.activity === 'cards')
+  const plannedLessons = tasks.some(t => t.activity === 'lesson')
   const minutes = tasks.reduce((sum, t) => sum + t.minutes, 0)
   function edit(initialGoalId) {
     setEditor({ initialGoalId, version: plan.version, settings })
@@ -246,7 +248,7 @@ export function StudyPlan({ day, recall, openLessons, diagnose, returnGoal, ...a
       <div className="day-head row spread wrap">
         <div className="row wrap">
           <h2 className="row"><CalendarDays size={19} />今日计划</h2>
-          <small>{source && source + ' · '}{rest ? '非工作日' : '工作日'} · 可用 {plan.minutes} 分钟</small>
+          <small>{source && source + ' · '}{rest ? '非工作日' : '工作日'} · {plan.coach?.applied ? '常规' : '可用'} {plan.minutes} 分钟</small>
           {tasks.length > 0 && <small>{done === tasks.length ? '今日任务已完成' : '已完成 ' + done + ' / ' + tasks.length + ' 项'} · 预计 {minutes} 分钟</small>}
         </div>
         <div className="row wrap">
@@ -274,23 +276,23 @@ export function StudyPlan({ day, recall, openLessons, diagnose, returnGoal, ...a
       </div>}
       {lessons && <div className="day-cards row spread wrap">
         <div className="row wrap">
-          <strong>AI 新课</strong>
-          {lessons.next && <span>{lessons.next.subject} · {lessons.next.topic}</span>}
+          <strong>{plannedLessons ? '全部课程' : 'AI 新课'}</strong>
+          {!plannedLessons && lessons.next && <span>{lessons.next.subject} · {lessons.next.topic}</span>}
           {!!lessons.due && <small>到期复测 {lessons.due} 节</small>}
           {!!lessons.active && <small>在学 {lessons.active} 节</small>}
           {lessons.nextDate && <small>下次复测 {lessons.nextDate}</small>}
         </div>
-        <button className="link" onClick={() => openLessons(lessons.next && { id: lessons.next.id })}>
-          {lessons.due ? '去复测' : lessons.active ? '继续上课' : '查看课程'}<ChevronRight />
+        <button className="link" onClick={() => openLessons(plannedLessons ? undefined : lessons.next && { id: lessons.next.id })}>
+          {plannedLessons ? '查看课程' : lessons.due ? '去复测' : lessons.active ? '继续上课' : '查看课程'}<ChevronRight />
         </button>
       </div>}
       {cards && <div className="day-cards row spread wrap">
         <div className="row wrap">
-          <strong>记忆卡片</strong>
+          <strong>{plannedCards ? '全部记忆卡片' : '记忆卡片'}</strong>
           <small>到期 {cards.due} · 新卡 {cards.fresh} · 已自评 {cards.reviewed} 张</small>
           {cards.retryAt && <small>下次重试 {new Date(cards.retryAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}</small>}
         </div>
-        {!!(cards.due || cards.fresh) && <button className="link" onClick={() => recall()}>开始回忆<ChevronRight /></button>}
+        {!!(cards.due || cards.fresh) && <button className="link" onClick={() => recall()}>{plannedCards ? '回忆全部待学卡' : '开始回忆'}<ChevronRight /></button>}
       </div>}
       {diagnostic && <Diagnostic {...diagnostic} {...actions} {...{ diagnose, reload }} close={() => setDiagnostic(null)} />}
       {editor?.week ? <WeekPlanEditor day={day} current={editor.week === 'current'} onClose={() => setEditor(null)} /> :

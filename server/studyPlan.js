@@ -206,7 +206,9 @@ export function initStudyPlan(db, ai, holidays, coach) {
     const byId = new Map(nodes.map(node => [node.id, node]))
     const localOnly = !ai.ready(userId)
     const minutes = dailyMinutes(settings, today, calendar.days)
-    const { tasks, goals } = dailySchedule(nodes, settings, today, now, localOnly, calendar.days, pool)
+    const week = coach.week(userId, spaceId, monday)
+    const rankedSettings = week?.priority && !settings.priority ? { ...settings, priority: week.priority } : settings
+    const { tasks, goals } = dailySchedule(nodes, rankedSettings, today, now, localOnly, calendar.days, pool)
     // Freeze the assignment for the day. A correct answer often removes the
     // very candidate we need to show as completed. Always derive progress live.
     const saved = row?.day === today ? JSON.parse(row.tasks) : []
@@ -256,6 +258,7 @@ export function initStudyPlan(db, ai, holidays, coach) {
     const lessons = lessonOverview(db, userId, spaceId, format, today)
     const plan = { today, minutes, calendar, settings, version, tasks: progress, goals, cards, lessons }
     coach.decorate(userId, spaceId, plan, rebuild, editing, history && dayPace(history, plan, format))
+    plan.coach.week = week
     return { map, plan }
   }
 }

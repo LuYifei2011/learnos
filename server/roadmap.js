@@ -298,7 +298,7 @@ export function roadmap(db, core, userId, spaceId, parentChange, history) {
     }
     const main = topic && point(subject, topic)
     if (!result.skipped) history?.practice({
-      subject, topic: main?.topic || '', kind: question.kind, elapsed: state.elapsed,
+      subject, topic: main?.topic || '', kind: question.kind, level: question.level, elapsed: state.elapsed,
       assisted: row.assisted, result, evidence, repeat,
       ...(history.includeCauses && { attribution: JSON.parse(row.attribution), revision: row.revision }),
     })

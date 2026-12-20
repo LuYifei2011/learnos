@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { scheduleForDate } from '../shared/studyDays.js'
+import { initStrategy, targets } from './studyStrategy.js'
 import { studyRecords } from './studyPace.js'
 import { topicKey } from '../shared/topics.js'
 import { structured } from './tutor.js'
@@ -9,7 +10,7 @@ const prompt =
   'minutes 为今天总分钟数，遵守用户临时缩短时间的要求，不超过 budget。locked 是已开始或已完成的保留任务，不再选择。' +
   '从 choices 按 index 选择互不重复的任务并排序，count 为 1 到 max 的整数，按 unit 分钟一份，reserved 已包含今日作答实际用时和保留任务的剩余预计用时，reserved 加新增用时不超过 minutes。' +
   'teach 新课讲解，continue 续课，retest 课程复测，recall 每份一张记忆卡，其余为练习。兼顾到期任务，连续答错时优先讲解。' +
-  '结合 signal 动态调整，若无新时长要求沿用 previousLimit。' +
+  '结合 week 的阶段目标和 signal 动态调整，手动优先学科与考试范围优先于阶段目标，若无新时长要求沿用 previousLimit。' +
   '结合考试剩余天数、阶段、重点（focus 2 核心，1 重点）、优先学科、先修关系、错因和最近表现，兼顾复测和覆盖面。' +
   'recent 按从新到旧排列，verify 不代表独立答对，suspected 只是待核实线索。why 用一句中文解释每项的依据或练法，最多80字。' +
   '无证据不推断，不承诺分数。所有字段用纯文本，勿在说明中重复题量、分钟数或编号。'
@@ -59,7 +60,8 @@ function context(read, request, format) {
   })
   const reserved = locked.reduce((total, t) => total + (t.activity ? t.minutes : t.minutes * (t.count - t.completed) / t.count), pace.elapsed)
   const data = {
-    request, budget: minutes, previousLimit: applied?.limit, reserved, signal: pace.signal, practiceMinutes: pace.elapsed, priority: scheduleForDate(settings, today).priority,
+    request, week: plan.coach.week, budget: minutes, previousLimit: applied?.limit,
+    reserved, signal: pace.signal, practiceMinutes: pace.elapsed, priority: scheduleForDate(settings, today).priority,
     exams: exams.map(({ days, phase, total, covered, weak, steady }) => ({ days, phase, total, covered, weak, steady })),
     locked: locked.map(({ subject, topic, category, count, completed, minutes }) => ({
       subject, topic, category, count, completed, minutes,
@@ -68,8 +70,8 @@ function context(read, request, format) {
     })),
     choices,
   }
-  // The client receives only a preview. Resolve its indexes again against a
-  // fresh snapshot when accepting, including changes that do not bump version.
+  // Only apply the server-stored proposal against the same inputs. Starting
+  // an exercise or editing its result does not bump the settings version.
   const stamp = createHash('sha256').update(JSON.stringify([today, version, tasks, candidates, { ...data, request: '' }])).digest('hex')
   return { day, data, candidates, locked, stamp, started: !!(attempted.size || locked.length || plan.cards?.reviewed || pace.count ||
     (plan.lessons?.next?.updatedAt && format.format(plan.lessons.next.updatedAt) === today)) }
@@ -81,7 +83,9 @@ function proposal(result, ctx) {
   const summary = line(result.summary, 400)
   check(Number.isInteger(minutes) && minutes > 0 && Array.isArray(items) && items.length <= choices.length,
     'AI 返回的计划时长或任务数量无效。', 502)
-  const limit = Math.min(budget, minutes)
+  const temporary = ctx.data.request.match(/(?:只有|最多|仅有|只学|仅学|限时|不超过)\s*(\d{1,3})\s*分钟/)?.[1]
+  const cap = ctx.data.request.trim() ? Number(temporary) || budget : ctx.data.previousLimit ?? budget
+  const limit = Math.min(budget, minutes, cap)
   let remaining = limit - ctx.data.reserved
   const tasks = []
   const used = new Set()
@@ -98,8 +102,8 @@ function proposal(result, ctx) {
     tasks.push(task)
     remaining -= unit * size
   }
-  check(tasks.length || (ctx.locked.length && remaining < 4), '可用时间内没有合适的新任务，原计划已保留。', 422)
-  return { id: randomUUID(), stamp: ctx.stamp, summary, limit, tasks }
+  check(tasks.length || (ctx.locked.length && !choices.some(c => c.unit <= remaining)), '可用时间内没有合适的新任务，原计划已保留。', 422)
+  return { id: randomUUID(), stamp: ctx.stamp, summary, limit, reserved: ctx.data.reserved, tasks }
 }
 
 export function initCoach(db, ai) {
@@ -110,6 +114,7 @@ export function initCoach(db, ai) {
   )`)
   const get = db.prepare('SELECT data FROM study_coach WHERE userId=? AND spaceId=? AND day=?')
   const put = db.prepare('INSERT OR REPLACE INTO study_coach VALUES(?,?,?,?)')
+  const strategy = initStrategy(db, ai)
   const pending = new Map()
   const load = key => JSON.parse(get.get(...key)?.data || '{}')
   const save = (key, state) => put.run(...key, JSON.stringify(state))
@@ -118,15 +123,18 @@ export function initCoach(db, ai) {
     const key = [userId, spaceId, plan.today]
     const state = load(key)
     if ((rebuild && state.applied) || ((editing || rebuild) && state.draft)) {
-      if (rebuild) delete state.applied
+      if (rebuild) {
+        delete state.applied
+        delete state.targets
+      }
       delete state.draft
       save(key, state)
     }
     const { draft, applied, attempted } = state
     plan.coach = {
-      attempted: !!attempted, applied, pace,
+      attempted: !!attempted, running: pending.has(JSON.stringify(key)), applied, pace,
       adjustment: (applied || plan.settings.autoPlan) && pace?.lastAt && applied?.lastAt !== pace.lastAt ? pace.signal : undefined,
-      draft: draft && { id: draft.id, summary: draft.summary, limit: draft.limit, tasks: draft.tasks },
+      draft: draft && { id: draft.id, summary: draft.summary, limit: draft.limit, reserved: draft.reserved, tasks: draft.tasks },
     }
   }
 
@@ -137,6 +145,12 @@ export function initCoach(db, ai) {
     const name = JSON.stringify(key)
     check(today === format.format(Date.now()))
     check(typeof request === 'string' && request.length <= 500, '学习需求最多 500 字。', 400)
+    if (action === 'wait') {
+      read()
+      await pending.get(name)
+      return read()
+    }
+    if (typeof action === 'string' && action.startsWith('strategy-')) return strategy.handle(req, read, format)
     const snapshot = () => context(read, request, format)
     const ctx = snapshot()
     const { plan } = ctx.day
@@ -161,6 +175,7 @@ export function initCoach(db, ai) {
       try {
         const replace = db.prepare('UPDATE study_plans SET tasks=?,version=version+1 WHERE userId=? AND spaceId=? AND day=? AND version=?')
         check(replace.run(JSON.stringify([...locked, ...draft.tasks]), ...key, version).changes)
+        state.targets = targets([...locked, ...draft.tasks])
         state.applied = { summary: draft.summary, limit: draft.limit, lastAt: current.day.plan.coach.pace.lastAt }
         delete state.draft
         save(key, state)
@@ -172,7 +187,8 @@ export function initCoach(db, ai) {
     }
 
     if (action === 'accept') {
-      check(state.draft?.id === id && ai.ready(userId))
+      check(ai.ready(userId), '请重新连接 AI 后采用方案。', 422)
+      check(state.draft?.id === id)
       apply(ctx, state.draft)
       return read()
     }
@@ -198,10 +214,10 @@ export function initCoach(db, ai) {
     pending.set(name, work)
     try {
       await work
-      return read()
     } finally {
       pending.delete(name)
     }
+    return read()
   }
-  return { decorate, handle }
+  return { decorate, handle, week: strategy.week }
 }

@@ -4,7 +4,7 @@ import { causeLabels } from '../shared/mistakeCauses.js'
 // Observe the same chronological replay as the weekly report. Keep detailed
 // timing and attribution local, outside the roadmap sent to the browser.
 export function studyRecords() {
-  const causes = new Map(), attempts = [], timings = new Map()
+  const causes = new Map(), attempts = [], timings = new Map(), latestType = new Map()
   function record(subject, topic, evidence, attribution, cause) {
     if (evidence.outcome !== 'wrong') return []
     const key = topicKey(subject, topic)
@@ -21,22 +21,30 @@ export function studyRecords() {
     timings.set(key, times)
   }
   function estimate(subject, topic) {
-    const specific = timings.get(topicKey(subject, topic))
-    const values = specific?.length >= 3 ? specific : timings.get(subject)
+    const skill = topicKey(subject, topic)
+    const type = latestType.get(skill)
+    const values = [type && JSON.stringify([skill, type]), skill, type, JSON.stringify([subject])]
+      .map(key => timings.get(key)).find(times => times?.length >= 3)
     if (!values || values.length < 3) return { unit: 4 }
     const median = values.toSorted((a, b) => a - b)[Math.floor(values.length / 2)]
     return { unit: Math.min(12, Math.max(2, Math.ceil(median / 60000))), samples: values.length }
   }
   return {
     causes, attempts, estimate, includeCauses: true,
-    practice({ subject, topic, evidence, attribution, result, elapsed, assisted, repeat }) {
+    practice({ subject, topic, evidence, attribution, result, kind, level, elapsed, assisted, repeat }) {
       const labels = record(subject, topic, evidence, attribution, result.cause)
       const independent = !assisted && !repeat && !result.self
       if (independent && elapsed >= 5000 && elapsed <= 3600000) {
-        sample(topicKey(subject, topic), elapsed)
-        sample(subject, elapsed)
+        const skill = topicKey(subject, topic)
+        const type = JSON.stringify([subject, kind, level])
+        latestType.set(skill, type)
+        sample(JSON.stringify([skill, type]), elapsed)
+        sample(skill, elapsed)
+        sample(type, elapsed)
+        sample(JSON.stringify([subject]), elapsed)
       }
-      attempts.push({ subject, topic, at: evidence.at, outcome: evidence.outcome, independent, elapsed: elapsed || 0, labels })
+      const correct = result.reasoningValid === false ? false : result.correct
+      attempts.push({ subject, topic, correct, at: evidence.at, outcome: evidence.outcome, independent, elapsed: elapsed || 0, labels })
     },
     exam({ item, topic, evidence }) {
       record(item.subject, topic, evidence, item.attribution, item.cause)
