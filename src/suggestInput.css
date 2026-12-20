@@ -40,8 +40,8 @@
   overflow-wrap: anywhere;
 }
 .suggest-menu svg { flex-shrink: 0; }
-.suggest-menu [aria-selected=true] { color: var(--blue); }
+.suggest-menu [aria-selected=true] { color: var(--blue); background: var(--tint); }
 @media (hover: hover) {
-  .suggest-menu [role=option]:hover { background: var(--hover); }
+  .suggest-menu [aria-selected=false]:hover { background: var(--hover); }
 }
-.suggest-menu [role=option].active { background: var(--tint); color: var(--blue); }
+.suggest-menu [role=option].active { outline: 2px solid var(--focus-ring); outline-offset: -2px; }

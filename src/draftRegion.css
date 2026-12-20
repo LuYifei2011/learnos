@@ -40,10 +40,6 @@
   width: 42px;
   height: 42px;
 }
-.region-tools [aria-pressed='true'] {
-  background: var(--tint);
-  color: var(--blue);
-}
 .region-paper {
   position: relative;
   height: clamp(160px, 100dvh - 324px, 720px);

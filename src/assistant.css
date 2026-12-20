@@ -20,11 +20,18 @@
   color: var(--secondary);
   white-space: nowrap;
 }
-.ref-button:hover,
+@media (hover: hover) {
+  .ref-button:not(.active):enabled:hover,
+  .ref-tags button:enabled:hover,
+  .assistant-actions button[aria-pressed='false']:hover {
+    background: var(--hover);
+  }
+}
 .ref-button.active,
-.ref-tags button:hover {
+.assistant-actions button[aria-pressed='true'] {
   color: var(--blue);
   background: var(--tint);
+  box-shadow: var(--pressed-mark);
 }
 .ref-tags {
   display: flex;
@@ -286,13 +293,6 @@
   width: 17px;
   height: 17px;
   color: var(--blue);
-}
-.assistant-actions button:hover {
-  background: var(--hover);
-}
-.assistant-actions button[aria-pressed='true'] {
-  color: var(--blue);
-  background: var(--tint);
 }
 .assistant-scroll {
   overflow: auto;

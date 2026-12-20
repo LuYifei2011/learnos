@@ -11,9 +11,13 @@
   color: var(--secondary);
   font-size: var(--type-13);
 }
-.reply-notes button:is(:hover,[aria-pressed=true]) {
+@media (hover: hover) {
+  .reply-notes button:not([aria-pressed=true]):hover { background: var(--hover); }
+}
+.reply-notes button[aria-pressed=true] {
   color: var(--blue);
   background: var(--tint);
+  box-shadow: var(--pressed-mark);
 }
 .reference-layer {
   position: absolute;

@@ -23,10 +23,6 @@
   border-radius: 8px;
   color: var(--secondary);
 }
-.recall-methods button[aria-pressed=true] {
-  color: var(--blue);
-  background: var(--tint);
-}
 .recall-methods small { margin-left: auto; }
 .recall-pad textarea { font-size: var(--type-16); }
 .recall-pad > p {

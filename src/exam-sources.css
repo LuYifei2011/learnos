@@ -45,13 +45,18 @@
 .paper-ranges { display: flex; flex-wrap: wrap; gap: 4px; }
 .paper-ranges button { color: var(--secondary); padding: 5px 9px; min-height: 36px; border-radius: 7px; }
 .paper-ranges button:disabled { opacity: .55; }
-.paper-ranges button[aria-pressed=true] { font-weight: 600; color: var(--blue); background: var(--tint); }
+.paper-ranges button[aria-pressed=true] {
+  font-weight: 600;
+  color: var(--blue);
+  background: var(--tint);
+  box-shadow: var(--pressed-mark);
+}
 .paper-files { padding: 8px; border-bottom: 1px solid var(--line); }
 .paper-files label { flex-shrink: 0; }
 .paper-question { padding: 8px; min-height: 40px; border-radius: 7px; }
 .paper-picker footer .error { display: block; margin-bottom: 6px; }
 @media (hover: hover) {
-  .paper-ranges button:enabled:hover, .paper-question:has(:enabled):hover,
+  .paper-ranges button[aria-pressed=false]:enabled:hover, .paper-question:has(:enabled):hover,
   .paper-head:not(:has(:checked)):hover { background: var(--hover); }
 }
 @media (pointer: coarse) {

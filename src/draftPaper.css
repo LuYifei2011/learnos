@@ -15,7 +15,13 @@
   background: var(--bar);
   font-size: var(--type-14);
 }
-.draft-paper-picker button:is([aria-pressed='true'], :hover) {
+@media (hover: hover) {
+  .draft-paper-picker button[aria-pressed='false']:hover {
+    border-color: var(--handle);
+    background: var(--soft);
+  }
+}
+.draft-paper-picker button[aria-pressed='true'] {
   border-color: var(--blue);
   background: var(--tint);
   color: var(--blue);

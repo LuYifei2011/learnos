@@ -12,6 +12,8 @@
   --secondary: #454c5d;
   --muted: #60687a;
   --blue: #2451bf;
+  --focus-ring: #7137b7;
+  --pressed-mark: inset 0 -3px var(--blue);
   --action: #2b5be0;
   --action-hover: #1743c2;
   --tint: #e9efff;
@@ -61,6 +63,7 @@
   --secondary: #c9ced8;
   --muted: #a6aebb;
   --blue: #a1c1ff;
+  --focus-ring: #d4b4ff;
   --action: #3564db;
   --action-hover: #426dda;
   --tint: #2d3c58;
@@ -148,8 +151,13 @@ a {
   color: var(--blue);
 }
 @media (hover: hover) {
-  button:hover:not(:disabled) {
+  button:hover:not(:disabled, [aria-pressed], [aria-current], .current) {
     color: var(--blue);
+  }
+  .settings:enabled:not([aria-pressed='true']):hover,
+  :is(.attach, .quiet, .iconBtn, .lasso-mode)[aria-pressed='false']:enabled:hover,
+  :is(.recall-methods, .question-reading-menu, .correction) button[aria-pressed='false']:enabled:hover {
+    background: var(--soft);
   }
 }
 button:disabled {
@@ -158,8 +166,17 @@ button:disabled {
 button:focus-visible,
 summary:focus-visible,
 a:focus-visible {
-  outline: 2px solid var(--blue);
-  outline-offset: 3px;
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+/* Keep the focus ring inside the gap between adjacent controls. */
+:is(.segment, .layout-switch, .ink-tools, .ink-pages, .region-tools) button:focus-visible {
+  outline-offset: 0;
+}
+@media (forced-colors: active) {
+  button[aria-pressed='true'] {
+    border: 2px solid Highlight;
+  }
 }
 button svg {
   flex-shrink: 0;
@@ -267,7 +284,7 @@ small {
   font-weight: 500;
   white-space: nowrap;
 }
-.btn:hover:not(:disabled) {
+.btn:hover:not(:disabled, [aria-pressed='true'], [aria-current]) {
   border-color: var(--handle);
   background: var(--hover);
 }
@@ -316,7 +333,7 @@ small {
   height: 34px;
   border-radius: 8px;
 }
-.iconBtn:hover {
+.iconBtn:hover:not(:disabled, [aria-pressed]) {
   background: var(--tint);
 }
 .field,
@@ -481,6 +498,7 @@ body:has(.exercise-footer, .history-selection) .toast {
 }
 .segment {
   display: flex;
+  gap: 2px;
   border-radius: 10px;
   padding: 3px;
   background: var(--soft);
@@ -496,7 +514,12 @@ body:has(.exercise-footer, .history-selection) .toast {
   background: var(--surface);
   color: var(--blue);
   font-weight: 600;
-  box-shadow: 0 1px 3px #12142422;
+  box-shadow: var(--pressed-mark);
+}
+@media (hover: hover) {
+  :is(.segment, .layout-switch) button:enabled:not(.current, [aria-pressed='true']):hover {
+    background: var(--hover);
+  }
 }
 @media (any-pointer: coarse) {
   .modal-head > .link { min-height: 44px; }
@@ -828,9 +851,11 @@ body:has(.exercise-footer, .history-selection) .toast {
   border-radius: 8px;
   padding: 7px 8px;
 }
-.settings:hover,
-.settings[aria-pressed='true'] {
-  background: var(--soft);
+:is(.settings, .attach, .btn, .progress-head .quiet)[aria-pressed='true'],
+:is(.region-tools, .recall-methods) button[aria-pressed='true'] {
+  color: var(--blue);
+  background: var(--tint);
+  box-shadow: var(--pressed-mark);
 }
 .shell:has(.workspace, .assistant-page) {
   width: 100%;
@@ -1249,7 +1274,7 @@ div.blank-answer:focus {
   outline: none;
 }
 div.blank-answer:focus-visible > .ink {
-  outline: 2px solid var(--blue);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 .blank-local {
@@ -1503,10 +1528,6 @@ div.blank-answer:focus-visible > .ink {
 }
 .attach svg {
   width: 16px;
-}
-.attach.attached {
-  color: var(--blue);
-  background: var(--tint);
 }
 .tutor-actions {
   position: relative;
@@ -1889,6 +1910,7 @@ div.blank-answer:focus-visible > .ink {
     font-weight: 600;
     color: var(--blue);
     background: var(--tint);
+    box-shadow: var(--pressed-mark);
   }
   .modal {
     --inset: 16px;

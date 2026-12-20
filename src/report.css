@@ -130,10 +130,16 @@
 .report-topics button small {
   flex-shrink: 0;
 }
-.report button[aria-pressed='true'] {
+@media (hover: hover) {
+  :is(.report-topics, .road-views) button[aria-pressed='false']:enabled:hover {
+    background: var(--hover);
+  }
+}
+.report button[aria-pressed='true']:where(:not(.cause-grid button)) {
   background: var(--tint);
   color: var(--blue);
   font-weight: 600;
+  box-shadow: var(--pressed-mark);
 }
 .report button[aria-pressed='true'] small {
   color: inherit;

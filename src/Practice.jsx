@@ -270,7 +270,7 @@ function DraftToggle({ attach, setAttach, disabled }) {
     >
       <button
         type="button"
-        className={'attach' + (attach ? ' attached' : '')}
+        className="attach"
         aria-pressed={attach}
         aria-describedby="share-draft"
         disabled={disabled}

@@ -84,7 +84,7 @@
 .cause-grid [data-level='2'] { background: color-mix(in srgb, var(--action) 20%, var(--tint)); color: var(--text); }
 .cause-grid [data-level='3'] { background: color-mix(in srgb, var(--action) 38%, var(--tint)); color: var(--text); }
 .cause-grid [data-level='4'] { background: var(--action); color: white; }
-.cause-grid button[aria-pressed=true] { outline: 2px solid var(--blue); outline-offset: 1px; }
+.cause-grid button[aria-pressed=true] { box-shadow: inset 0 -4px currentColor; }
 .cause-filters { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0 12px; }
 .cause-filters button {
   padding: 6px 12px;
@@ -119,7 +119,7 @@
 @media (hover:hover) {
   .cause-source:hover, .cause-links .link:hover { color: var(--blue); }
   .cause-filters button[aria-pressed=false]:hover, .cause-rank button[aria-pressed=false]:hover { background: var(--hover); }
-  .cause-grid button:enabled:hover { box-shadow: inset 0 0 0 1px var(--blue); }
+  .cause-grid button[aria-pressed=false]:enabled:hover { box-shadow: inset 0 0 0 1px var(--handle); }
 }
 @media (max-width: 68em) {
   .cause-overview { gap: 20px; }

@@ -149,7 +149,7 @@
 .trend-evidence .trend-source { border: 0; }
 .trend-evidence .link { text-align: left; overflow-wrap: anywhere; padding-bottom: 6px; }
 @media (hover: hover) {
-  .trend-measures button:enabled:hover, .trend-bars button:enabled:hover { background: var(--tint); }
+  .trend-measures button:enabled:hover, .trend-bars button:not([aria-current]):enabled:hover { background: var(--hover); }
   .trend-source:hover, .trend-table button:not(.link):enabled:hover { background: var(--hover); }
 }
 @media (any-pointer: coarse) {
