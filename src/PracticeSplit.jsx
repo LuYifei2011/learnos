@@ -41,12 +41,15 @@ export function useTriple(direction) {
   return fits && direction === 'triple'
 }
 
-export function SplitSettings({ panes, change, close, hasParts }) {
+export function SplitSettings({ panes, change, close, hasParts, canInline }) {
+  const stem = canInline && panes.inStem
   return (
     <Modal title="分栏方向" onClose={close}>
       <div className="stack">
         <div className="segment">
-          <button aria-pressed={!panes.separate} className={!panes.separate ? 'current' : ''}
+          {canInline && <button aria-pressed={!!stem} className={stem ? 'current' : ''}
+            onClick={() => change('stem')}>题干内作答</button>}
+          <button aria-pressed={!panes.separate && !stem} className={!panes.separate && !stem ? 'current' : ''}
             onClick={() => change('inline')}>题下作答</button>
           <button aria-pressed={!!panes.separate} className={panes.separate ? 'current' : ''}
             onClick={() => change('separate')}>独立答题卡</button>

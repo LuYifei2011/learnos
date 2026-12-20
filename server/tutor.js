@@ -1,3 +1,4 @@
+import { answerLabel, slotCount } from '../shared/answerSlots.js'
 import { assessSteps, readRubric, rubricTask, stepTask } from './combined.js'
 import { checkAIMath, OutputFormatError } from './aiMath.js'
 import { kindAt, variation, variationTask } from './variation.js'
@@ -557,12 +558,13 @@ export async function generateWorksheet({ ai, core, userId, spaceId, config, pre
   }
 }
 
+const clean = value => String(value).normalize('NFKC').trim().replaceAll('−', '-')
+
 export function checkAnswer(question, answer) {
   const expected = question.answer
   if (!expected?.length) return null
   // The learner can write an answer instead of using the choice or blank controls.
   if (answer === '' || (Array.isArray(answer) && answer.every((a) => a === ''))) return null
-  const clean = (value) => String(value).normalize('NFKC').trim().replaceAll('−', '-')
   if (question.mode === 'single') return clean(answer) === clean(expected)
   if (!['multiple', 'blanks'].includes(question.mode)) return null
   function normalize(value) {
@@ -577,7 +579,7 @@ export function validInkPage(question, layer, page) {
   if (layer === 'draft') return page <= 8
   if (layer === 'question') return page === 1
   if (layer !== 'blank') return false
-  if (question.mode === 'text') return page <= (question.partCount ?? 0)
+  if (question.mode === 'text') return page <= slotCount(question)
   return question.mode === 'blanks' && page <= Math.min(100, question.answer.length)
 }
 
@@ -650,7 +652,7 @@ export function submission(item, captures) {
       continue
     }
     frames.push(frame)
-    if (item.question.partCount && frame.partMap) {
+    if (frame.partMap) {
       const boxes = regionBoxes(frame.partMap.regions, 'P' + page)
       const sheet = ink.find(e => e.type === 'stroke')
       for (const [id, [l, t, r, b]] of boxes) {
@@ -681,24 +683,32 @@ export function worksheetFrames(item, frames) {
 
 const blankTask =
   'handwritten 列出手写作答的空号，从 1 开始。这些空在 answer 中为 null，只能从 imageOrder 中 layer=blank、page=对应空号的图片辨认，其余空以 answer 中的文字为准。' +
-  '手写答案图是最终作答，无须包含推导。看不清或未附图时直接说明，禁止根据参考答案、草稿或之前的对话猜测学生写了什么。'
+  '手写答案图是最终作答，青色 P…R… 是系统位置标签，无须包含推导。看不清或未附图时直接说明，禁止根据参考答案、草稿或之前的对话猜测学生写了什么。'
 
 const partTask =
   'answer 按小问顺序列出正式答案。handwritten 是手写小问编号，从 1 开始，对应 answer 为 null，须按 imageOrder 中 layer=part 的 part 编号读取该问手写答案及推导。青色 P…R… 是系统位置标签，不属于学生作答。缺图或看不清时保留不确定性。' +
   '其余小问以对应文字为准，空字符串表示该问未作答。layer=draft 是整题共用草稿，question 是题面圈画，只辅助核对过程，不能代替正式答案。跨问核对所用数值，区分沿用前问错误与本问独立错误。'
 
-const partMarkTask =
-  '正式答案图片上的青色 P小问号R区域号 是系统给笔迹加的位置标签。逐步批改时，对 error 和 carried 尽可能在对应 steps 项上附加 anchor，如 "P2R3" 表示第 2 问的第 3 框。' +
-  '只标本问实际出错或沿用错值的具体符号、算式，禁止使用草稿编号、其他小问或猜测坐标。看不清、无对应框或位置不确定时省略 anchor。' +
+const fieldTask =
+  'question.answerSlots 列出本题作答位置。slot 是全题连续编号，从 1 开始，对应 answer 数组的第 slot 项。part 是小问号，blank 是该问内的空号，short=true 表示该问独立的简答部分。' +
+  'handwritten 列出手写 slot，对应 answer 项为 null，按 imageOrder 的 layer=part 和相同 slot 读取正式手写答案。其余以文字为准，空字符串表示该处未作答。青色 P…R… 是系统位置标签。' +
+  'layer=draft 是整题共用草稿，question 是题面圈画，仅辅助核对过程。按小问、空号逐项核对，不用其他空或草稿代填。填空只看本空要求，允许等价表述，无须额外推导。简答另行核对推导。' +
+  '即使同一小问或考点重复出现，也要为各空及简答各步骤单独判断，说明具体作答依据，缺图或模糊时保留不确定性。沿用前空或前问错值且方法正确标 carried，不重复扣分。'
+
+const partMarkTask = fields =>
+  '正式答案图片上的青色 P作答序号R区域号 是系统位置标签，作答序号取 slot，无 slot 时取小问号或普通填空的空号。' +
+  '对 error 和 carried 尽可能在对应 ' + fields + ' 项上附加 anchor，如 "P2R3" 表示第 2 个作答区的第 3 框。' +
+  '只标本问实际出错或沿用错值的具体符号、算式，禁止使用草稿编号、其他空、其他小问或猜测坐标。看不清、无对应框或位置不确定时省略 anchor。' +
   'error 同时给 label，用不超过 12 个字简述错因，如“正压力漏乘质量”。不要在 label 或 evidence 写分数或区域号，系统按评分步骤计算扣分。'
 
 export function answerTask(question, current) {
+  if (question.answerSlots) return fieldTask
   return question.partCount ? partTask : current.handwritten.length ? blankTask : ''
 }
 
 export function imageOrder(question, captures) {
   return captures.map(({ layer, page = 1 }) => question.partCount && layer === 'blank'
-    ? { layer: 'part', part: page, final: true }
+    ? { layer: 'part', ...(question.answerSlots?.[page - 1] ?? { part: page }), final: true }
     : { layer, page, final: true })
 }
 
@@ -852,14 +862,38 @@ function diagnosis(gap, returnFocus) {
     return { focus, evidence, ...(stage && stage.length <= 40 && { stage }) }
 }
 
+const blankGradeTask =
+  '另给 blankGrades:[{id,status,evidence,from}]。从 1 开始逐空核对实际作答与等价答案，evidence 简述识别出的作答和判断依据。' +
+  'status 为 correct、error、unclear、blank 或 carried。只有可核实地沿用前空错值且方法正确才给 carried 并用 from 指向首错空号，不重复扣分。缺图或难辨留作 unclear。'
+
+// Ordinary blanks have no step rubric. Keep the practice scale explicit,
+// and never assign an overall AI verdict to an individual field.
+function gradeBlanks(item, current, aiRows, local = false) {
+  if (item.question.mode !== 'blanks') return {}
+  const { answer, missing } = current
+  const rubric = item.question.answer.map((_, i) => ({ id: i + 1, marks: 1, slot: i + 1 }))
+  const rows = rubric.flatMap(({ id }) => {
+    const value = answer[id - 1]
+    if (missing.includes(id)) return []
+    if (value != null && !value.trim()) return [{ id, status: 'blank', evidence: '本空未填写。' }]
+    const matches = Array.isArray(aiRows) ? aiRows.filter(row => row?.id === id) : []
+    if (matches.length) return matches
+    if (value == null) return []
+    if (clean(value) === clean(item.question.answer[id - 1]))
+      return [{ id, status: 'correct', evidence: '与参考答案一致。' }]
+    return local ? [{ id, status: 'error', evidence: '文字与参考答案不同，可请 AI 核对等价表达。' }] : []
+  })
+  return { blankGrades: assessSteps(rubric, rows, formatter(item.subject), { partMaps: current.partMaps }) }
+}
+
 export async function grade({ item, config, core, ai, userId, topics, captures: frames = [], local, regrade }) {
   const current = submission(item, frames)
   const { captures, answer, handwritten, pages } = current
-  const emptyParts = item.question.partCount
+  const emptySlots = item.question.partCount
     ? answer.flatMap((v, i) => v !== null && !v.trim() ? [i + 1] : []) : []
   if (item.question.partCount && !local && current.missing.length)
-    throw Object.assign(new Error('第 ' + current.missing.join('、') + ' 问的手写快照未同步，请重新提交。'), { status: 400 })
-  if (item.question.partCount && emptyParts.length === item.question.partCount)
+    throw Object.assign(new Error(current.missing.map(n => answerLabel(item.question, n)).join('、') + '的手写快照未同步，请重新提交。'), { status: 400 })
+  if (item.question.partCount && emptySlots.length === slotCount(item.question))
     throw Object.assign(new Error('请至少在一问的正式作答区写下答案。'), { status: 400 })
   // Exact short text can take the same fast path as objective answers. Any variation,
   // including punctuation or casing, still needs semantic grading.
@@ -895,6 +929,7 @@ export async function grade({ item, config, core, ai, userId, topics, captures: 
     if (exact !== null && needsReview) feedback += '可使用 AI 复核解题过程和掌握情况。'
     return {
       method: 'local',
+      ...gradeBlanks(item, current, null, true),
       correct: exact,
       mastery: exact === false || uncertain ? 'review' : needsReview || exact === null ? 'unknown' : 'mastered',
       feedback,
@@ -940,7 +975,9 @@ export async function grade({ item, config, core, ai, userId, topics, captures: 
     (choice && exact !== true ? optionTask : '') +
     '输出紧凑 JSON。已掌握时只用一句 feedback 写判断依据，省略板书和选项批注。需纠错时 feedback 只说明根本错因和下次如何自查，board 在原稿上演示必要的订正和推导，两者不重复。选择题界面已标明正确选项，避免在各区重复答案、完整排序或选项字母。previousBoard 和 previousTeaching 是助教演示，不能算作学生独立完成。'
   const diagnosisTask = diagnose ? gapTask + (parents ? parentTask : '') + (data.returnFocus ? returnGapTask : '') : ''
-  const assessment = assess ? stepTask + (current.partMaps.size ? partMarkTask : '') : ''
+  const blanks = item.question.mode === 'blanks'
+  const assessment = (blanks ? blankGradeTask : assess ? stepTask : '') +
+    (current.partMaps.size ? partMarkTask(blanks ? 'blankGrades' : 'steps') : '')
   const result = await structured(ai, userId, task + teaching + diagnosisTask + (canAttribute ? causeTask : '') + assessment, data, images, {
     task: item.question.level === '基础' && !needsReason && !hasWork && !chat.length && !images.length && !regrade
       ? 'basicGrading' : 'grading',
@@ -954,13 +991,17 @@ export async function grade({ item, config, core, ai, userId, topics, captures: 
   )
     badResponse()
   let correct = choice && exact !== null ? exact : result.correct
-  if (emptyParts.length) correct = false
+  if (emptySlots.length) correct = false
   else if (handwritten.length && correct && (current.missing.length || answer.some((v) => v?.trim() === ''))) correct = null
   // A selection alone cannot contain a separately requested explanation.
   const missingReason = choice && needsReason && !hasWork && !chat.length
   const inconclusive = missing || missingReason || ((pages.size || needsReason) && result.reasoningValid === null)
-  const steps = assess ? assessSteps(item.rubric, result.steps, formatter(item.subject), { emptyParts, partMaps: current.partMaps }) : undefined
+  const steps = assess ? assessSteps(item.rubric, result.steps, formatter(item.subject), { emptySlots, partMaps: current.partMaps }) : undefined
+  const fields = gradeBlanks(item, current, result.blankGrades)
+  if (fields.blankGrades?.some(s => s.status === 'error')) correct = false
+  else if (correct && fields.blankGrades?.some(s => s.status === 'blank' || (s.status === 'unclear' && !s.unverified))) correct = null
   if (steps?.some(s => s.status === 'error')) result.reasoningValid = false
+  if (steps?.some((s, i) => s.status === 'error' && item.rubric[i].blank)) correct = false
   if (steps?.some(s => s.status === 'blank') && !choice) correct = false
   const mastery =
     uncertain || correct === false || result.reasoningValid === false
@@ -982,6 +1023,7 @@ export async function grade({ item, config, core, ai, userId, topics, captures: 
   if (gap && parents?.accept?.(item.subject, gap.focus, result.gap.parent)) gap.parent = result.gap.parent
   return {
     method: 'ai',
+    ...fields,
     correct,
     mastery,
     feedback,

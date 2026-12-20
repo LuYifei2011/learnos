@@ -1,4 +1,5 @@
 import { OutputFormatError } from './aiMath.js'
+import { slotLabel } from '../shared/answerSlots.js'
 import { combinedModes } from '../shared/topics.js'
 
 const text = (s, max = 500) => typeof s === 'string' && s.trim() && s.length <= max
@@ -6,9 +7,12 @@ const key = s => s.trim().normalize('NFKC')
 const fail = reason => { throw new OutputFormatError(reason) }
 
 export const rubricTask =
-  '解答题用 mode=text 和 requiresReasoning=true，question.prompt 只写公共题干。与 tags 同级另给 parts 数组，每项为 ' +
+  '解答题和实验题用 mode=text 和 requiresReasoning=true，question.prompt 只写公共题干。与 tags 同级另给 parts 数组，每项为 ' +
   '{"prompt":"本小问要求，不带题号","steps":[{"topic":"所选考点原名","criterion":"此步应有的列式、推导或关键判断","marks":2}]}。' +
   '系统自动编号。多考点大题至少两问，递进且相互关联。按小问写 answer 和 solution。每个得分步骤单独对应一个考点和正整数分值，同一问可考多个点，同一考点可出现多次。' +
+  '实验题至少两问、全题至少两空。生物、化学等情境可在同一问内混合多空和简答。解答题也可按此结构设空。每空在 part.prompt 原位写 ___，不得预填答案或编号。' +
+  '每问有几空就按出现顺序给几个 part.blanks 项，每项为 {"answer":"该空标准答案","topic":"所选考点原名","criterion":"本空独立评分依据","marks":1}。每空单独评分，不把几空合成一步。' +
+  '含填空的大题中，纯填空小问 steps 为空数组，混合小问或纯简答小问的 steps 只写简答的得分步骤，并给 part.shortAnswer 作为简答参考答案。在 prompt 明确写出简答要求。question.answer 仍给文字答案。' +
   '选择题只设一组选项，一次选择完成作答。单选用 single，多选用 multiple 且至少两个正确选项。多考点选择题与 tags 同级返回 topicUses 字符串数组，按 tags 顺序逐点写一句具体的判断依据，不引用选项字母。' +
   '必须给出 question.solution。tags 逐字列出本题所有考点，指定主考点排第一。'
 
@@ -35,24 +39,56 @@ export function readRubric(item, question, topics, kind) {
   const { parts } = item
   if (!Array.isArray(parts) || parts.length < (topics.length > 1 ? 2 : 1) || parts.length > 20)
     fail('请用 parts 分列解答题各问，综合大题至少两问')
-  const rubric = []
+  const rubric = [], slots = [], references = []
+  const mixed = parts.some(p => p?.blanks?.length)
+  let blankCount = 0
   const prompts = parts.map((part, index) => {
-    if (!text(part?.prompt, 4000) || !Array.isArray(part.steps) || !part.steps.length || part.steps.length > 20)
-      fail('每个小问需要题干和评分步骤')
+    if (!text(part?.prompt, 4000)) fail('每个小问需要题干')
+    const blanks = part.blanks ?? []
+    const steps = part.steps ?? []
+    const holes = /[_＿]{3,}/g
+    if (!Array.isArray(blanks) || blanks.length !== (part.prompt.match(holes)?.length ?? 0))
+      fail('请用 ___ 标出每一空，并按题面顺序逐空给出 blanks 评分依据')
+    if (!Array.isArray(steps) || steps.length > 20 || (!steps.length && !blanks.length) ||
+        (part.shortAnswer && !steps.length))
+      fail('每个小问至少有一个空或简答步骤，简答须给出独立评分步骤')
     let total = 0
-    for (const s of part.steps) {
-      const topic = text(s?.topic, 4000) && names.get(key(s.topic))
-      if (!topic || !text(s.criterion) || !Number.isInteger(s.marks) || s.marks < 1 || s.marks > 100)
-        fail('每一步需要指定考点、得分依据和正整数分值')
-      rubric.push({ id: rubric.length + 1, part: index + 1, topic, criterion: s.criterion.trim(), marks: s.marks })
-      total += s.marks
+    function addField(address, scoring, reference) {
+      if (slots.length >= 100) fail('每题填空和简答作答区合计最多 100 个')
+      const field = { slot: slots.length + 1, part: index + 1, ...address }
+      slots.push(field)
+      if (mixed) {
+        if (!text(reference, 8000)) fail('请分别提供每空的 answer 及简答部分的 shortAnswer')
+        references.push(slotLabel(field) + '　' + reference.trim())
+      }
+      for (const s of scoring) {
+        const topic = text(s?.topic, 4000) && names.get(key(s.topic))
+        if (!topic || !text(s.criterion) || !Number.isInteger(s.marks) || s.marks < 1 || s.marks > 100)
+          fail('每空和每个步骤需要指定考点、评分依据和正整数分值')
+        rubric.push({ id: rubric.length + 1, ...(mixed ? field : { part: field.part }),
+          topic, criterion: s.criterion.trim(), marks: s.marks })
+        total += s.marks
+      }
     }
-    return '（' + (index + 1) + '）' + part.prompt.trim() + '（' + total + ' 分）'
+    blanks.forEach((blank, i) => addField({ blank: i + 1 }, [blank], blank?.answer))
+    if (steps.length) addField({ short: true }, steps, part.shortAnswer)
+    blankCount += blanks.length
+    let number = 0
+    const prompt = part.prompt.trim().replace(holes, () => '〔' + (++number) + '〕＿＿＿')
+    return '（' + (index + 1) + '）' + prompt + '（' + total + ' 分）'
   })
+  if (kind === '实验题' && (parts.length < 2 || blankCount < 2))
+    fail('实验题至少需要两问和两个独立评分的填空')
   if (new Set(rubric.map(s => s.topic)).size !== topics.length) fail('评分步骤没有覆盖本题全部考点')
-  question.requiresReasoning = true
+  if (mixed) {
+    question.answerSlots = slots
+    question.answer = references.join('\n\n')
+    if (question.answer.length > 64000) fail('请精简各空和简答的参考答案')
+  }
+  question.requiresReasoning = slots.some(field => field.short)
   question.partCount = parts.length
-  question.prompt = [question.prompt, '请写出各问的关键步骤。', ...prompts].join('\n\n')
+  const instruction = mixed ? (question.requiresReasoning ? '请按编号逐空填写，简答部分单独作答。' : '请按编号逐空填写。') : '请写出各问的关键步骤。'
+  question.prompt = [question.prompt, instruction, ...prompts].join('\n\n')
   return rubric
 }
 
@@ -66,11 +102,11 @@ const statuses = new Set(['correct', 'error', 'carried', 'blank', 'unclear'])
 
 // Never infer the failed skill from the overall verdict or a distractor.
 // A missing row or a broken dependency is uncertainty, not a second error.
-export function assessSteps(rubric, rows, format, { emptyParts = [], partMaps } = {}) {
+export function assessSteps(rubric, rows, format, { emptySlots = [], partMaps } = {}) {
   const steps = []
-  for (const { id, marks, part } of rubric) {
-    if (emptyParts.includes(part)) {
-      steps.push({ id, status: 'blank', evidence: '本问正式作答区留空。', earned: 0 })
+  for (const { id, marks, part, slot = part, blank, short } of rubric) {
+    if (emptySlots.includes(slot)) {
+      steps.push({ id, status: 'blank', evidence: slotLabel({ part, blank, short }) + '未作答。', earned: 0 })
       continue
     }
     const matches = Array.isArray(rows) ? rows.filter(r => r?.id === id) : []
@@ -81,7 +117,7 @@ export function assessSteps(rubric, rows, format, { emptyParts = [], partMaps } 
     const status = valid ? row.status : 'unclear'
     // Resolve only an identifier from this question's current, final pad.
     // Grading does not depend on the model being able to locate the writing.
-    const box = ['error', 'carried'].includes(status) && partMaps?.get(part)?.get(row.anchor)
+    const box = ['error', 'carried'].includes(status) && partMaps?.get(slot)?.get(row.anchor)
     const label = status === 'error' && text(row.label, 16) && !/[\n$]|扣分|\d\s*分/.test(row.label)
       ? row.label.trim() : undefined
     steps.push({
@@ -115,8 +151,8 @@ export function topicEvidence(snapshot, result, state, row, resolve) {
       steps.some(s => s.status && !s.unverified && s.status !== 'blank')
     const outcome = wrong ? 'wrong' : complete && independent ? 'correct' : positive || attempted ? 'verify' : 'unknown'
     const detail = steps.map(s => {
-      const prefix = choice ? '' : '第 ' + s.part + ' 问 · '
-      const carried = s.from ? '沿用第 ' + snapshot.rubric[s.from - 1].part + ' 问错值，方法正确。' : ''
+      const prefix = choice ? '' : slotLabel(s) + ' · '
+      const carried = s.from ? '沿用' + slotLabel(snapshot.rubric[s.from - 1]) + '错值，方法正确。' : ''
       return prefix + carried + (s.evidence || '缺少可独立判断本考点的作答依据。')
     }).join('\n\n')
     points.set(node, { outcome, detail, ...(outcome === 'verify' && !positive && { combined: true }) })

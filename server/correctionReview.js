@@ -74,6 +74,7 @@ export async function reviewQuestion({ item, userId, spaceId, core, ai, category
   const { kind, mode, prompt, options, blocks, answer, solution, requiresReasoning } = item.question
   const question = {
     kind, mode, prompt, options, blocks: blocks?.map(visibleBlock), requiresReasoning: requiresReasoning === true,
+    answerSlots: item.question.answerSlots,
     blankCount: mode === 'blanks' ? answer.length : undefined,
   }
   const urls = assetURLs(question)

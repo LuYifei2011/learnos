@@ -2039,3 +2039,84 @@ div.blank-answer:focus-visible > .ink {
 [data-left] .ink-draft .ink-pages { justify-content: flex-start }
 .split-options { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)) }
 .split-options button { padding-inline: 2px; font-size: var(--type-14) }
+
+.experiment-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  align-items: start;
+  gap: 10px 14px;
+  margin-top: 8px;
+}
+.answer-field {
+  min-width: 0;
+}
+.answer-field[data-short] {
+  grid-column: 1 / -1;
+}
+.answer-field:not([data-short]) .ink-blank .ink-area {
+  aspect-ratio: 5 / 2;
+}
+.part-score {
+  display: block;
+  color: var(--secondary);
+  font-size: var(--type-14);
+  margin-top: 8px;
+}
+
+.line-options, .line-options label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  font-size: var(--type-14);
+  color: var(--secondary);
+}
+.line-options { margin-bottom: 10px }
+.line-options label { gap: 6px }
+.line-options select { width: auto; padding-block: 4px }
+.blank-fields.in-stem { grid-template-columns: minmax(0, 1fr) }
+.prompt-line { white-space: pre-line; line-height: 1.85 }
+.prompt-line + .prompt-line { margin-top: .6em }
+.line-field {
+  display: inline-block;
+  width: min(11em, 100%);
+  max-width: 100%;
+  vertical-align: middle;
+  margin-block: 4px 7px;
+  line-height: 1.45;
+  white-space: normal;
+}
+.line-field[data-writing] { width: min(17rem, 100%) }
+.line-field[data-expanded] { display: block; width: 100%; margin-block: 10px }
+.line-field .blank-head { flex-wrap: wrap; gap: 0 4px; margin: 0 }
+.line-field .blank-head > span { flex: 1; min-width: fit-content }
+.line-field .blank-switch { padding-inline: 4px }
+.line-field .blank-answer { position: relative }
+.line-field input.blank-answer,
+.line-field .ink-blank {
+  border: 0;
+  border-bottom: 2px solid var(--blue);
+  border-radius: 0;
+  background: var(--soft);
+}
+.line-field input.blank-answer { padding: 5px 8px; font-size: var(--type-16) }
+.line-field .ink-blank .ink-board { border-radius: 0; background-color: var(--soft) }
+.line-field .ink-blank .ink-area,
+.blanks:not(.part-answers) .ink-blank .ink-area {
+  height: auto;
+  aspect-ratio: 5 / 2;
+}
+.line-field .ink-blank .ink-tools { overflow-x: auto; scrollbar-width: thin }
+.line-field .ink-tools > * { flex-shrink: 0 }
+.line-field .line-preview {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  display: flex;
+  align-items: end;
+  justify-content: end;
+  color: var(--blue);
+  font-size: var(--type-13);
+}
+.line-preview span { padding: 3px 6px; background: var(--surface); border-radius: 5px }
+.line-field .part-notes { margin-top: 4px }

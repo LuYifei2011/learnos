@@ -10,14 +10,14 @@ const invalid = message => { throw Object.assign(new Error(message), { status: 4
 export function mixSettings(config, subject, topic, groups) {
   if (config.mix === 'smart' && (config.source !== 'generate' || !config.topics ||
       (config.kind?.trim() && !Object.hasOwn(combinedModes, config.kind.trim()))))
-    invalid('智能综合需要 AI 出题和多个考点，题型可选自动、单选题、多选题或解答题')
+    invalid('智能综合需要 AI 出题和多个考点，题型可选自动、单选题、多选题、解答题或实验题')
   if (config.mix === 'combined') {
     if (config.source !== 'generate' || config.count !== 1 || !Array.isArray(config.topics) ||
         config.topics.length < 2 || config.topics.length > combinedLimit)
       invalid(`合成一题需要 AI 出题，请选同一学科的 2–${combinedLimit} 个知识点，题量为 1`)
     if (typeof config.kind !== 'string' || !Object.hasOwn(combinedModes, config.kind.trim()) ||
         groups?.some(g => g.kind && g.kind !== config.kind.trim()))
-      invalid('合成一题请选择单选题、多选题或解答题')
+      invalid('合成一题请选择单选题、多选题、解答题或实验题')
   }
   if (config.topics == null) return {}
   const { topics, mix = 'balanced' } = config
@@ -38,7 +38,7 @@ export function mixSettings(config, subject, topic, groups) {
 export const smartTask =
   '智能综合：先看知识点的内在联系，再决定题量和顺序。能在同一真实考试情境中共同推理的考点才合并，关联弱的单独出题。' +
   '每题考点数不固定。禁止按列表相邻、均分、凑题量或把无关小题拼在一起。覆盖全部所选考点，自动题量时尽量避免重复。' +
-  '题型 kind 有指定时遵守，否则逐题选单选题、多选题或解答题。选择题共用一组选项，综合解答题可设递进小问。' +
+  '题型 kind 有指定时遵守，否则逐题选单选题、多选题、解答题或实验题。选择题共用一组选项，综合解答题可设递进小问，生物、化学等实验情境可选多问多空实验题，也可混合简答。' +
   '兼顾难度、可用时间和考查价值。若指定题量下无法自然覆盖，返回 infeasible:true，不能硬凑。'
 
 function validGroups(topics, groups, kind) {

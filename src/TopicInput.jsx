@@ -53,7 +53,7 @@ export function CombinedKind({ kind, change, automatic }) {
     <select value={kind} onChange={e => change(e.target.value)}>
       {automatic && <option value="">自动搭配</option>}
       {Object.keys(combinedModes).map(name => <option value={name} key={name}>
-        {name === '解答题' ? '解答大题' : name}
+        {name === '解答题' ? '解答大题' : name === '实验题' ? '实验题（多空与简答）' : name}
       </option>)}
     </select>
   </label>

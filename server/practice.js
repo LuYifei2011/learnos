@@ -12,6 +12,7 @@ import { generationCatalog, roadmap } from './roadmap.js'
 import { diagnosticPlan, linkStudyTask } from './studyPlan.js'
 import { canUseTopicCatalog, catalogLimit } from '../shared/topics.js'
 import { adaptiveProgress, independentSuccess, mainGoal, defaultLimit } from '../shared/adaptive.js'
+import { slotCount } from '../shared/answerSlots.js'
 import { hasAnswer, hasInk, maxWorksheetCount, missingChoice } from '../shared/worksheet.js'
 import { isMistake, retryLimit } from '../shared/study.js'
 import { readAttribution } from '../shared/mistakeCauses.js'
@@ -130,7 +131,7 @@ function validAnswer(q, value) {
       return Array.isArray(value) && value.length === q.answer.length && value.every((v) => typeof v === 'string')
     case 'text':
       if (q.partCount)
-        return Array.isArray(value) && value.length === q.partCount && value.every(v => typeof v === 'string')
+        return Array.isArray(value) && value.length === slotCount(q) && value.every(v => typeof v === 'string')
       return typeof value === 'string'
     case 'ink':
       return typeof value === 'string'
@@ -513,6 +514,7 @@ export function initPractice(app, db, core, ai) {
     if (session.config.worksheet && !item.result) {
       delete item.question.answer
       delete item.question.solution
+      if (item.rubric) item.rubric = item.rubric.map(({ criterion, ...step }) => step)
     }
     return { session, item }
   }
@@ -766,7 +768,7 @@ export function initPractice(app, db, core, ai) {
     const initial = mode === 'multiple' ? [] : mode === 'blanks' ? Array(blankCount || answer?.length || 1).fill('') : ''
     const state = { answer: initial, elapsed: 0, flag: false, uncertain: false, paused: false, values: {} }
     if (partCount) {
-      state.answer = Array(partCount).fill('')
+      state.answer = Array(slotCount(snapshot.question)).fill('')
       state.handwritten = state.answer.map((_, i) => i + 1)
     }
     const drawings = recovery && validateSave({ snapshot: encode(snapshot), state: encode(state) },

@@ -1,3 +1,4 @@
+import { answerLabel, slotLabel } from '../shared/answerSlots'
 import { useAIOverlay } from './AIOverlay'
 import { AIActivity } from './AIActivity'
 import { useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback, memo } from 'react'
@@ -44,6 +45,7 @@ import {
 import { Rich } from './Rich'
 import { Ink } from './Ink'
 import { Blanks } from './Blanks'
+import { blankPrompt } from './blankPrompt'
 import { stepScore } from './PartReview'
 import { OptionNote } from './OptionNote'
 import { QuestionCorrection } from './QuestionCorrection'
@@ -532,10 +534,10 @@ function StepReview({ item, openSetup }) {
         </div>}
         {rows.map(s => <div key={s.id}>
           <div className="row wrap">
-            <b>{s.topic}</b>
+            <b>{s.slot && slotLabel(s) + ' · '}{s.topic}</b>
             <span className={s.status === 'error' ? 'review' : s.status === 'correct' || s.from ? 'mastered' : 'muted'}>
               {s === first ? '首个错误' : stepLabels[s.status] || '待核实'}
-              {s.from && '（来自第 ' + rubric[s.from - 1].part + ' 问 · ' + rubric[s.from - 1].topic + '）'}
+              {s.from && '（来自' + slotLabel(rubric[s.from - 1]) + ' · ' + rubric[s.from - 1].topic + '）'}
             </span>
             {written && <small>{stepScore([s])}</small>}
           </div>
@@ -641,7 +643,7 @@ function Feedback({ item, session, summary, review, self, retry, correct, editCa
 }
 
 function Timeline({ item }) {
-  const unit = item.question.partCount ? ' 问' : ' 空'
+  const location = page => answerLabel(item.question, page)
   const names = {
     start: '开始作答',
     recover: '恢复本机进度',
@@ -672,7 +674,7 @@ function Timeline({ item }) {
           <time>{new Date(entry.at).toLocaleString('zh-CN', { hour12: false })}</time>
           {entry.layer === 'question' && '题面 · '}
           {entry.layer === 'draft' && pageLabel(order, entry.page) + ' · '}
-          {entry.layer === 'blank' && '第 ' + entry.page + unit + ' · '}
+          {entry.layer === 'blank' && location(entry.page) + ' · '}
           {entry.message ? '助教提问' : names[entry.type]} {entry.result && masteryLabels[entry.result.mastery]}
           {entry.type === 'correction' && <small>
             {entry.category} {{ report: '记录问题', review: 'AI 核查', resolve: '已处理', restore: '撤回纠错' }[entry.action]}
@@ -682,7 +684,7 @@ function Timeline({ item }) {
           {entry.type === 'handwritten' && (
             <small>
               {entry.patch.handwritten.length
-                ? '第 ' + entry.patch.handwritten.join('、') + unit + '手写'
+                ? entry.patch.handwritten.map(location).join('、') + '手写'
                 : '全部键入'}
             </small>
           )}
@@ -853,12 +855,12 @@ export function Practice({
       setModal('')
       return
     }
-    if (direction === 'separate' || direction === 'inline') {
+    if (['separate', 'inline', 'stem'].includes(direction)) {
       draftRef.current.flush()
       questionRef.current.flush()
       boards.current.forEach(board => board?.flush())
       setPanes(prev => ({
-        ...prev, separate: direction === 'separate', direction: prev.direction === 'triple' ? 'auto' : prev.direction,
+        ...prev, separate: direction === 'separate', inStem: direction === 'stem', direction: prev.direction === 'triple' ? 'auto' : prev.direction,
       }))
       setMode('split')
       setMobileSide(false)
@@ -953,8 +955,20 @@ export function Practice({
   // Only move prompts next to their pads when every generated number matches.
   const parts = q.partCount ? q.prompt.split(/\n\n(?=（\d+）)/) : []
   const numbered = parts.length === q.partCount + 1 && parts.every((s, i) => !i || s.startsWith('（' + i + '）'))
+  const [hiddenMarks, setHiddenMarks] = useState({})
+  const inlinePrompts = useMemo(() => {
+    if (q.mode === 'blanks') {
+      const text = blankPrompt(q.prompt, state.answer.map((_, i) => i + 1))
+      return text && [text]
+    }
+    if (numbered && q.answerSlots) return parts.slice(1).map((text, i) =>
+      blankPrompt(text, q.answerSlots.filter(s => s.part === i + 1 && s.blank).map(s => s.slot)))
+  }, [q, numbered])
+  const canInline = !!inlinePrompts?.some(Boolean)
+  const inStem = !separate && canInline && panes.inStem
+  const embedded = inStem && !q.partCount
   const split =
-    (Answer === Choices || q.mode === 'blanks') &&
+    !inStem && (Answer === Choices || q.mode === 'blanks') &&
     q.blocks?.length === 1 &&
     ['graph', 'image', 'svg'].includes(q.blocks[0].type)
   const answer = (
@@ -970,6 +984,11 @@ export function Practice({
       {...(Answer === Blanks && {
         ...inkProps,
         rubric: item.rubric,
+        inlinePrompts: inStem ? inlinePrompts : null,
+        changePlacement: canInline ? () => changeLayout('split', inStem ? 'inline' : 'stem') : null,
+        writingMode: panes.writingMode ?? 'smart',
+        setWritingMode: writingMode => setPanes(prev => ({ ...prev, writingMode })),
+        hidden: hiddenMarks, setHidden: setHiddenMarks,
         partPrompts: numbered ? parts.slice(1) : undefined,
         pairParts: panes.pairParts,
         boards,
@@ -1514,7 +1533,7 @@ export function Practice({
           >
             <div className={'question-body' + (!readOnly ? ' working' : '')}>
               <div className="stem">
-                <Content text={!separate && numbered ? parts[0] : q.prompt} />
+                {embedded ? answer : <Content text={!separate && numbered ? parts[0] : q.prompt} />}
               </div>
               <div className={!separate && split ? 'split' : 'stack'}>
                 {!!q.blocks?.length && (
@@ -1526,7 +1545,7 @@ export function Practice({
                     />
                   </div>
                 )}
-                {separate ? Answer === Choices && <Choices q={q} value={state.answer} readOnly /> : answer}
+                {separate ? Answer === Choices && <Choices q={q} value={state.answer} readOnly /> : !embedded && answer}
               </div>
             </div>
           </Ink>
@@ -1776,7 +1795,7 @@ export function Practice({
         </div>
       </div>}
       {modal === 'panes' && (
-        <SplitSettings panes={panes} hasParts={q.partCount > 1} change={direction => changeLayout('split', direction)}
+        <SplitSettings panes={panes} canInline={canInline} hasParts={q.partCount > 1} change={direction => changeLayout('split', direction)}
           close={() => setModal('')} />
       )}
       {modal === 'correction' && <QuestionCorrection {...{ item, configureAI }} spaceId={session.spaceId} ready={provider.ready}

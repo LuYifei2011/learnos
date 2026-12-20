@@ -294,9 +294,9 @@ export function Ink({
     const right = Math.max(bounds.left + bounds.width - left, ...marks.map((m) => Math.max(m.x1 ?? 0, m.x2 ?? 0)))
     const bottom = Math.max(bounds.top + bounds.height - paperTop, ...marks.map((m) => Math.max(m.y1 ?? 0, m.y2 ?? 0)))
     fit = Math.min(natural, (lesson ? Math.max(1, width - 10) : width) / right, height / bottom)
-    // The part pad keeps its aspect ratio when columns change. Scale the
+    // Formal pads keep their aspect ratio when columns change. Scale the
     // entire original sheet, preserving space below the last written line.
-    if (part && first) fit = Math.min(width / first.width, height / first.height)
+    if (blank && first) fit = Math.min(width / first.width, height / first.height)
     // Leave room beside circles at the paper edge. Clamping a pin back
     // inside that circle would hide precisely the symbol being corrected.
     if (reviewing && width > 64) {
@@ -730,7 +730,7 @@ export function Ink({
     setPlaying(!playing)
   }
 
-  const label = sketch ? '速绘画布' : draft ? '草稿纸' : blank ? '第 ' + blank + (part ? ' 问手写作答' : ' 空手写作答') : '题面圈画'
+  const label = sketch ? '速绘画布' : draft ? '草稿纸' : blank ? (part || '第 ' + blank + ' 空') + '手写作答' : '题面圈画'
   const toolbar = (draft || drawable || instant || replay || (question && readOnly && log.length > 0)) && (
     <div
       className={'ink-tools' + (drawable || replay ? ' ink-expanded' : '')}
@@ -778,7 +778,7 @@ export function Ink({
               <Tool label="撤销" icon={Undo2} disabled={!history.canUndo} onClick={() => record('undo')} />
               <Tool label="重做" icon={Redo2} disabled={!history.canRedo} onClick={() => record('redo')} />
               <Tool
-                label={part ? '清空本问' : blank ? '清空本空' : '清空本页'}
+                label={part ? '清空' + part : blank ? '清空本空' : '清空本页'}
                 icon={Trash2}
                 disabled={!history.strokes.length}
                 onClick={() => record('clear')}

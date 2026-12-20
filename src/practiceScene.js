@@ -105,6 +105,8 @@ function splitPanes(saved) {
   return {
     ...(saved?.leftHanded === true && { leftHanded: true }),
     ...(saved?.pairParts === true && { pairParts: true }),
+    ...(!saved?.separate && saved?.inStem === true && { inStem: true }),
+    ...(['direct','large','manual'].includes(saved?.writingMode) && { writingMode: saved.writingMode }),
     ...(saved?.separate === true && { separate: true }),
     ...(saved?.desk && { desk: deskLayout(saved.desk) }),
     ...(Number.isInteger(saved?.question) && saved.question >= 20 && saved.question <= 70 && { question: saved.question }),

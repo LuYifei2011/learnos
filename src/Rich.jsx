@@ -1,11 +1,12 @@
 import { normalizeMath } from '../shared/mathMarkdown'
-import { memo, useMemo, useState } from 'react'
+import { createContext, useContext, memo, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import Markdown, { defaultUrlTransform } from 'react-markdown'
 import remarkMath from 'remark-math'
 import remarkGfm from 'remark-gfm'
 import rehypeKatex from 'rehype-katex'
 import 'katex/dist/katex.min.css'
+import { blankMarker } from './blankPrompt'
 import { Graph } from './Graph'
 import { KnowledgeFence } from './Knowledge'
 import { Modal } from './ui'
@@ -58,6 +59,25 @@ const markdownComponents = {
     </a>
   ),
 }
+const FieldContext = createContext(null)
+function BlankCode({ children, className }) {
+  const render = useContext(FieldContext)
+  if (typeof children === 'string' && children.startsWith(blankMarker))
+    return render(Number(children.slice(blankMarker.length)))
+  return <code className={className}>{children}</code>
+}
+const promptComponents = {
+  ...markdownComponents,
+  code: BlankCode,
+  // A hand-writing pad is a block formatted as an inline box.
+  p: ({ children }) => <div className="prompt-line">{children}</div>,
+}
+export function BlankPrompt({ text, render }) {
+  return <FieldContext.Provider value={render}>
+    <div className="rich prompt-text"><Body text={text} components={promptComponents} /></div>
+  </FieldContext.Provider>
+}
+
 const cellComponents = {
   ...markdownComponents,
   img: ({ src, alt }) => <Picture src={src} alt={alt} enlarge />,

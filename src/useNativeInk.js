@@ -226,8 +226,9 @@ export function useNativeInk({ native, enabled, board, content, layer, page, log
       } else if (!req.id && layer !== 'draft') {
         // A blank may be opened after pinching. Store unscaled paper units
         // so changing zoom doesn't resize the nib or alter the saved drawing.
-        req.width = node.clientWidth || 500
-        req.height = node.clientHeight || 136
+        const first = layer === 'blank' && log.find(e => e.type === 'stroke')
+        req.width = first?.width || node.clientWidth || 500
+        req.height = first?.height || node.clientHeight || 136
       }
       const nav = log.at(-1)
       if (layer === 'draft' && nav?.transfer && nav !== revealed.current) {

@@ -138,7 +138,7 @@ export function searchMaterials(items, query) {
 
 export const mixLabels = { balanced: '均衡练习', weak: '薄弱优先', smart: '智能综合', integrated: '综合运用', combined: '合成一题' }
 export const combinedLimit = 5
-export const combinedModes = { 单选题: 'single', 多选题: 'multiple', 解答题: 'text' }
+export const combinedModes = { 单选题: 'single', 多选题: 'multiple', 解答题: 'text', 实验题: 'text' }
 
 // Resolve only within the selected subject. Keep the first spelling so a
 // typed name and its directory entry can be removed as one selection.

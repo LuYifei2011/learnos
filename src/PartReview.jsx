@@ -1,3 +1,4 @@
+import { slotLabel } from '../shared/answerSlots'
 import { useLayoutEffect, useRef } from 'react'
 import { strokeBounds } from './draftViewport'
 import { Rich } from './Rich'
@@ -8,13 +9,13 @@ export function stepScore(rows) {
   return rows.reduce((n, s) => n + s.earned, 0) + ' / ' + full + ' 分'
 }
 
-export function partNotes(rubric, steps, part) {
-  return rubric.filter(s => s.part === part).map((s, i) => {
+export function partNotes(rubric, steps, slot) {
+  return rubric.filter(s => (s.slot ?? s.part) === slot).map((s, i) => {
     const row = { ...s, ...steps[s.id - 1] }
     const source = row.from && rubric[row.from - 1]
-    const origin = source?.part === part ? '本问前步' : '第 ' + source?.part + ' 问'
+    const origin = source && (!source.part ? '第 ' + source.id + ' 空' : (source.slot ?? source.part) === slot ? '本问前步' : slotLabel(source))
     const deduction = row.earned == null ? '待核实' : source ? '沿用' + origin + '错值 · 不扣分' :
-      row.status === 'blank' ? '未作答' : row.status === 'correct' ? '正确' : '扣 ' + (row.marks - row.earned) + ' 分'
+      row.status === 'blank' ? '未作答 · 0 分' : row.status === 'correct' ? '正确' : '扣 ' + (row.marks - row.earned) + ' 分'
     return { ...row, number: i + 1, deduction }
   })
 }
@@ -23,7 +24,7 @@ export function PartNotes({ rows }) {
   return <div className="part-notes" data-snapshot-ignore="">
     {rows.map(row => (
       <div key={row.id} data-verdict={row.status}>
-        <strong>第 {row.number} 步 · {row.topic} · {row.deduction}</strong>
+        <strong>{row.blank ? '第 ' + row.blank + ' 空' : '第 ' + row.number + ' 步'} · {row.topic && row.topic + ' · '}{row.deduction}</strong>
         <Rich text={row.evidence} />
       </div>
     ))}
@@ -63,7 +64,7 @@ export function PartMarks({ rows, strokes, width, height, fit }) {
       const [l, t, r, b] = row.box.map(n => n * fit)
       return <div key={row.id} data-verdict={row.status}
         style={{ left: l - 4, top: t - 4, width: r - l + 8, height: b - t + 8 }}>
-        <span>第 {row.number} 步 · {row.label && row.label + ' · '}{row.deduction}</span>
+        <span>{row.blank ? '第 ' + row.blank + ' 空' : '第 ' + row.number + ' 步'} · {row.label && row.label + ' · '}{row.deduction}</span>
       </div>
     })}
   </div>
