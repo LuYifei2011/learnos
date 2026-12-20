@@ -20,6 +20,7 @@ test('ChatGPT credentials are bound to the initiating session and rotating refre
   let renewals = 0
   let catalogRequests = 0
   let levels = ['low', 'high']
+  let tiers = [{ id: 'priority' }]
   t.mock.method(globalThis, 'fetch', async (url, args) => {
     switch (String(url)) {
       case issuer + '/.well-known/openid-configuration':
@@ -48,11 +49,13 @@ test('ChatGPT credentials are bound to the initiating session and rotating refre
       case 'https://api.openai.com/v1/models':
         catalogRequests++
         return Response.json({ models: [{
-          visibility: 'list', slug: 'test-model', supported_reasoning_levels: levels.map(effort => ({ effort })),
+          visibility: 'list', slug: 'test-model', service_tiers: tiers, supported_reasoning_levels: levels.map(effort => ({ effort })),
         }] })
       case 'https://api.openai.com/v1/responses': {
         assert.equal(args.headers.Authorization, 'Bearer renewed')
-        assert.equal(JSON.parse(args.body).reasoning.effort, 'high')
+        const { instructions, reasoning, service_tier } = JSON.parse(args.body)
+        assert.equal(reasoning.effort, instructions === 'rapid' ? 'low' : 'high')
+        assert.equal(service_tier, instructions === 'rapid' ? 'priority' : undefined)
         const delta = 'data: {"type":"response.output_text.delta","delta":"50"}\n\n'
         const done = 'data: {"type":"response.completed","response":{"usage":{"total_tokens":40}}}\n\n'
         return new Response(JSON.parse(args.body).instructions === 'truncate' ? delta : delta + done)
@@ -83,7 +86,7 @@ test('ChatGPT credentials are bound to the initiating session and rotating refre
   assert.equal(authorized.headers.get('location'), '/?oauth_plan=1')
   assert.match((await complete(owner)).headers.get('location'), /oauth_error/)
   assert.equal(ai.ready(intruder.id), false)
-  const cookie = authorized.headers.getSetCookie().find(value => value.startsWith('learnos_session=')).split(';')[0]
+  let cookie = authorized.headers.getSetCookie().find(value => value.startsWith('learnos_session=')).split(';')[0]
   const update = await web(base + '/api/ai', {
     method: 'POST', headers: { cookie, 'content-type': 'application/json' },
     body: JSON.stringify({ provider: 'chatgpt', planEffort: 'high' }),
@@ -108,9 +111,27 @@ test('ChatGPT credentials are bound to the initiating session and rotating refre
   // Authorization changed but the mock provider issues the same token again.
   levels.push('high')
   const authorizeAgain = await login({ cookie })
-  assert.equal((await authorizeAgain({ cookie })).headers.get('location'), '/')
+  const renewed = await authorizeAgain({ cookie })
+  assert.equal(renewed.headers.get('location'), '/')
+  cookie = renewed.headers.getSetCookie().findLast(value => value.startsWith('learnos_session=')).split(';')[0]
   assert.equal(await ask('score'), '50')
   assert.equal(catalogRequests, 3)
+  const saveOptions = option => web(base + '/api/ai', {
+    method: 'POST', headers: { cookie, 'content-type': 'application/json' },
+    body: JSON.stringify({ provider: 'chatgpt', planTaskOptions: { grading: option } }),
+  })
+  assert.equal((await saveOptions({ effort: 'max' })).status, 400)
+  const option = { effort: 'low', speed: 'fast' }
+  const status = await (await saveOptions(option)).json()
+  assert.deepEqual(status.planTaskOptions, { grading: option })
+  assert.deepEqual(status.taskOptions, {})
+  const rapid = () => ai.ask(owner.id, { system: 'rapid', task: 'grading', prompt: 'grade' })
+  assert.equal(await rapid(), '50')
+  assert.equal(await ask('score'), '50')
+  tiers = []
+  await web(base + '/api/ai/models', { headers: { cookie } })
+  await assert.rejects(rapid(), /快速模式/)
+  assert.equal((await saveOptions(option)).status, 400)
 })
 
 test('reasoning settings follow the learning model and omit overrides on a model change', async t => {
@@ -241,7 +262,7 @@ test('usage separates accounts and estimates cached text and image calls without
   await learner('/ai/image', { spaceId: spaces[0].id, prompt: 'test' })
   const [text, image] = (await learner('/ai/usage')).all
   assert.deepEqual(text, { provider: 'key', model: 'gpt-6.2-sol', calls: 3, missing: 1,
-    input: 2000, output: 200, total: 2200, priced: 2, usd: 0.0043 })
+    input: 2000, output: 200, total: 2200, priced: 2, usd: 0.0043, fastRequested: 0, fastConfirmed: 0, fastStandard: 0 })
   assert.equal(image.total, 1010)
   assert.equal(image.usd, 0.03005)
   const other = client()
@@ -273,4 +294,100 @@ test('per-task routes are account scoped, survive legacy saves and use the selec
   assert.deepEqual(requests, [
     ['gpt-6.2-sol', 'medium'], ['gpt-6.3-astra', 'medium'], ['gpt-4.1', undefined], ['gpt-6.2-sol', 'medium'],
   ])
+})
+
+test('task effort and speed are independent, validated, and survive partial saves', async t => {
+  let ai
+  const { client } = await setup(t, (...args) => (ai = initAI(...args)))
+  const learner = client(), other = client()
+  const { user } = await learner('/me')
+  await other('/me')
+  const save = patch => learner('/ai', { provider: 'key', ...patch })
+  const taskOptions = {
+    worksheet: { effort: 'low', speed: 'standard' }, grading: { effort: 'high', speed: 'fast' },
+    cards: { effort: 'default', speed: '' },
+  }
+  await save({ key: 'test-key', model: 'gpt-6.2-sol', effort: 'medium', taskOptions })
+  for (const bad of [null, [], { foo: {} }, { tutor: null }, { cards: { effort: 'none' } },
+    { cards: { speed: 'max' } }, { lesson: { speed: true } }, { practice: { effort: [] } },
+    { grading: { tier: 'fast' } }]) {
+    await assert.rejects(save({ taskOptions: bad }), { status: 400 })
+  }
+  assert.deepEqual((await other('/ai')).taskOptions, {})
+  assert.deepEqual((await save({})).taskOptions, taskOptions)
+  assert.deepEqual((await learner('/ai')).planTaskOptions, {})
+  await assert.rejects(save({ taskModels: { grading: 'gpt-4.1' } }), /综合批改/)
+  const requests = []
+  const returned = ['default', 'fast', 'priority', 'default', undefined, 'default', 'default', 'default']
+  t.mock.method(globalThis, 'fetch', (_, opts) => {
+    const { reasoning, service_tier } = JSON.parse(opts.body)
+    requests.push([reasoning?.effort, service_tier])
+    const response = { usage: { input_tokens: 100, output_tokens: 50 }, service_tier: returned.shift() }
+    return new Response('data: {"type":"response.output_text.delta","delta":"ok"}\n\n' +
+      'data: ' + JSON.stringify({ type: 'response.completed', response }) + '\n\n')
+  })
+  const ask = task => ai.ask(user.id, { task, deep: task === 'worksheet', prompt: 'test' })
+  for (const task of ['worksheet', 'grading', 'grading', 'grading', 'grading', 'basicGrading', 'cards']) await ask(task)
+  await save({ taskOptions: {} })
+  await ask('worksheet')
+  assert.deepEqual(requests, [
+    ['low', 'default'], ['high', 'fast'], ['high', 'fast'], ['high', 'fast'], ['high', 'fast'],
+    ['medium', undefined], [undefined, undefined], ['high', undefined],
+  ])
+  const [usage] = (await learner('/ai/usage')).today
+  assert.equal(usage.fastRequested, 4)
+  assert.equal(usage.fastConfirmed, 2)
+  assert.equal(usage.fastStandard, 1)
+  assert.equal(usage.priced, 5)
+})
+
+test('pre-upgrade settings and usage retain values with no task overrides or fast counts', async t => {
+  const { client, db } = await setup(t, (app, db, dir, core) => {
+    db.exec(`CREATE TABLE ai_settings (user_id TEXT PRIMARY KEY, provider TEXT, api_key TEXT, model TEXT,
+      image_model TEXT, plan_model TEXT, effort TEXT, plan_effort TEXT, task_models TEXT, plan_task_models TEXT);
+      CREATE TABLE ai_usage(user_id TEXT, day TEXT, provider TEXT, model TEXT, calls INTEGER, missing INTEGER,
+        input INTEGER, output INTEGER, total INTEGER, priced INTEGER, nanodollars INTEGER,
+        PRIMARY KEY(user_id, day, provider, model));
+      INSERT INTO ai_usage VALUES('old','2026-12-01','key','old-model',3,0,100,50,150,0,0);
+      INSERT INTO ai_settings(user_id,provider,model,task_models) VALUES('old','key','gpt-6.2-sol','{"lesson":"gpt-6.3-astra"}')`)
+    return initAI(app, db, dir, core)
+  })
+  const row = db.prepare("SELECT * FROM ai_settings WHERE user_id='old'").get()
+  assert.equal(row.task_options, null)
+  assert.equal(row.plan_task_options, null)
+  assert.equal(JSON.parse(row.task_models).lesson, 'gpt-6.3-astra')
+  const usage = db.prepare("SELECT * FROM ai_usage WHERE user_id='old'").get()
+  assert.equal(usage.total, 150)
+  assert.equal(usage.fast_requested, 0)
+  const learner = client()
+  await learner('/me')
+  assert.deepEqual((await learner('/ai')).taskOptions, {})
+})
+
+test('the recommendation uses standard speed and sends independent settings for every learning task', async t => {
+  const { aiTasks, recommendedModel, recommendedTasks, recommendedOptions } = await import('../shared/aiTasks.js')
+  let ai
+  const { client } = await setup(t, (...args) => (ai = initAI(...args)))
+  const call = client()
+  const { user } = await call('/me')
+  await call('/ai', {
+    provider: 'key', model: recommendedModel, effort: 'medium', key: 'testing-key',
+    taskModels: recommendedTasks, taskOptions: recommendedOptions,
+  })
+  const requests = {}
+  t.mock.method(globalThis, 'fetch', (_, opts) => {
+    const { model, reasoning, service_tier, instructions } = JSON.parse(opts.body)
+    requests[instructions] = [model, reasoning.effort, service_tier]
+    return new Response('data: {"type":"response.output_text.delta","delta":"ok"}\n\ndata: {"type":"response.completed"}\n\n')
+  })
+  for (const task of Object.keys(aiTasks)) await ai.ask(user.id, { task, system: task, prompt: 'test' })
+  assert.equal(Object.keys(requests).length, 11)
+  assert.ok(Object.values(requests).every(([, , tier]) => tier === 'default'))
+  assert.deepEqual(requests.practice, ['gpt-6.2-sol', 'low', 'default'])
+  assert.deepEqual(requests.cards, requests.practice)
+  assert.deepEqual(requests.grading, ['gpt-6.2-sol', 'medium', 'default'])
+  assert.deepEqual(requests.basicGrading, ['gpt-6.1-terra', 'low', 'default'])
+  assert.deepEqual(requests.advanced, ['gpt-6.3-astra', 'medium', 'default'])
+  assert.deepEqual(requests.worksheet, ['gpt-6.3-astra', 'high', 'default'])
+  assert.deepEqual(requests.review, requests.worksheet)
 })

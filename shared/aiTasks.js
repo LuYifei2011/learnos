@@ -19,8 +19,20 @@ export const recommendedTasks = {
   worksheet: 'gpt-6.3-astra',
   review: 'gpt-6.3-astra',
   basicGrading: 'gpt-6.1-terra',
-  cards: 'gpt-6.1-terra',
 }
+
+// Pin Standard even when an API project defaults to a premium tier.
+const recommendedEfforts = {
+  practice: 'low',
+  advanced: 'medium',
+  worksheet: 'high',
+  review: 'high',
+  basicGrading: 'low',
+  cards: 'low',
+}
+
+export const recommendedOptions = Object.fromEntries(Object.keys(aiTasks).map(task =>
+  [task, { effort: recommendedEfforts[task] || '', speed: 'standard' }]))
 
 export function taskModel(overrides, task) {
   return overrides[task] ||

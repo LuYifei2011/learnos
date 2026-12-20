@@ -33,14 +33,22 @@ export function initUsage(app, db, core) {
     priced INTEGER, nanodollars INTEGER,
     PRIMARY KEY(user_id, day, provider, model)
   )`)
-  const add = db.prepare(`INSERT INTO ai_usage VALUES(?,?,?,?,1,?,?,?,?,?,?)
+  const columns = db.prepare('PRAGMA table_info(ai_usage)').all()
+  for (const name of ['fast_requested', 'fast_confirmed', 'fast_standard']) {
+    if (!columns.some(c => c.name === name)) db.exec(`ALTER TABLE ai_usage ADD COLUMN ${name} INTEGER NOT NULL DEFAULT 0`)
+  }
+  const add = db.prepare(`INSERT INTO ai_usage(user_id,day,provider,model,calls,missing,input,output,total,
+    priced,nanodollars,fast_requested,fast_confirmed,fast_standard) VALUES(?,?,?,?,1,?,?,?,?,?,?,?,?,?)
     ON CONFLICT(user_id,day,provider,model) DO UPDATE SET
     calls=calls+1, missing=missing+excluded.missing, input=input+excluded.input,
     output=output+excluded.output, total=total+excluded.total,
-    priced=priced+excluded.priced, nanodollars=nanodollars+excluded.nanodollars`)
+    priced=priced+excluded.priced, nanodollars=nanodollars+excluded.nanodollars,
+    fast_requested=fast_requested+excluded.fast_requested, fast_confirmed=fast_confirmed+excluded.fast_confirmed,
+    fast_standard=fast_standard+excluded.fast_standard`)
   const summary = db.prepare(`SELECT provider, model, sum(calls) calls, sum(missing) missing,
     sum(input) input, sum(output) output, sum(total) total,
-    sum(priced) priced, sum(nanodollars)/1e9 usd
+    sum(priced) priced, sum(nanodollars)/1e9 usd,
+    sum(fast_requested) fastRequested, sum(fast_confirmed) fastConfirmed, sum(fast_standard) fastStandard
     FROM ai_usage WHERE user_id=? AND day>=? GROUP BY provider, model ORDER BY total DESC`)
   const today = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Shanghai' })
 
@@ -50,14 +58,19 @@ export function initUsage(app, db, core) {
     res.json({ today: since(day), month: since(day.slice(0, 7)), all: since('') })
   })
 
-  return function record(id, provider, model, usage) {
+  return function record(id, provider, model, usage, requested, actual) {
     const { input_tokens: input, output_tokens: output, total_tokens: total } = usage ?? {}
     const known = valid(input) && valid(output)
-    const cost = provider === 'key' && known ? estimate(model, input, output, usage.input_tokens_details) : null
+    const fast = requested === 'priority' || requested === 'fast'
+    const confirmed = actual === 'priority' || actual === 'fast'
+    // Do not estimate a premium request at the standard price when the tier is unknown.
+    const standard = actual === 'default' || (!actual && !fast)
+    const cost = provider === 'key' && known && standard ? estimate(model, input, output, usage.input_tokens_details) : null
     try {
       add.run(id, today(), provider, model, known ? 0 : 1,
         valid(input) ? input : 0, valid(output) ? output : 0,
-        valid(total) ? total : known ? input + output : 0, cost === null ? 0 : 1, cost ?? 0)
+        valid(total) ? total : known ? input + output : 0, cost === null ? 0 : 1, cost ?? 0,
+        Number(fast), Number(fast && confirmed), Number(fast && actual === 'default'))
     } catch (err) {
       // Never turn a completed generation into a retry just because accounting failed.
       console.warn('AI usage write failed', err.code)

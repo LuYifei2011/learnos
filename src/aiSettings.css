@@ -175,3 +175,44 @@
   border-top: 1px solid var(--line);
   padding-top: 10px;
 }
+
+.ai-task {
+  margin: 0;
+  padding: 10px 0 14px;
+  min-width: 0;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.ai-task:last-of-type {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+.ai-task legend {
+  padding: 0;
+  font-weight: 580;
+}
+.ai-task label {
+  display: grid;
+  gap: 5px;
+  font-size: var(--type-13);
+  color: var(--muted);
+  min-width: 0;
+}
+.ai-task-model,
+.ai-task small {
+  grid-column: 1 / -1;
+}
+.ai-task select,
+.ai-task input {
+  width: 100%;
+  min-width: 0;
+  color: var(--text);
+}
+@media (max-width: 400px) {
+  .ai-task {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

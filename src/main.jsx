@@ -825,7 +825,8 @@ function Setup({ spaceId, materials, initial, provider, start, retry, example, o
   const needsAI = config.source !== 'bank' && !provider.ready
   const warmCatalog =
     config.source !== 'bank' && provider.ready && provider.provider === 'chatgpt' &&
-    (!provider.planModel || !!provider.planEffort || Object.keys(provider.planTaskModels ?? {}).length > 0)
+    (!provider.planModel || !!provider.planEffort || Object.keys(provider.planTaskModels ?? {}).length > 0 ||
+      Object.keys(provider.planTaskOptions ?? {}).length > 0)
   useEffect(() => {
     // Overlap model discovery with filling out the form. This never generates a question.
     if (warmCatalog) api('/ai/models?warm=1').catch(() => {})

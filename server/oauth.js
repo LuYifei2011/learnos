@@ -406,7 +406,7 @@ export function initOAuth(app, db, core, secrets) {
     const row = account(id)
     if (req.body.unlink) {
       db.prepare('DELETE FROM openai_accounts WHERE user_id=?').run(id)
-      db.prepare('UPDATE ai_settings SET plan_model=NULL, plan_effort=NULL, plan_task_models=NULL WHERE user_id=?').run(id)
+      db.prepare('UPDATE ai_settings SET plan_model=NULL, plan_effort=NULL, plan_task_models=NULL, plan_task_options=NULL WHERE user_id=?').run(id)
       res.clearCookie('learnos_recent', { path: '/api' })
     } else if (row?.tokens) replace(row, null)
     let revoked = true

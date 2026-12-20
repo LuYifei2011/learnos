@@ -96,7 +96,7 @@ async function readText(response, onDelta, onUsage) {
           throw providerError(502, event.response?.error?.code ?? event.code, response.headers.get('x-request-id'))
         }
         if (event.type === 'response.completed') {
-          onUsage(event.response?.usage)
+          onUsage(event.response?.usage, event.response?.service_tier)
           if (!output.trim()) throw error('未收到完整的 AI 回答，请重试。', 502)
           return output.trim()
         }
@@ -124,9 +124,11 @@ async function catalog(token) {
     const efforts = Array.isArray(levels)
       ? [...new Set(levels.map((level) => level?.effort ?? level).filter((v) => reasoningEfforts.includes(v)))]
       : modelEfforts(item.slug)
+    const fast = item.service_tiers?.find?.(tier => ['priority', 'fast'].includes(tier?.id))
     return {
       id: item.slug,
       name: item.display_name ?? item.slug,
+      fastTier: fast?.id || (item.additional_speed_tiers?.includes('fast') ? 'priority' : ''),
       efforts,
       defaultEffort: efforts.includes(item.default_reasoning_level) ? item.default_reasoning_level : '',
     }
@@ -150,6 +152,33 @@ function routes(value, fallback) {
   return JSON.stringify(result)
 }
 
+function taskOptions(value, fallback) {
+  if (value === undefined) return JSON.parse(fallback || '{}')
+  const object = v => v && typeof v === 'object' && !Array.isArray(v)
+  if (!object(value)) throw error('请检查任务设置')
+  const options = {}
+  for (const [task, entry] of Object.entries(value)) {
+    if (!Object.hasOwn(aiTasks, task) || !object(entry) ||
+        Object.keys(entry).some(key => !['effort', 'speed'].includes(key)))
+      throw error('请检查任务名称或设置项')
+    const { effort = '', speed = '' } = entry
+    if (effort !== 'default') checkEffort(effort, reasoningEfforts)
+    if (!['', 'standard', 'fast'].includes(speed)) throw error('请检查快速模式')
+    if (effort || speed) options[task] = { effort, speed }
+  }
+  return options
+}
+
+// Only inherit the model from a parent task. Never silently inherit a fast request.
+function taskTier(task, option, choice) {
+  if (option.effort && option.effort !== 'default' && !choice.efforts.includes(option.effort))
+    throw error(`「${aiTasks[task]}」的模型不支持所选思考等级，请重新选择。`)
+  if (option.speed === 'standard') return 'default'
+  if (option.speed !== 'fast') return undefined
+  if (!choice.fastTier) throw error(`「${aiTasks[task]}」的模型未提供快速模式，请重新选择。`)
+  return choice.fastTier
+}
+
 export function initAI(app, db, dataDir, core) {
   const secrets = vault(dataDir)
   const record = initUsage(app, db, core)
@@ -157,10 +186,10 @@ export function initAI(app, db, dataDir, core) {
     user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
     provider TEXT NOT NULL DEFAULT 'key',
     api_key TEXT, model TEXT, image_model TEXT, plan_model TEXT, effort TEXT, plan_effort TEXT,
-    task_models TEXT, plan_task_models TEXT
+    task_models TEXT, plan_task_models TEXT, task_options TEXT, plan_task_options TEXT
   )`)
   const columns = db.prepare('PRAGMA table_info(ai_settings)').all()
-  for (const name of ['effort', 'plan_effort', 'task_models', 'plan_task_models']) {
+  for (const name of ['effort', 'plan_effort', 'task_models', 'plan_task_models', 'task_options', 'plan_task_options']) {
     if (!columns.some((column) => column.name === name)) db.exec(`ALTER TABLE ai_settings ADD COLUMN ${name} TEXT`)
   }
   const oauth = initOAuth(app, db, core, secrets)
@@ -214,6 +243,8 @@ export function initAI(app, db, dataDir, core) {
       planEffort: row.plan_effort || '',
       taskModels: JSON.parse(row.task_models || '{}'),
       planTaskModels: JSON.parse(row.plan_task_models || '{}'),
+      taskOptions: JSON.parse(row.task_options || '{}'),
+      planTaskOptions: JSON.parse(row.plan_task_options || '{}'),
       ...oauth.status(req),
     }
   }
@@ -241,8 +272,15 @@ export function initAI(app, db, dataDir, core) {
     const planEffort = req.body.planEffort ?? (planModel === row.plan_model ? row.plan_effort : '') ?? ''
     const taskModels = routes(req.body.taskModels, row.task_models ?? null)
     const planTaskModels = routes(req.body.planTaskModels, row.plan_task_models ?? null)
-    const requested = Object.values(JSON.parse(planTaskModels || '{}'))
-    if (provider === 'chatgpt' && requested.length) {
+    const options = taskOptions(req.body.taskOptions, row.task_options)
+    const planOptions = taskOptions(req.body.planTaskOptions, row.plan_task_options)
+    const overrides = JSON.parse(planTaskModels || '{}')
+    const requested = Object.values(overrides)
+    const apiModels = JSON.parse(taskModels || '{}')
+    for (const [task, option] of Object.entries(options)) {
+      taskTier(task, option, { efforts: modelEfforts(taskModel(apiModels, task) || model), fastTier: 'fast' })
+    }
+    if (provider === 'chatgpt' && (requested.length || Object.keys(planOptions).length)) {
       const models = await planCatalog(id, await oauth.token(id))
       if (requested.some(name => !models.some(m => m.id === name)))
         throw error('部分任务模型已不可用，请重新选择或恢复跟随。')
@@ -250,14 +288,20 @@ export function initAI(app, db, dataDir, core) {
       if (JSON.stringify(settings(id)) !== JSON.stringify(row))
         throw error('AI 设置已变化，请刷新后重试。', 409)
       checkEffort(planEffort, (models.find(m => m.id === planModel) || models[0]).efforts)
+      for (const [task, option] of Object.entries(planOptions)) {
+        const name = taskModel(overrides, task) || planModel
+        taskTier(task, option, models.find(m => m.id === name) || models[0])
+      }
     }
     const encrypted = key ? secrets.seal(`key:${id}`, key) : row.api_key
     db.prepare(
-      `INSERT INTO ai_settings(user_id,provider,api_key,model,image_model,plan_model,effort,plan_effort,task_models,plan_task_models)
-      VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET provider=excluded.provider,
+      `INSERT INTO ai_settings(user_id,provider,api_key,model,image_model,plan_model,effort,plan_effort,
+          task_models,plan_task_models,task_options,plan_task_options)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET provider=excluded.provider,
       api_key=excluded.api_key, model=excluded.model, image_model=excluded.image_model, plan_model=excluded.plan_model,
       effort=excluded.effort, plan_effort=excluded.plan_effort,
-      task_models=excluded.task_models, plan_task_models=excluded.plan_task_models`
+      task_models=excluded.task_models, plan_task_models=excluded.plan_task_models,
+      task_options=excluded.task_options, plan_task_options=excluded.plan_task_options`
     ).run(
       id,
       provider,
@@ -266,7 +310,7 @@ export function initAI(app, db, dataDir, core) {
       modelName(image ?? row.image_model, imageModel),
       planModel,
       checkEffort(effort, modelEfforts(model)),
-      checkEffort(planEffort, reasoningEfforts), taskModels, planTaskModels
+      checkEffort(planEffort, reasoningEfforts), taskModels, planTaskModels, JSON.stringify(options), JSON.stringify(planOptions)
     )
     res.json(status(req))
   })
@@ -297,43 +341,48 @@ export function initAI(app, db, dataDir, core) {
     const row = settings(id)
     const saved = row.provider === 'chatgpt' ? row.plan_task_models : row.task_models
     const override = taskModel(JSON.parse(saved || '{}'), task)
-    let token, model, effort, levels
+    const settingsByTask = row.provider === 'chatgpt' ? row.plan_task_options : row.task_options
+    const option = JSON.parse(settingsByTask || '{}')[task] || {}
+    let token, model, effort, levels, tier
     if (row.provider === 'chatgpt') {
       token = await oauth.token(id)
       model = override || row.plan_model
-      effort = row.plan_effort || ''
-      if (!model || effort || deep || override) {
+      effort = option.effort === 'default' ? '' : option.effort || row.plan_effort || ''
+      if (!model || effort || deep || override || option.speed) {
         const models = await planCatalog(id, token)
         const choice = model ? models.find((m) => m.id === model) : models[0]
         if (!choice) throw error('所选模型已不可用，请在 AI 设置中重新选择。', 422)
         model = choice.id
-        if (override && !choice.efforts.includes(effort)) effort = ''
+        tier = taskTier(task, option, choice)
+        if (override && !option.effort && !choice.efforts.includes(effort)) effort = ''
         checkEffort(effort, choice.efforts)
         levels = choice.efforts
       }
     } else {
       token = apiKey(id, row)
       model = override || row.model || defaultModel
-      effort = row.effort
+      effort = option.effort === 'default' ? '' : option.effort || row.effort
       levels = modelEfforts(model)
+      tier = taskTier(task, option, { efforts: levels, fastTier: 'fast' })
       if (override && !levels.includes(effort)) effort = ''
     }
     // The planning request alone may raise effort. Unknown API-key models
     // keep the user's setting until we know they accept this parameter.
-    if (deep && levels !== reasoningEfforts && levels?.includes('high') &&
+    if (deep && !option.effort && levels !== reasoningEfforts && levels?.includes('high') &&
         reasoningEfforts.indexOf(effort) < reasoningEfforts.indexOf('high')) effort = 'high'
     const content = [{ type: 'input_text', text: json ? prompt + '\n仅返回 JSON 对象。' : prompt }]
     for (const image of images) content.push({ type: 'input_image', image_url: image })
     const response = await request(token, 'responses', {
       model,
       reasoning: effort ? { effort } : undefined,
+      service_tier: tier,
       store: false,
       stream: true,
       instructions: system,
       input: [{ role: 'user', content }],
       text: json ? { format: { type: 'json_object' } } : undefined,
     })
-    return readText(response, onDelta, usage => record(id, row.provider, model, usage))
+    return readText(response, onDelta, (usage, actual) => record(id, row.provider, model, usage, tier, actual))
   }
   return { ready, ask }
 }
