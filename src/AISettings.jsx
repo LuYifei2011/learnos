@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from 'react'
 import { ChartColumn, Check, ChevronDown, CircleCheck, ExternalLink, Image } from 'lucide-react'
 import { api } from './api'
+import { aiTasks, recommendedModel, recommendedTasks } from '../shared/aiTasks'
 import { modelEfforts } from '../shared/reasoning'
 import { Modal } from './ui'
 import './aiSettings.css'
@@ -204,8 +205,8 @@ function ChatGPTAccount({ user, info, confirm }) {
   )
 }
 
-function preferences({ provider, model, imageModel, planModel, effort, planEffort }) {
-  return { provider, model, imageModel, planModel, effort, planEffort, key: '' }
+function preferences({ provider, model, imageModel, planModel, effort, planEffort, taskModels = {}, planTaskModels = {} }) {
+  return { provider, model, imageModel, planModel, effort, planEffort, taskModels, planTaskModels, key: '' }
 }
 
 const count = n => n.toLocaleString('zh-CN')
@@ -259,6 +260,58 @@ function TokenUsage() {
             估算 API Key 费用（美元），实际金额以账单为准。</small>
         </div>
       )}
+    </details>
+  )
+}
+
+function TaskModels({ plan, form, models, change }) {
+  const field = plan ? 'planTaskModels' : 'taskModels'
+  const overrides = form[field]
+  const count = Object.values(overrides).filter(Boolean).length
+  const available = id => models.some(model => model.id === id)
+  const canRecommend = !plan || ([recommendedModel, ...Object.values(recommendedTasks)].every(available) &&
+    models.find(model => model.id === recommendedModel).efforts.includes('medium'))
+  return (
+    <details className="ai-disclosure">
+      <summary>
+        按任务选择模型
+        <small className="muted">{count ? count + ' 项单独指定' : '跟随学习模型'}</small>
+        <ChevronDown size={16} />
+      </summary>
+      <div className="ai-login">
+        <small className="muted">
+          推荐用 Sol 中档学习，Astra 负责进阶题、组卷和复核，Terra 负责基础简批和制卡。选择后保存设置才会生效。
+        </small>
+        <div className="row wrap">
+          <button className="btn" type="button" disabled={!canRecommend}
+            onClick={() => change({ [field]: recommendedTasks, [plan ? 'planModel' : 'model']: recommendedModel,
+              [plan ? 'planEffort' : 'effort']: 'medium' })}>
+            使用推荐配置
+          </button>
+          <button className="quiet" type="button" onClick={() => change({ [field]: {} })}>全部跟随</button>
+        </div>
+        {!canRecommend && <small className="muted">推荐配置需要套餐支持 GPT‑6.2 Sol、6.3 Astra 和 6.1 Terra。</small>}
+        {Object.entries(aiTasks).map(([task, title]) => {
+          const value = overrides[task] || ''
+          const fallback = task === 'advanced' ? overrides.practice : task === 'basicGrading' ? overrides.grading : ''
+          const placeholder = '跟随' + (fallback || '学习模型')
+          const onChange = e => change({ [field]: { ...overrides, [task]: e.target.value } })
+          return <label className="ai-field" key={task}>
+            {title}
+            {plan ? (
+              <select value={value} onChange={onChange} disabled={!models.length}>
+                <option value="">{placeholder}</option>
+                {value && !available(value) && <option value={value} disabled>{value} · 不可用</option>}
+                {models.map(model => <option value={model.id} key={model.id}>{model.name}</option>)}
+              </select>
+            ) : <input value={value} placeholder={placeholder} spellCheck={false} onChange={onChange} />}
+          </label>
+        })}
+        <small className="muted">
+          基础简批只处理无需推导、无图片、无草稿和助教交流的基础题首次 AI 批改。单独指定的模型沿用学习思考等级，不支持时使用模型默认等级。深入规划在支持时至少使用高档。
+          {!plan && '请确认 API Key 有权使用所填模型，调用按模型计费。'}
+        </small>
+      </div>
     </details>
   )
 }
@@ -329,7 +382,7 @@ export function AISettings({ user, onChange, initial }) {
       if (action === 'save') load(next)
       else {
         setInfo(next)
-        if (action === 'unlink') setForm({ ...form, planModel: next.planModel, planEffort: next.planEffort })
+        if (action === 'unlink') setForm({ ...form, planModel: next.planModel, planEffort: next.planEffort, planTaskModels: next.planTaskModels })
       }
       await onChange?.(next)
     } catch (err) {
@@ -441,6 +494,11 @@ export function AISettings({ user, onChange, initial }) {
               </small>
             )}
           </div>
+          <TaskModels plan={plan} form={form} models={models} change={patch => {
+            setForm({ ...form, ...patch })
+            setNotice('')
+            setError('')
+          }} />
           <details className="ai-disclosure" key={form.provider}>
             <summary>
               <Image size={17} />

@@ -160,7 +160,7 @@ export function initStrategy(db, ai) {
     const { state, data, stamp, future } = current
     if (action === 'strategy-preview') {
       check(ai.ready(key[0]), '请先连接 AI。', 422)
-      const { weeks, review } = await structured(ai, key[0], prompt, data)
+      const { weeks, review } = await structured(ai, key[0], prompt, data, [], { task: 'study' })
       check(typeof review === 'string' && review.trim() && review.length <= 600 && Array.isArray(weeks) &&
         weeks.length === 4, 'AI 没有返回完整的四周策略。', 502)
       const draft = { id: randomUUID(), stamp, review: review.trim(), weeks: weeks.map((w, i) => {

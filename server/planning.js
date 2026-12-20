@@ -80,7 +80,7 @@ export function initPlanning(app, db, core, ai) {
     const required = requiredSources(materials, config.materialIds)
     if (!paper && !request && !topic && !config.topics && !required.length && !attached.files.length)
       throw fail('请填写知识点或练习要求，也可选择考卷、资料或附件。')
-    const deep = { ask: (id, options) => ai.ask(id, { ...options, deep: true }) }
+    const deep = { ask: (id, options) => ai.ask(id, { ...options, deep: true, task: 'worksheet' }) }
     const check = () => {
       core.space(userId, spaceId)
       if (paper && JSON.stringify(paper) !== JSON.stringify(paperFor(db, core, userId, spaceId, config)))

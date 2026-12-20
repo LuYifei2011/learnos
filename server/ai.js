@@ -1,6 +1,7 @@
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { aiTasks, taskModel } from '../shared/aiTasks.js'
 import { initUsage } from './aiUsage.js'
 import { initOAuth } from './oauth.js'
 import { modelEfforts, reasoningEfforts } from '../shared/reasoning.js'
@@ -138,16 +139,28 @@ function checkEffort(effort, levels) {
   return effort
 }
 
+function routes(value, fallback) {
+  if (value === undefined) return fallback
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw error('请检查各任务的模型设置')
+  const result = {}
+  for (const [task, model] of Object.entries(value)) {
+    if (!Object.hasOwn(aiTasks, task) || typeof model !== 'string') throw error('请检查任务名称或模型 ID')
+    if (model) result[task] = modelName(model)
+  }
+  return JSON.stringify(result)
+}
+
 export function initAI(app, db, dataDir, core) {
   const secrets = vault(dataDir)
   const record = initUsage(app, db, core)
   db.exec(`CREATE TABLE IF NOT EXISTS ai_settings (
     user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
     provider TEXT NOT NULL DEFAULT 'key',
-    api_key TEXT, model TEXT, image_model TEXT, plan_model TEXT, effort TEXT, plan_effort TEXT
+    api_key TEXT, model TEXT, image_model TEXT, plan_model TEXT, effort TEXT, plan_effort TEXT,
+    task_models TEXT, plan_task_models TEXT
   )`)
   const columns = db.prepare('PRAGMA table_info(ai_settings)').all()
-  for (const name of ['effort', 'plan_effort']) {
+  for (const name of ['effort', 'plan_effort', 'task_models', 'plan_task_models']) {
     if (!columns.some((column) => column.name === name)) db.exec(`ALTER TABLE ai_settings ADD COLUMN ${name} TEXT`)
   }
   const oauth = initOAuth(app, db, core, secrets)
@@ -199,6 +212,8 @@ export function initAI(app, db, dataDir, core) {
       planModel: row.plan_model || '',
       effort: row.effort || '',
       planEffort: row.plan_effort || '',
+      taskModels: JSON.parse(row.task_models || '{}'),
+      planTaskModels: JSON.parse(row.plan_task_models || '{}'),
       ...oauth.status(req),
     }
   }
@@ -209,7 +224,7 @@ export function initAI(app, db, dataDir, core) {
   }
 
   app.get('/api/ai', core.auth, (req, res) => res.json(status(req)))
-  app.post('/api/ai', core.auth, (req, res) => {
+  app.post('/api/ai', core.auth, async (req, res) => {
     const id = req.user.id
     const row = settings(id)
     const { provider, key, removeKey, imageModel: image } = req.body
@@ -224,12 +239,25 @@ export function initAI(app, db, dataDir, core) {
     const planModel = modelName(req.body.planModel ?? row.plan_model, '')
     const effort = req.body.effort ?? (model === row.model ? row.effort : '') ?? ''
     const planEffort = req.body.planEffort ?? (planModel === row.plan_model ? row.plan_effort : '') ?? ''
+    const taskModels = routes(req.body.taskModels, row.task_models ?? null)
+    const planTaskModels = routes(req.body.planTaskModels, row.plan_task_models ?? null)
+    const requested = Object.values(JSON.parse(planTaskModels || '{}'))
+    if (provider === 'chatgpt' && requested.length) {
+      const models = await planCatalog(id, await oauth.token(id))
+      if (requested.some(name => !models.some(m => m.id === name)))
+        throw error('部分任务模型已不可用，请重新选择或恢复跟随。')
+      if (planModel && !models.some(m => m.id === planModel)) throw error('请选择可用的学习模型')
+      if (JSON.stringify(settings(id)) !== JSON.stringify(row))
+        throw error('AI 设置已变化，请刷新后重试。', 409)
+      checkEffort(planEffort, (models.find(m => m.id === planModel) || models[0]).efforts)
+    }
     const encrypted = key ? secrets.seal(`key:${id}`, key) : row.api_key
     db.prepare(
-      `INSERT INTO ai_settings(user_id,provider,api_key,model,image_model,plan_model,effort,plan_effort)
-      VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET provider=excluded.provider,
+      `INSERT INTO ai_settings(user_id,provider,api_key,model,image_model,plan_model,effort,plan_effort,task_models,plan_task_models)
+      VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET provider=excluded.provider,
       api_key=excluded.api_key, model=excluded.model, image_model=excluded.image_model, plan_model=excluded.plan_model,
-      effort=excluded.effort, plan_effort=excluded.plan_effort`
+      effort=excluded.effort, plan_effort=excluded.plan_effort,
+      task_models=excluded.task_models, plan_task_models=excluded.plan_task_models`
     ).run(
       id,
       provider,
@@ -238,7 +266,7 @@ export function initAI(app, db, dataDir, core) {
       modelName(image ?? row.image_model, imageModel),
       planModel,
       checkEffort(effort, modelEfforts(model)),
-      checkEffort(planEffort, reasoningEfforts)
+      checkEffort(planEffort, reasoningEfforts), taskModels, planTaskModels
     )
     res.json(status(req))
   })
@@ -265,26 +293,30 @@ export function initAI(app, db, dataDir, core) {
     res.json({ url: core.saveAsset(id, spaceId, `data:image/png;base64,${data.data[0].b64_json}`) })
   })
 
-  async function ask(id, { system, prompt, images = [], json = false, deep = false, onDelta }) {
+  async function ask(id, { system, prompt, task, images = [], json = false, deep = false, onDelta }) {
     const row = settings(id)
+    const saved = row.provider === 'chatgpt' ? row.plan_task_models : row.task_models
+    const override = taskModel(JSON.parse(saved || '{}'), task)
     let token, model, effort, levels
     if (row.provider === 'chatgpt') {
       token = await oauth.token(id)
-      model = row.plan_model
+      model = override || row.plan_model
       effort = row.plan_effort || ''
-      if (!model || effort || deep) {
+      if (!model || effort || deep || override) {
         const models = await planCatalog(id, token)
         const choice = model ? models.find((m) => m.id === model) : models[0]
         if (!choice) throw error('所选模型已不可用，请在 AI 设置中重新选择。', 422)
         model = choice.id
+        if (override && !choice.efforts.includes(effort)) effort = ''
         checkEffort(effort, choice.efforts)
         levels = choice.efforts
       }
     } else {
       token = apiKey(id, row)
-      model = row.model || defaultModel
+      model = override || row.model || defaultModel
       effort = row.effort
       levels = modelEfforts(model)
+      if (override && !levels.includes(effort)) effort = ''
     }
     // The planning request alone may raise effort. Unknown API-key models
     // keep the user's setting until we know they accept this parameter.

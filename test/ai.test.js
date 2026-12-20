@@ -248,3 +248,29 @@ test('usage separates accounts and estimates cached text and image calls without
   await other('/me')
   assert.deepEqual((await other('/ai/usage')).all, [])
 })
+
+test('per-task routes are account scoped, survive legacy saves and use the selected model capabilities', async t => {
+  let ai
+  const { client } = await setup(t, (...args) => (ai = initAI(...args)))
+  const learner = client(), other = client()
+  const { user } = await learner('/me')
+  await other('/me')
+  const saved = { advanced: 'gpt-6.3-astra', grading: 'gpt-4.1' }
+  await learner('/ai', { provider: 'key', model: 'gpt-6.2-sol', key: 'testing-key', effort: 'medium', taskModels: saved })
+  assert.deepEqual((await other('/ai')).taskModels, {})
+  await assert.rejects(learner('/ai', { provider: 'key', taskModels: { unsupported: 'x' } }), { status: 400 })
+  await assert.rejects(learner('/ai', { provider: 'key', taskModels: { lesson: 'not a model' } }), { status: 400 })
+  assert.deepEqual((await learner('/ai', { provider: 'key' })).taskModels, saved)
+  const requests = []
+  t.mock.method(globalThis, 'fetch', (_, options) => {
+    const { model, reasoning } = JSON.parse(options.body)
+    requests.push([model, reasoning?.effort])
+    return new Response('data: {"type":"response.output_text.delta","delta":"OK"}\n\ndata: {"type":"response.completed"}\n\n')
+  })
+  for (const task of ['practice', 'advanced', 'basicGrading']) await ai.ask(user.id, { task, prompt: 'test' })
+  await learner('/ai', { provider: 'key', taskModels: {} })
+  await ai.ask(user.id, { task: 'advanced', prompt: 'test' })
+  assert.deepEqual(requests, [
+    ['gpt-6.2-sol', 'medium'], ['gpt-6.3-astra', 'medium'], ['gpt-4.1', undefined], ['gpt-6.2-sol', 'medium'],
+  ])
+})

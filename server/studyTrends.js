@@ -185,7 +185,7 @@ export function initStudyTrends(app, db, core, ai) {
   app.post(path + '/summary', core.auth, async (req, res) => {
     const data = summaryData(read(req))
     if (!data.selected.count && !data.selected.transitions.length) throw fail('本周暂无可以总结的记录。')
-    const { summary } = await structured(ai, req.user.id, task, data)
+    const { summary } = await structured(ai, req.user.id, task, data, [], { task: 'study' })
     if (typeof summary !== 'string' || !summary.trim() || summary.length > 2000)
       throw fail('AI 没有返回可用的周报，请重试。', 502)
     if (!isDeepStrictEqual(data, summaryData(read(req)))) throw fail('学习记录已变化，请刷新周报后重新生成。', 409)

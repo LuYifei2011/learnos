@@ -825,7 +825,7 @@ function Setup({ spaceId, materials, initial, provider, start, retry, example, o
   const needsAI = config.source !== 'bank' && !provider.ready
   const warmCatalog =
     config.source !== 'bank' && provider.ready && provider.provider === 'chatgpt' &&
-    (!provider.planModel || !!provider.planEffort)
+    (!provider.planModel || !!provider.planEffort || Object.keys(provider.planTaskModels ?? {}).length > 0)
   useEffect(() => {
     // Overlap model discovery with filling out the form. This never generates a question.
     if (warmCatalog) api('/ai/models?warm=1').catch(() => {})
@@ -888,7 +888,8 @@ function Setup({ spaceId, materials, initial, provider, start, retry, example, o
           <SuggestInput items={values} value={config[field]} aria-label={title}
             onValueChange={value => change({ [field]: value }, field === 'subject' && !initialSubject.current)}
             required={adaptive && field === 'topic'}
-            placeholder={adaptive && field === 'topic' ? '填写一个主线知识点' : '自由输入'} />
+            placeholder={adaptive && field === 'topic' ? '填写一个主线知识点' :
+              field === 'kind' ? '多题型用顿号分隔，如单选题、填空题' : '自由输入'} />
         ) : (
           <select {...props}>
             <option value="">不限</option>

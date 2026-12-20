@@ -1,3 +1,5 @@
+import { checkAIMath, OutputFormatError } from './aiMath.js'
+import { kindAt, variation, variationTask } from './variation.js'
 import { createHash } from 'node:crypto'
 import { imageData } from './core.js'
 import { retrieveMaterials } from './retrieval.js'
@@ -42,31 +44,24 @@ function badResponse() {
   throw Object.assign(new Error('AI 返回的格式不完整，请重试。已有进度已保留。'), { status: 502 })
 }
 
-// Only locally diagnosed output errors may trigger another generation request.
-class OutputFormatError extends Error {
-  constructor(reason) {
-    super(`AI 回答格式有误（${reason}），请重试。`)
-    this.status = 502
-    this.reason = reason
-  }
-}
-
-export async function structured(ai, userId, task, data, images = [], { allowText, onDelta } = {}) {
+export async function structured(ai, userId, task, data, images = [], { allowText, onDelta, task: route } = {}) {
   const reply = await ai.ask(userId, {
+    task: route,
     system: system + task + '仅返回 JSON 对象。',
     prompt: JSON.stringify(data),
     images,
     json: true,
     onDelta,
   })
+  let value
   try {
-    const value = JSON.parse(reply.trim().replace(/^```(?:json)?\s*|\s*```$/gi, ''))
-    if (value && typeof value === 'object') return value
-    if (allowText && typeof value === 'string') return { reply: value }
+    value = JSON.parse(reply.trim().replace(/^```(?:json)?\s*|\s*```$/gi, ''))
   } catch {
     /* Preserve the original exercise if the model returns invalid JSON. */
   }
-  if (allowText && typeof reply === 'string' && !/^\s*(?:\{|```json)/i.test(reply)) return { reply }
+  if (value && typeof value === 'object') return onDelta ? value : checkAIMath(value)
+  if (allowText && typeof value === 'string') return checkAIMath({ reply: value })
+  if (allowText && typeof reply === 'string' && !/^\s*(?:\{|```json)/i.test(reply)) return checkAIMath({ reply })
   throw new OutputFormatError('需要完整的 JSON 对象')
 }
 
@@ -187,6 +182,7 @@ function prioritizeBank(candidates, config, scope, focus) {
 export async function pickQuestion({ ai, core, userId, spaceId, config, materials, history, currentItems, materialId, path, catalog }) {
   const focus = config.topics?.[config.topicOrder?.[currentItems.length]]
   if (focus && config.source === 'generate') config = { ...config, topic: focus }
+  if (config.source === 'generate') config = { ...config, kind: kindAt(config.kind, currentItems.length) }
   const mainTopic = config.topic
   if (config.adaptive) {
     config = { ...config, subject: config.subject || currentItems[0]?.subject || '' }
@@ -264,10 +260,12 @@ export async function pickQuestion({ ai, core, userId, spaceId, config, material
     '本次练习以 config 的学科 subject、知识点 topic、题型 kind、难度 level 和具体要求 request 为准。' +
     'required 和 files 是学生主动指定的参考资料和附件，请结合正文、图片和练习要求使用。' +
     'records 仅用于在本次范围内去重、调整未指定的难度和提供针对性练习。不要把旧题的考点、作答限制或纠错要求强加到新题。'
+  const advanced = config.source === 'generate' && /进阶|困难|竞赛|拔高|高难/.test(config.level)
+  const route = advanced ? 'advanced' : 'practice'
   function run(task, data, assetPaths) {
     const urls = [...assetPaths, ...attached.urls]
     const images = [...assetPaths.map((url) => core.assetData(userId, url, spaceId)), ...attached.images]
-    return structured(ai, userId, sourceTask + task, { ...context, ...data, urls }, images)
+    return structured(ai, userId, sourceTask + task, { ...context, ...data, urls }, images, { task: route })
   }
   if (config.source === 'select') {
     const shortlist = candidates.slice(0, 80)
@@ -295,7 +293,8 @@ export async function pickQuestion({ ai, core, userId, spaceId, config, material
   const assetPaths = required.length ? assetURLs(required) : assetURLs(sources).slice(0, 6)
   const urls = [...assetPaths, ...attached.urls]
   const questionNumber = currentItems.length + 1
-  const task =
+  const design = variation(config, prior)
+  const task = (design ? variationTask : '') +
     `这一轮只生成第 ${questionNumber} 题。config.count 和 request 中的题量、顺序描述整组安排，按当前题号选取要求。直接返回这道题的对象，不要用 items 包装或输出其他题。` +
     (catalog ? catalogTask : 'sources 是可选参考，知识库和历史记录不限定出题范围。没有匹配资料也应根据自身知识出题，除非学生明确限定来源。') +
     (config.adaptive ? adaptiveTask(path) : '') +
@@ -303,7 +302,7 @@ export async function pickQuestion({ ai, core, userId, spaceId, config, material
     'subject、tags[0]（主要知识点）、question.kind、question.level 分别原样使用 config 中非空的 subject、topic、kind、level。' +
     generationTask
   async function generate(correction = '') {
-    const reply = await run(task + correction, { sources, questionNumber, topicCatalog: catalog?.choices }, assetPaths)
+    const reply = await run(task + correction, { sources, questionNumber, design, topicCatalog: catalog?.choices }, assetPaths)
     // A single wrapped item is unambiguous and still goes through every check.
     let item = reply
     if (Object.hasOwn(reply, 'items')) {
@@ -311,7 +310,10 @@ export async function pickQuestion({ ai, core, userId, spaceId, config, material
         throw new OutputFormatError('逐题练习每次只接收当前题号的一道题')
       item = reply.items[0]
     }
-    return generatedSnapshot(item, { core, config, urls, sources, required, catalog })
+    const snapshot = generatedSnapshot(item, { core, config, urls, sources, required, catalog })
+    if (repeatedPrompt(snapshot.question, [...recent, ...unfinished]))
+      throw new OutputFormatError('题面与近期练习重复，请更换情境和考法')
+    return snapshot
   }
   let snapshot
   try {
@@ -338,7 +340,16 @@ export async function pickQuestion({ ai, core, userId, spaceId, config, material
   return snapshot
 }
 
+function repeatedPrompt({ prompt, blocks }, recent) {
+  if (blocks?.length) return false
+  const normalize = text => text.normalize('NFKC').replace(/\s+/g, '')
+  const key = normalize(prompt)
+  return key.length >= 24 && recent.some(row => normalize(row.prompt) === key)
+}
+
 const generationTask =
+    '交付前独立复算新题，检查条件是否充分、单位和守恒、边界与退化情形，按题意核查解集。逐个验证选项，干扰项对应真实误区，单选仅一个正确。' +
+    '不能提前写出应由学生判断的中间结论。例题变式要改变推理任务。推导题优先用 text，只有要求画图或手写时用 ink。' +
     '先确定本题要考查的能力，再设计自然、真实、符合题型的情境。检查题干、答案和解析是否真正考查指定主题，不能只在标题、背景或标签中提及。避免重复和无关的附加要求，题干不泄露解答。' +
     '每道题都采用这样的 JSON 结构 {"title":"短标题","subject":"学科","tags":["主要知识点"],"question":{"kind":"题型名","mode":"blanks","level":"难度","prompt":"含 ___ 的题干","answer":["该空答案"],"solution":"关键依据"}}。按题意选择 mode（single、multiple、blanks、ink 或 text）。' +
     '公式中的每个反斜杠都须按 JSON 字符串规则转义。填空答案按空序逐个写成字符串，即使只有一空或答案是数字也要用字符串数组。' +
@@ -347,15 +358,8 @@ const generationTask =
     '对学生标记不确定（uncertain=true）且待巩固的知识点，可用变式题检验掌握情况。若题目要求说明理由或展示推导过程，在题干中写明并设 question.requiresReasoning=true。' +
     '可加 blocks 如 {type:"graph",expression:"x^2",x:[-4,4],y:[-1,6],alt} 或 {type:"image",url,alt}。alt 供读屏，只描述图上给定的信息，不透露待求结论。函数图按试卷固定视口，设定 x、y 范围确保题目所需的点和曲线在图内。仅当用户明确要求交互探究时设 interactive:true。图片只能选取附图 urls 内地址，与附图顺序一致。'
 
-// A malformed JSON escape can replace an entire formula with a control character.
-function brokenText(value) {
-  if (typeof value === 'string') return /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/u.test(value)
-  return value !== null && typeof value === 'object' && Object.values(value).some(brokenText)
-}
-
 function generatedSnapshot(item, { core, config, urls, sources, required, catalog }) {
-  if (brokenText(item))
-    throw new OutputFormatError('题目含有无法显示的字符，请检查公式转义')
+  if (config.worksheet) checkAIMath(item)
   if (typeof item?.title !== 'string' || !item.title.trim()) throw new OutputFormatError('题目缺少标题')
   if (typeof item.subject !== 'string' || !Array.isArray(item.tags) || item.tags.some((t) => typeof t !== 'string') ||
       (config.worksheet && !(item.subject.trim() && item.tags[0]?.trim())))
@@ -404,7 +408,7 @@ export async function generateWorksheet({ ai, core, userId, spaceId, config, pre
     subject, topic: group.topic, level: group.level || level, kind: group.kind || kind,
     goal: group.goal, evidence: group.evidence,
   })))
-  const task =
+  const task = variationTask +
     '按 config.request 和 slots 的顺序原创一份练习。各题独立，按整卷题号一题一题生成，每题检查完成即输出该对象。' +
     'slots 给出本批每题的题号、考点、题型、难度、训练目标和可选来源题号。题目标记 subject、tags[0]（主要知识点）、question.kind、question.level 分别原样使用该 slot 非空的 subject、topic、kind、level。' +
     (config.mix === 'integrated' ? integratedTask : '') +
@@ -417,10 +421,14 @@ export async function generateWorksheet({ ai, core, userId, spaceId, config, pre
     generationTask +
     '直接以 {"items":[ 开头，各题之间用逗号分隔。items 长度必须等于 slots 长度。'
   const seen = new Set(previous.map((p) => p.questionKey))
+  const prompts = previous.map(({ prompt }) => ({ prompt }))
   const covered = previous.map(p => ({ kind: p.kind, prompt: p.prompt.slice(0, 300) }))
   for (; offset < count; offset += 5) {
     checkSource()
-    const batch = slots.slice(offset, offset + 5).map((slot, i) => ({ ...slot, number: offset + i + 1 }))
+    const batch = slots.slice(offset, offset + 5).map((slot, i) => ({
+      ...slot, number: offset + i + 1, kind: kindAt(slot.kind, offset + i),
+      design: variation({ ...slot, request }, covered.toReversed(), i),
+    }))
     const topics = new Set(batch.map((s) => s.topic).filter(Boolean))
     const matches = required.length || attached.files.length ? [] : [...topics].flatMap((topic) =>
       retrieveMaterials(materials, { subject, topic, message: request, limit: Math.ceil(5 / topics.size) }))
@@ -435,10 +443,11 @@ export async function generateWorksheet({ ai, core, userId, spaceId, config, pre
       const original = JSON.stringify(item)
       const settings = { ...batch[i], topics: config.topics, mix: config.mix, worksheet: true }
       const snapshot = generatedSnapshot(item, { core, config: settings, urls, sources, required, catalog })
-      if (seen.has(snapshot.questionKey))
+      if (seen.has(snapshot.questionKey) || repeatedPrompt(snapshot.question, prompts))
         throw Object.assign(new Error('AI 返回了重复的题目，请重新生成。'), { status: 502 })
       onItem(snapshot, offset + i)
       seen.add(snapshot.questionKey)
+      prompts.push({ prompt: snapshot.question.prompt })
       covered.push({ kind: snapshot.question.kind, prompt: snapshot.question.prompt.slice(0, 300) })
       delivered.push(original)
     }
@@ -452,7 +461,7 @@ export async function generateWorksheet({ ai, core, userId, spaceId, config, pre
       slots: batch, topicCatalog: catalog?.choices, previous: covered,
       examItems: paper?.items.filter((item) => numbers.has(item.number)), examSources: paper?.sources,
       sources, required, files: attached.files, urls,
-    }, images, { onDelta })
+    }, images, { onDelta, task: 'worksheet' })
     if (!Array.isArray(items) || items.length !== batch.length ||
         delivered.some((text, i) => text !== JSON.stringify(items[i]))) badResponse()
     for (const item of items.slice(delivered.length)) publish(item)
@@ -664,7 +673,7 @@ export async function hint({
     (item.result
       ? '解答学生对本题和批改结果的疑问。'
       : '练习还未提交，结合已讲的步骤，每轮只提示下一步。通过提问或解释引导学生，回复和草稿都应保留最后一步和答案让学生独立完成。')
-  const response = await structured(ai, userId, task, { ...data, includeDraft, message, attachments }, images, { allowText: true })
+  const response = await structured(ai, userId, task, { ...data, includeDraft, message, attachments }, images, { allowText: true, task: 'tutor' })
   const format = formatter(item.subject)
   if (typeof response.reply !== 'string' || !response.reply.trim() || response.reply.length > 64000) badResponse()
   const board = includeDraft ? boardActions(response.board, targets, format) : []
@@ -769,6 +778,7 @@ export async function grade({ item, config, core, ai, userId, topics, captures: 
   if (config.target)
     data.speed = { targetSeconds: config.target, elapsedSeconds: Math.round(item.state.elapsed / 1000) }
   const task =
+    '独立求解后核对参考答案，发现错误明确指出。尊重等价解法和自洽的正方向。分开判断结论和推理，结论正确但理由错时 correct=true、reasoningValid=false。只依据实际作答定位首错。' +
     '批改作答，核对参考答案。普通选择、填空题可以心算。题目未要求过程、独立答对且无反面证据时应判 mastered，无草稿本身不影响判断。' +
     (handwritten.length
       ? blankTask +
@@ -785,7 +795,10 @@ export async function grade({ item, config, core, ai, userId, topics, captures: 
     (choice && exact !== true ? optionTask : '') +
     '输出紧凑 JSON。已掌握时只用一句 feedback 写判断依据，省略板书和选项批注。需纠错时 feedback 只说明根本错因和下次如何自查，board 在原稿上演示必要的订正和推导，两者不重复。选择题界面已标明正确选项，避免在各区重复答案、完整排序或选项字母。previousBoard 和 previousTeaching 是助教演示，不能算作学生独立完成。'
   const diagnosisTask = diagnose ? gapTask + (parents ? parentTask : '') + (data.returnFocus ? returnGapTask : '') : ''
-  const result = await structured(ai, userId, task + teaching + diagnosisTask + (canAttribute ? causeTask : ''), data, images)
+  const result = await structured(ai, userId, task + teaching + diagnosisTask + (canAttribute ? causeTask : ''), data, images, {
+    task: item.question.level === '基础' && !needsReason && !hasWork && !chat.length && !images.length && !regrade
+      ? 'basicGrading' : 'grading',
+  })
   if (
     !['mastered', 'review', 'unknown'].includes(result.mastery) ||
     ![true, false, null].includes(result.correct) ||

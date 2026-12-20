@@ -1,3 +1,4 @@
+import { normalizeMath } from '../shared/mathMarkdown'
 import { memo, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import Markdown, { defaultUrlTransform } from 'react-markdown'
@@ -71,14 +72,7 @@ const rehypePlugins = [[rehypeKatex, { trust: false, maxSize: 20, maxExpand: 100
 
 const Body = memo(function Body({ text, components = markdownComponents }) {
   if (typeof text !== 'string' || !text.trim()) return null
-  const normalized = text.replace(
-    /```[\s\S]*?```|`[^`\n]*`|\\\(([\s\S]*?)\\\)|\\\[([\s\S]*?)\\\]/g,
-    (match, inline, display) => {
-      if (inline !== undefined) return '$' + inline.trim() + '$'
-      if (display !== undefined) return '\n\n$$\n' + display + '\n$$\n\n'
-      return match
-    }
-  )
+  const normalized = normalizeMath(text)
   return (
     <Markdown
       remarkPlugins={remarkPlugins}

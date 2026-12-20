@@ -22,7 +22,8 @@ const stages = {
 }
 
 const feedback =
-  '先对照 turns 中最后一个 question 核对本次回答，必填 verdict。' +
+  '先逐字核对本轮 input.text 和手写，对照 turns 中最后一个 question。不得把正确答案、历史回答或自己的纠正当成学生说过的话。' +
+  '有文字时先返回 studentQuote，120 字以内逐字复制本次全部文字，超过时逐字摘录含结论的连续 12–120 字，保留否定、方向、数字和符号，再判断 verdict。' +
   '完全正确用 correct，部分正确用 partial，错误用 wrong，无法判定、还不会或字迹难辨用 unclear。' +
   '在 text 开头针对这次回答给反馈，指出做对的一步或最先出现的错误和原因，不以追问代替本次作答。'
 
@@ -97,7 +98,8 @@ export async function generateLesson(core, ai, userId, spaceId, sources, lesson,
   const example = !ask && stage === 'guide1'
   const question = !ask && pending
   const chemistry = /化学|chemistry/i.test(subject)
-  const fields = ['text', answer && 'verdict', example && 'example', question && 'question'].filter(Boolean)
+  const submitted = answer && message(input).text.trim()
+  const fields = [submitted && 'studentQuote', 'text', answer && 'verdict', example && 'example', question && 'question'].filter(Boolean)
   const task = teaching + (answer ? feedback : '') + (ask ? followup : stages[stage]) +
     (question ? '将唯一的新问题写在 question 中，不要在 text 中重复。' : '') +
     (sources.length ? citationTask : '') + (chemistry ? redox : '') +
@@ -106,7 +108,13 @@ export async function generateLesson(core, ai, userId, spaceId, sources, lesson,
   const response = await structured(ai, userId, task, {
     subject: redactPaths(subject), topic: redactPaths(topic), stageLabel: redactPaths(stageLabel),
     prerequisites: prerequisites.map(redactPaths), stage, turns: history(turns), input: message(input), materials, files,
-  }, images)
+  }, images, { task: 'lesson' })
+  if (submitted) {
+    const quote = typeof response.studentQuote === 'string' && response.studentQuote.trim()
+    if (!quote || (submitted.length <= 120 ? quote !== submitted :
+        quote.length < 12 || quote.length > 120 || !submitted.includes(quote)))
+      throw Object.assign(new Error('AI 未准确核对本次作答，课程进度未改变，请重试。'), { status: 502 })
+  }
   function checked(value, limit) {
     if (!safe(value, limit)) invalid()
     return chemistry ? formatReactions(value.trim()) : value.trim()

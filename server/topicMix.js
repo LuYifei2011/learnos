@@ -1,4 +1,6 @@
 import { mixLabels, catalogLimit, topicSelection, topicKey } from '../shared/topics.js'
+import { randomInt } from 'node:crypto'
+import { shuffleRequested } from './variation.js'
 import { roadmap } from './roadmap.js'
 
 const invalid = message => { throw Object.assign(new Error(message), { status: 400 }) }
@@ -51,5 +53,16 @@ export function topicWeights(db, core, userId, spaceId, config) {
 export function prepareMix(db, core, userId, spaceId, config) {
   if (!config.topics) return
   const weights = topicWeights(db, core, userId, spaceId, config)
-  if (weights) config.topicOrder = topicOrder(weights, config.count)
+  if (!weights) return
+  const order = topicOrder(weights, config.count)
+  if (config.source === 'generate' && shuffleRequested(config.request)) {
+    // Shuffle the assigned slots once. Keep the original allocation, including weakness weights.
+    for (let i = order.length - 1; i > 0; i--) {
+      const j = randomInt(i + 1)
+      const temp = order[i]
+      order[i] = order[j]
+      order[j] = temp
+    }
+  }
+  config.topicOrder = order
 }

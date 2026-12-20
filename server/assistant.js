@@ -451,7 +451,7 @@ export function initAssistant(app, db, core, ai) {
           instructions + (analyzing ? examTask : '') + (parents ? parentTask : ''),
           { message, history, scope, learning, study, priorStudies, required, sources, files: attached.files, urls, queries,
             editable: context?.editable, knownTopics: context?.knownTopics, parentTopics: parents?.topics },
-          [...images, ...attached.images]
+          [...images, ...attached.images], { task: analyzing ? 'review' : 'assistant' }
         )
       },
     })

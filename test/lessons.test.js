@@ -26,7 +26,7 @@ test('a follow-up preserves the lesson step and independent work schedules one r
     { text: '换个反应。', question: '一个氯原子变成氯离子，电子如何转移？' },
     { verdict: 'wrong', text: '氯得到一个电子，化合价降低。' },
   ]
-  const { client } = await setup(t, () => ({ ready: () => true, ask: () => JSON.stringify(replies.shift()) }))
+  const { client } = await setup(t, () => ({ ready: () => true, ask: (_, { prompt }) => JSON.stringify({ ...replies.shift(), studentQuote: JSON.parse(prompt).input?.text }) }))
   const user = client()
   const { id } = (await user('/me')).spaces[0]
   const path = '/lessons/' + id
@@ -170,9 +170,11 @@ test('unusable AI output leaves the current question retryable and stale devices
   const first = await user(path, topic)
   const base = path + '/' + first.id
   const answer = () => user(base + '/turn', { ...clock, revision: first.revision, action: 'answer', text: '零价' })
-  reply = { ...guide, question: '' }
+  reply = { ...guide, studentQuote: '零价', question: '' }
   await assert.rejects(answer(), { status: 502 })
-  reply = guide
+  reply = { ...guide, studentQuote: '正二价' }
+  await assert.rejects(answer(), { status: 502 })
+  reply = { ...guide, studentQuote: '零价' }
   const retried = await answer()
   assert.equal(retried.turns.length, 2)
   await assert.rejects(answer(), { status: 409 })

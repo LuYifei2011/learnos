@@ -203,7 +203,7 @@ export function initCoach(db, ai) {
     state.attempted = true
     save(key, state)
     async function generate() {
-      const result = await structured(ai, userId, prompt, ctx.data)
+      const result = await structured(ai, userId, prompt, ctx.data, [], { task: 'study' })
       const draft = proposal(result, ctx)
       const current = snapshot()
       check(draft.stamp === current.stamp && ai.ready(userId))

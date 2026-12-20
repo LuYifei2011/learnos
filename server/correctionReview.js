@@ -84,7 +84,7 @@ export async function reviewQuestion({ item, userId, spaceId, core, ai, category
     urls.push(...files.urls)
     images.push(...files.images)
   }
-  const blind = await structured(ai, userId, solveTask, { question, imageOrder: urls }, images)
+  const blind = await structured(ai, userId, solveTask, { question, imageOrder: urls }, images, { task: 'review' })
   const independent = checkedText(blind.solution)
 
   // The second request is the only one allowed to include personal evidence.
@@ -96,7 +96,7 @@ export async function reviewQuestion({ item, userId, spaceId, core, ai, category
     grade: { correct, reasoningValid, feedback, skipped, mastery },
     student: { answer: current.answer, handwritten: current.handwritten, components: item.state.values, incomplete },
     imageOrder: [...urls, ...current.captures.map(({ layer, page = 1 }) => ({ layer, page }))],
-  }, [...images, ...current.captures.map(c => c.url)])
+  }, [...images, ...current.captures.map(c => c.url)], { task: 'review' })
 
   const { verdict } = review
   if (!['valid', 'issue', 'uncertain'].includes(verdict) || ![true, false, null].includes(review.correct)) invalid()

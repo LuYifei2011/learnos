@@ -66,7 +66,7 @@ export function initPracticeSuggestions(app, db, core, ai) {
     const subject = req.body?.subject
     const { nodes, suggestions } = read(req, subject)
     if (!suggestions.length) throw fail('当前范围暂无可推荐的考点，请刷新建议。', 409)
-    const result = await structured(ai, req.user.id, task, { candidates: summaries(suggestions, nodes) })
+    const result = await structured(ai, req.user.id, task, { candidates: summaries(suggestions, nodes) }, [], { task: 'practice' })
 
     // Recheck membership and eligibility after waiting for the model. Look
     // up its indices in the original list even if the new ordering changed.
