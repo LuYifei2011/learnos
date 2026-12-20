@@ -169,13 +169,14 @@ export function WeekPlanEditor({ day, current = false, onClose }) {
 
 export function StudyPlanEditor({ settings, nodes, today, calendar, save, onClose, initialGoalId }) {
   const hours = usePlanHours(settings, nodes)
+  const [autoPlan, setAutoPlan] = useState(!!settings.autoPlan)
   const [dayOverrides, setDayOverrides] = useState(settings.dayOverrides)
   const addFirst = initialGoalId === 'new' && nodes.length > 0 && settings.goals.length < 12
   const [goals, setGoals] = useState(() => addFirst ? [newGoal(), ...settings.goals] : settings.goals)
   const [active, setActive] = useState(addFirst ? goals[0].id : initialGoalId)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const changed = () => hours.changed || JSON.stringify(dayOverrides) !== JSON.stringify(settings.dayOverrides) ||
+  const changed = () => autoPlan !== !!settings.autoPlan || hours.changed || JSON.stringify(dayOverrides) !== JSON.stringify(settings.dayOverrides) ||
     goalSnapshot(goals.filter(g => g.name || g.date || g.topicIds.length)) !== goalSnapshot(settings.goals)
   function add() {
     const goal = newGoal()
@@ -197,7 +198,7 @@ export function StudyPlanEditor({ settings, nodes, today, calendar, save, onClos
     setError('')
     try {
       await save({
-        ...hours.values, dayOverrides,
+        ...hours.values, dayOverrides, autoPlan,
         goals: goals.map(g => ({ ...g, name: g.name.trim() })),
       })
     } catch (err) {
@@ -210,6 +211,11 @@ export function StudyPlanEditor({ settings, nodes, today, calendar, save, onClos
       <form className="plan-editor" onSubmit={submit} onChange={() => setError('')}>
         <fieldset className="stack" disabled={busy}>
           {hours.fields}
+          <label className="row">
+            <input type="checkbox" checked={autoPlan} onChange={e => setAutoPlan(e.target.checked)} />
+            每天首次打开「今天」时自动用 AI 规划
+          </label>
+          <small className="muted">开启后，本空间每天最多自动请求一次，发送候选学科和考点、错因类别、学习统计和考试进度，消耗 AI 额度。已开始学习时先预览。</small>
           {Object.keys(settings.weekOverrides).length > 0 &&
             <small className="muted">这里设置常规计划。已有单周安排时，当周优先采用单周设置。</small>}
           <small className="muted">自动识别中国大陆放假和调休安排。学校另有安排时，手动调整优先。</small>

@@ -34,9 +34,9 @@ function overrides(days, today) {
 
 // Only stored plans can predate split durations and explicit day types.
 // Old swaps inverted weekdays, independent of the official holiday calendar.
-function readSettings({ minutes, weekendMinutes = minutes, priority, goals, dayOverrides, swappedDates = [] }, today) {
+function readSettings({ minutes, weekendMinutes = minutes, priority, goals, dayOverrides, autoPlan, swappedDates = [] }, today) {
   const days = dayOverrides ?? Object.fromEntries(swappedDates.map(date => [date, isWeekend(date) ? 'work' : 'rest']))
-  return { minutes, weekendMinutes, priority, goals, dayOverrides: overrides(days, today) }
+  return { minutes, weekendMinutes, priority, goals, ...(autoPlan && { autoPlan: true }), dayOverrides: overrides(days, today) }
 }
 
 function schedule(input, previous, nodes) {
@@ -78,7 +78,9 @@ function validate(input, previous, nodes, today) {
       '请只为考试范围内的知识点设置重点或核心重点')
     return { id, name: name.trim(), date, topicIds: [...scope], ...(Object.keys(focus).length && { focus }) }
   })
-  return { ...hours, dayOverrides, goals: exams }
+  const autoPlan = input.autoPlan ?? previous.autoPlan
+  check(autoPlan === undefined || typeof autoPlan === 'boolean', '请检查自动规划设置')
+  return { ...hours, dayOverrides, goals: exams, ...(autoPlan && { autoPlan }) }
 }
 
 // Resolve private goal and topic IDs locally. Only the subject and ordered
@@ -140,7 +142,7 @@ export function linkStudyTask(db, userId, spaceId, key, session) {
     .run(JSON.stringify(tasks), userId, spaceId)
 }
 
-export function initStudyPlan(db, ai, holidays) {
+export function initStudyPlan(db, ai, holidays, coach) {
   db.exec(`CREATE TABLE IF NOT EXISTS study_plans (
     userId TEXT NOT NULL, spaceId TEXT NOT NULL, settings TEXT NOT NULL,
     version INTEGER NOT NULL, day TEXT NOT NULL, tasks TEXT NOT NULL,
@@ -163,7 +165,7 @@ export function initStudyPlan(db, ai, holidays) {
   }
 
   // The caller has just read this learner's roadmap and checked membership.
-  return function studyDay(req, map, format = calendar(req.body?.timeZone)) {
+  return function studyDay(req, map, format = calendar(req.body?.timeZone), pool) {
     const userId = req.user.id
     const { spaceId } = req.params
     const now = Date.now()
@@ -202,7 +204,7 @@ export function initStudyPlan(db, ai, holidays) {
     const byId = new Map(nodes.map(node => [node.id, node]))
     const localOnly = !ai.ready(userId)
     const minutes = dailyMinutes(settings, today, calendar.days)
-    const { tasks, goals } = dailySchedule(nodes, settings, today, now, localOnly, calendar.days)
+    const { tasks, goals } = dailySchedule(nodes, settings, today, now, localOnly, calendar.days, pool)
     // Freeze the assignment for the day. A correct answer often removes the
     // very candidate we need to show as completed. Always derive progress live.
     const saved = row?.day === today ? JSON.parse(row.tasks) : []
@@ -228,7 +230,7 @@ export function initStudyPlan(db, ai, holidays) {
         return { ...task, key: randomUUID(), sessionId: prior?.sessionId }
       })
     }
-    if (editing || rebuild)
+    if (editing || rebuild || row?.day !== today)
       store.run(userId, spaceId, JSON.stringify({ ...settings, scheduledMinutes: minutes }), version, today,
         JSON.stringify(rebuild ? assigned : saved))
 
@@ -242,6 +244,8 @@ export function initStudyPlan(db, ai, holidays) {
     })
     const cards = cardOverview(db, userId, spaceId, format, now)
     const lessons = lessonOverview(db, userId, spaceId, format, today)
-    return { map, plan: { today, minutes, calendar, settings, version, tasks: progress, goals, cards, lessons } }
+    const plan = { today, minutes, calendar, settings, version, tasks: progress, goals, cards, lessons }
+    coach.decorate(userId, spaceId, plan, rebuild, editing)
+    return { map, plan }
   }
 }

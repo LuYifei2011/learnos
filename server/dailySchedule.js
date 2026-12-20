@@ -72,7 +72,7 @@ function nextRound(rounds, key) {
   return round
 }
 
-export function dailySchedule(nodes, settings, today, now, localOnly = false, holidays = holidayCalendar().days) {
+export function dailySchedule(nodes, settings, today, now, localOnly = false, holidays = holidayCalendar().days, pool) {
   const byId = new Map(nodes.map(node => [node.id, node]))
   const targets = new Map()
   const goals = settings.goals.map(goal => summarize(goal, today, byId, targets, settings, holidays))
@@ -137,6 +137,10 @@ export function dailySchedule(nodes, settings, today, now, localOnly = false, ho
   const { priority } = scheduleForDate(settings, today)
   ranked.sort((a, b) => a.needsAI - b.needsAI || a.round - b.round || a.days - b.days || b.boost - a.boost ||
     Number(b.item.subject === priority) - Number(a.item.subject === priority))
+
+  // Give the planner a wider choice without widening the exam or study scope.
+  if (pool) for (const { item, exams, focus, count } of ranked.slice(0, 80))
+    pool.push({ ...item, count, goalIds: exams.map(g => g.exam.id), ...(focus && { focus }) })
 
   let remaining = Math.floor(dailyMinutes(settings, today, holidays) / minutesPerQuestion)
   const tasks = []

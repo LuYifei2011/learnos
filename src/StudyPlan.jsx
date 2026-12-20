@@ -6,6 +6,7 @@ import { Modal, sessionProgress } from './ui'
 import { PracticeSelection } from './PracticeSelection'
 import { focusLabels, FocusSummary } from './TopicChecklist'
 import { StudyPlanEditor, WeekPlanEditor } from './StudyPlanEditor'
+import { StudyCoach } from './StudyCoach'
 import './studyPlan.css'
 
 const labels = {
@@ -186,7 +187,7 @@ function TaskList({ tasks, exams, busy, active, activeTask, ...actions }) {
               <small>{task.focus && <span data-focus={task.focus}>{focusLabels[task.focus]} · </span>}
                 {labels[category]} · {completed > 0 && completed + '/'}{count} 题 · 约 {minutes} 分钟
                 {target && ' · ' + target.name}</small>
-              {!done && !completed && category !== 'unseen' && <small>{reason}</small>}
+              {!done && (task.why || (!completed && category !== 'unseen')) && <small>{task.why || reason}</small>}
             </div>
             <button type="button" className={task === next ? 'btn primary' : 'link'}
               onClick={click} disabled={busy} aria-label={text + ' · ' + topic}>
@@ -250,6 +251,7 @@ export function StudyPlan({ day, recall, openLessons, diagnose, returnGoal, ...a
           <button type="button" className="link" onClick={() => edit('')}><SlidersHorizontal />调整计划</button>
         </div>
       </div>
+      {plan.coach && <StudyCoach key={today} day={day} {...actions} />}
       {(tasks.length > 0 || exams.length > 0 || nodes.length > 0) && <div className="day-content">
         {!!exams.length && <aside>
           <h3 className="row"><Target size={17} />考试目标</h3>
