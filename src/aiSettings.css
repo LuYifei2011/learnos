@@ -216,3 +216,33 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.ai-refresh {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 36px;
+  color: var(--blue);
+}
+.ai-filters,
+.ai-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 155px), 1fr));
+  gap: 8px;
+}
+.ai-filters select {
+  min-width: 0;
+  width: 100%;
+}
+.ai-metrics {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 4px 0;
+  padding: 9px 10px;
+  border-radius: 9px;
+  background: var(--bar, var(--soft));
+}
+.ai-metrics small {
+  display: block;
+  margin-bottom: 3px;
+  color: var(--muted);
+}

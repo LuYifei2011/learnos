@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from 'react'
 import { ChartColumn, Check, ChevronDown, CircleCheck, ExternalLink, Image } from 'lucide-react'
 import { api } from './api'
+import { AIPerformance } from './AIPerformance'
 import { aiTasks, recommendedModel, recommendedTasks, recommendedOptions, taskModel } from '../shared/aiTasks'
 import { modelEfforts } from '../shared/reasoning'
 import { Modal } from './ui'
@@ -561,6 +562,7 @@ export function AISettings({ user, onChange, initial }) {
         </>
       )}
       <TokenUsage key={user.id} />
+      <AIPerformance key={"performance-" + user.id} labels={effortLabels} />
       {website && (
         <details className="ai-disclosure">
           <summary>

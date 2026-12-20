@@ -77,7 +77,7 @@ async function request(token, path, body) {
 }
 
 // A partial SSE stream must never be committed as a completed grade.
-async function readText(response, onDelta, onUsage) {
+async function readText(response, onDelta, metrics) {
   let buffer = ''
   let output = ''
   try {
@@ -88,15 +88,17 @@ async function readText(response, onDelta, onUsage) {
         if (!line.startsWith('data:') || line.slice(5).trim() === '[DONE]') continue
         const event = JSON.parse(line.slice(5))
         if (event.type === 'response.output_text.delta') {
+          metrics.delta(event.delta)
           output += event.delta
           onDelta?.(event.delta)
         }
         if (event.type === 'response.refusal.done') throw error('模型拒绝了本次回答，请调整请求。', 422)
-        if (event.type === 'response.failed' || event.type === 'error') {
+        if (event.type === 'response.failed' || event.type === 'response.incomplete' || event.type === 'error') {
+          metrics.failed(event.response)
           throw providerError(502, event.response?.error?.code ?? event.code, response.headers.get('x-request-id'))
         }
         if (event.type === 'response.completed') {
-          onUsage(event.response?.usage, event.response?.service_tier)
+          metrics.completed(event.response)
           if (!output.trim()) throw error('未收到完整的 AI 回答，请重试。', 502)
           return output.trim()
         }
@@ -181,7 +183,7 @@ function taskTier(task, option, choice) {
 
 export function initAI(app, db, dataDir, core) {
   const secrets = vault(dataDir)
-  const record = initUsage(app, db, core)
+  const measure = initUsage(app, db, core)
   db.exec(`CREATE TABLE IF NOT EXISTS ai_settings (
     user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
     provider TEXT NOT NULL DEFAULT 'key',
@@ -325,15 +327,15 @@ export function initAI(app, db, dataDir, core) {
     if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 12000)
       throw error('请填写 12000 字以内的图片描述')
     const row = settings(id)
-    const response = await request(apiKey(id, row), 'images/generations', {
-      model: row.image_model || imageModel,
-      prompt,
-      output_format: 'png',
-      size: '1024x1024',
+    const token = apiKey(id, row)
+    const model = row.image_model || imageModel
+    const data = await measure({ id, provider: 'key', model, task: 'image' }, async metrics => {
+      const response = await request(token, 'images/generations', { model, prompt, output_format: 'png', size: '1024x1024' })
+      const result = await response.json().catch(() => null)
+      if (result) metrics.completed(result)
+      if (!result?.data?.[0]?.b64_json) throw error('OpenAI 未返回有效图片。', 502)
+      return result
     })
-    const data = await response.json().catch(() => null)
-    if (data) record(id, 'key', row.image_model || imageModel, data.usage)
-    if (!data?.data?.[0]?.b64_json) throw error('OpenAI 未返回有效图片。', 502)
     res.json({ url: core.saveAsset(id, spaceId, `data:image/png;base64,${data.data[0].b64_json}`) })
   })
 
@@ -372,17 +374,19 @@ export function initAI(app, db, dataDir, core) {
         reasoningEfforts.indexOf(effort) < reasoningEfforts.indexOf('high')) effort = 'high'
     const content = [{ type: 'input_text', text: json ? prompt + '\n仅返回 JSON 对象。' : prompt }]
     for (const image of images) content.push({ type: 'input_image', image_url: image })
-    const response = await request(token, 'responses', {
-      model,
-      reasoning: effort ? { effort } : undefined,
-      service_tier: tier,
-      store: false,
-      stream: true,
-      instructions: system,
-      input: [{ role: 'user', content }],
-      text: json ? { format: { type: 'json_object' } } : undefined,
+    return measure({ id, provider: row.provider, task, model, effort, tier }, async metrics => {
+      const response = await request(token, 'responses', {
+        model,
+        reasoning: effort ? { effort } : undefined,
+        service_tier: tier,
+        store: false,
+        stream: true,
+        instructions: system,
+        input: [{ role: 'user', content }],
+        text: json ? { format: { type: 'json_object' } } : undefined,
+      })
+      return readText(response, onDelta, metrics)
     })
-    return readText(response, onDelta, (usage, actual) => record(id, row.provider, model, usage, tier, actual))
   }
   return { ready, ask }
 }

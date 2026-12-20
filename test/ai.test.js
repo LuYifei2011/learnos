@@ -265,9 +265,16 @@ test('usage separates accounts and estimates cached text and image calls without
     input: 2000, output: 200, total: 2200, priced: 2, usd: 0.0043, fastRequested: 0, fastConfirmed: 0, fastStandard: 0 })
   assert.equal(image.total, 1010)
   assert.equal(image.usd, 0.03005)
+  const stats = await learner('/ai/performance')
+  assert.equal(stats.length, 2)
+  assert.equal(stats.find(r => r.task === 'image').firstCount, 0)
+  assert.equal(stats.find(r => r.task === 'image').total, 1010)
+  assert.equal(stats.find(r => r.task === 'other').cached, 1000)
+  assert.equal(stats.find(r => r.task === 'other').missing, 1)
   const other = client()
   await other('/me')
   assert.deepEqual((await other('/ai/usage')).all, [])
+  assert.deepEqual(await other('/ai/performance?period=all'), [])
 })
 
 test('per-task routes are account scoped, survive legacy saves and use the selected model capabilities', async t => {
@@ -339,6 +346,12 @@ test('task effort and speed are independent, validated, and survive partial save
   assert.equal(usage.fastConfirmed, 2)
   assert.equal(usage.fastStandard, 1)
   assert.equal(usage.priced, 5)
+  const stats = await learner('/ai/performance?period=today')
+  const grades = stats.filter(row => row.task === 'grading')
+  assert.deepEqual(grades.map(r => r.actualTier).sort(), ['', 'default', 'fast', 'priority'])
+  assert.ok(grades.every(r => r.effort === 'high' && r.tier === 'fast' && r.completed === 1))
+  assert.deepEqual(stats.filter(r => r.task === 'worksheet').map(r => r.effort).sort(), ['high', 'low'])
+  assert.equal(stats.find(r => r.task === 'cards').effort, '')
 })
 
 test('pre-upgrade settings and usage retain values with no task overrides or fast counts', async t => {
@@ -359,6 +372,7 @@ test('pre-upgrade settings and usage retain values with no task overrides or fas
   const usage = db.prepare("SELECT * FROM ai_usage WHERE user_id='old'").get()
   assert.equal(usage.total, 150)
   assert.equal(usage.fast_requested, 0)
+  assert.equal(db.prepare('SELECT count(*) AS n FROM ai_task_usage').get().n, 0)
   const learner = client()
   await learner('/me')
   assert.deepEqual((await learner('/ai')).taskOptions, {})
@@ -390,4 +404,66 @@ test('the recommendation uses standard speed and sends independent settings for 
   assert.deepEqual(requests.advanced, ['gpt-6.3-astra', 'medium', 'default'])
   assert.deepEqual(requests.worksheet, ['gpt-6.3-astra', 'high', 'default'])
   assert.deepEqual(requests.review, requests.worksheet)
+})
+
+test('performance aggregates completed text, separates interrupted requests and excludes payloads and old days', async t => {
+  let ai
+  const { client, db } = await setup(t, (...args) => (ai = initAI(...args)))
+  const learner = client()
+  const { user } = await learner('/me')
+  await learner('/ai', { provider: 'key', key: 'test-key', model: 'gpt-6.2-sol' })
+  const delta = text => ({ type: 'response.output_text.delta', delta: text })
+  const completed = { type: 'response.completed', response: {
+    model: 'gpt-6.2-sol-2026-12-01', reasoning: { effort: 'medium' }, service_tier: 'default',
+    usage: { input_tokens: 40, output_tokens: 20, output_tokens_details: { reasoning_tokens: 7 } },
+  } }
+  const events = {
+    ok: [delta(' '), delta('private result'), delta('!'), completed],
+    truncated: [delta('partial')],
+    failed: [{ type: 'response.failed', response: { service_tier: 'priority', usage: { total_tokens: 12 } } }],
+    empty: [completed],
+  }
+  t.mock.method(globalThis, 'fetch', (_, options) => {
+    const stream = events[JSON.parse(options.body).instructions]
+    if (!stream) return new Response('', { status: 429 })
+    return new Response(stream.map(e => 'data: ' + JSON.stringify(e) + '\n\n').join(''))
+  })
+  const ask = system => ai.ask(user.id, { system, task: 'cards', prompt: 'private prompt' })
+  for (let i = 0; i < 2; i++) assert.equal(await ask('ok'), 'private result!')
+  for (const kind of ['truncated', 'empty', 'refused', 'failed']) await assert.rejects(ask(kind), { status: 502 })
+  const query = period => learner('/ai/performance?period=' + period)
+  const rows = await query('today')
+  assert.equal(rows.length, 3)
+  const reported = rows.find(row => row.actualTier === 'priority')
+  assert.equal(reported.failed, 1)
+  assert.equal(reported.total, 12)
+  assert.equal(reported.missing, 1)
+  const r = rows.find(row => row.completed)
+  assert.equal(r.completed, 2)
+  assert.equal(r.failed, 1)
+  assert.equal(r.firstCount, 2)
+  assert.ok(r.elapsedMs >= r.firstMs && r.firstMs >= 0)
+  assert.equal(r.actualEffort, 'medium')
+  assert.equal(r.effort, '')
+  assert.equal(r.actualModel, completed.response.model)
+  assert.equal(r.reasoning, 21)
+  assert.equal(r.total, 180)
+  const failures = rows.find(row => !row.actualTier)
+  assert.equal(failures.failed, 2)
+  assert.equal(failures.missing, 2)
+  assert.equal(failures.firstCount, 0)
+  assert.equal(failures.elapsedMs, 0)
+  assert.doesNotMatch(JSON.stringify(db.prepare('SELECT * FROM ai_task_usage').all()), /private|partial|test-key/)
+  await assert.rejects(query('year'), { status: 400 })
+  db.prepare('UPDATE ai_task_usage SET day=?').run('2001-01-01')
+  assert.deepEqual(await query('month'), [])
+  await ask('ok')
+  assert.equal((await query('today'))[0].completed, 1)
+  assert.equal((await query('all')).find(r => r.completed).completed, 3)
+  // Accounting errors cannot turn completed output into an additional paid call.
+  db.exec('DROP TABLE ai_task_usage')
+  const warn = t.mock.method(console, 'warn', () => {})
+  assert.equal(await ask('ok'), 'private result!')
+  assert.equal(warn.mock.callCount(), 1)
+  assert.equal((await learner('/ai/usage')).today[0].calls, 5)
 })

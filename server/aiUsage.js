@@ -1,3 +1,5 @@
+import { initPerformance } from './aiPerformance.js'
+
 // Standard USD per million tokens: input, cached input, output, 30-minute write.
 // https://developers.openai.com/api/docs/pricing/ (2026-12-17)
 // Image generations here accept only text prompts.
@@ -58,7 +60,32 @@ export function initUsage(app, db, core) {
     res.json({ today: since(day), month: since(day.slice(0, 7)), all: since('') })
   })
 
-  return function record(id, provider, model, usage, requested, actual) {
+  const savePerformance = initPerformance(app, db, core, today)
+
+  // Time the actual provider call, excluding model discovery and local settings.
+  return async function measure(details, run) {
+    const start = performance.now()
+    const elapsed = () => Math.round(performance.now() - start)
+    let response, failure, first, success = false
+    try {
+      const result = await run({
+        delta(text) { if (first == null && text?.trim()) first = elapsed() },
+        completed(data) { response = data || {} },
+        failed(data) { failure = data },
+      })
+      success = true
+      return result
+    } finally {
+      try {
+        savePerformance(details, response ?? failure, success, elapsed(), first)
+      } catch (err) {
+        console.warn('AI performance write failed', err.code)
+      }
+      if (response) record(details.id, details.provider, details.model, response.usage, details.tier, response.service_tier)
+    }
+  }
+
+  function record(id, provider, model, usage, requested, actual) {
     const { input_tokens: input, output_tokens: output, total_tokens: total } = usage ?? {}
     const known = valid(input) && valid(output)
     const fast = requested === 'priority' || requested === 'fast'
