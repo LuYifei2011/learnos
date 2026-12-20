@@ -1,9 +1,14 @@
-import { useLayoutEffect, useRef } from 'react'
-import { Keyboard, PenLine } from 'lucide-react'
+import { useLayoutEffect, useRef, useState } from 'react'
+import { Eye, EyeOff, Keyboard, PenLine } from 'lucide-react'
 import { Ink } from './Ink'
+import { Rich } from './Rich'
+import { PartNotes, partNotes, stepScore } from './PartReview'
 import { flushNativeInk } from './useNativeInk'
 
-export function Blanks({ value, onChange, readOnly, handwritten, onMode, boards, events, onEvent, native, local }) {
+export function Blanks({ q, partPrompts, pairParts, rubric, result, value, onChange, readOnly, handwritten, onMode, boards, events, onEvent, native, local }) {
+  const parts = !!q.partCount
+  const [hidden, setHidden] = useState({})
+  const Field = parts ? 'textarea' : 'input'
   const fields = useRef(null)
   const switched = useRef(null)
   useLayoutEffect(() => {
@@ -16,12 +21,15 @@ export function Blanks({ value, onChange, readOnly, handwritten, onMode, boards,
   }, [handwritten])
 
   return (
-    <div className="blanks">
+    <div className={parts ? 'blanks part-answers' + (pairParts ? ' paired' : '') : 'blanks'}>
+      {parts && !readOnly && <small className="muted">每问单独作答，草稿纸整题共用。仅提交各问当前显示的答案。</small>}
       <div className="blank-fields" ref={fields}>
         {value.map((text, i) => {
           const blank = i + 1
-          const title = '第 ' + blank + ' 空'
+          const title = '第 ' + blank + (parts ? ' 问' : ' 空')
           const writing = handwritten.includes(blank)
+          const rows = parts && result?.steps && partNotes(rubric, result.steps, blank)
+          const show = rows && !hidden[blank]
           const method = writing ? '键盘' : '手写'
           async function toggle() {
             if (writing && native) {
@@ -34,9 +42,18 @@ export function Blanks({ value, onChange, readOnly, handwritten, onMode, boards,
             )
           }
           return (
-            <div key={i} className="blank-field">
+            <div key={i} className="blank-field" data-part={parts ? blank : undefined}>
+              {partPrompts && <Rich text={partPrompts[i]} />}
               <div className="blank-head">
-                <span>{title}</span>
+                <span>{title}{parts && ' · 正式作答'}{show && <span data-snapshot-ignore=""> · {stepScore(rows)}</span>}</span>
+                {rows && (
+                  <button type="button" className="blank-switch" data-snapshot-ignore=""
+                    aria-label={title + '批注'} aria-pressed={show}
+                    onClick={() => setHidden(prev => ({ ...prev, [blank]: !prev[blank] }))}>
+                    {show ? <EyeOff size={15} /> : <Eye size={15} />}
+                    {show ? '隐藏批注' : '显示批注'}
+                  </button>
+                )}
                 {!readOnly && (
                   <button
                     type="button"
@@ -69,6 +86,8 @@ export function Blanks({ value, onChange, readOnly, handwritten, onMode, boards,
                     layer="blank"
                     native={native}
                     blank={blank}
+                    part={parts}
+                    partMarks={show ? rows : undefined}
                     events={events}
                     onEvent={onEvent}
                     active
@@ -76,8 +95,9 @@ export function Blanks({ value, onChange, readOnly, handwritten, onMode, boards,
                   />
                 </div>
               ) : (
-                <input
+                <Field
                   className="blank-answer"
+                  rows={parts ? 6 : undefined}
                   aria-label={title}
                   value={text}
                   readOnly={readOnly}
@@ -85,6 +105,10 @@ export function Blanks({ value, onChange, readOnly, handwritten, onMode, boards,
                   onChange={(e) => onChange(value.map((v, j) => (j === i ? e.target.value : v)))}
                 />
               )}
+              {parts && !writing && text && (
+                <details><summary>查看排版</summary><Rich text={text} /></details>
+              )}
+              {show && <PartNotes rows={rows} />}
             </div>
           )
         })}

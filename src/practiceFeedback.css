@@ -57,3 +57,45 @@
 .step-review .row { gap: 4px 12px; }
 .step-review small { margin-left: auto; }
 .step-review details summary { font-size: var(--type-13); }
+
+.part-marks {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+}
+.part-marks > div {
+  position: absolute;
+  border: 2px solid currentColor;
+  border-radius: 10px;
+}
+.part-marks span {
+  position: absolute;
+  width: max-content;
+  border-radius: 5px;
+  padding: 3px 6px;
+  background: var(--surface);
+  font-size: var(--type-13);
+  font-weight: 650;
+}
+.part-notes {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+  font-size: var(--type-14);
+  overflow-wrap: anywhere;
+}
+.part-notes strong {
+  color: var(--muted);
+}
+.part-notes [data-verdict="correct"] strong {
+  color: var(--green);
+}
+.part-marks [data-verdict="error"],
+.part-notes [data-verdict="error"] strong {
+  color: var(--red);
+}
+.part-marks [data-verdict="carried"],
+.part-notes [data-verdict="carried"] strong {
+  color: var(--blue);
+}

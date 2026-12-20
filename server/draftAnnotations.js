@@ -1,24 +1,28 @@
 import { placeMark } from '../shared/draftMarks.js'
 
+export function regionBoxes(regions, prefix = '') {
+  if (!Array.isArray(regions) || !regions.length || regions.length > 48) return new Map()
+  const boxes = new Map()
+  for (const [index, box] of regions.entries()) {
+    if (
+      Array.isArray(box) &&
+      box.length === 6 &&
+      box.every(Number.isFinite) &&
+      box[4] >= box[0] &&
+      box[4] < box[2] &&
+      box[5] >= box[1] &&
+      box[5] < box[3]
+    )
+      boxes.set(prefix + 'R' + (index + 1), box)
+  }
+  return boxes
+}
+
 export function draftMaps(captures, pages) {
   const maps = new Map()
   for (const { layer, page, at, final, draftMap } of captures) {
     if (layer !== 'draft' || !final || at === undefined || pages.get('draft/' + page) !== at) continue
-    const regions = draftMap?.regions
-    if (!Array.isArray(regions) || !regions.length || regions.length > 48) continue
-    const boxes = new Map()
-    for (const [index, box] of regions.entries()) {
-      if (
-        Array.isArray(box) &&
-        box.length === 6 &&
-        box.every(Number.isFinite) &&
-        box[4] >= box[0] &&
-        box[4] < box[2] &&
-        box[5] >= box[1] &&
-        box[5] < box[3]
-      )
-        boxes.set('R' + (index + 1), box)
-    }
+    const boxes = regionBoxes(draftMap?.regions)
     if (boxes.size) maps.set(page, boxes)
   }
   return maps

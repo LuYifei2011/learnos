@@ -50,10 +50,10 @@ test('marks, per-topic evidence and daily coverage distinguish propagated values
   } })
   assert.match(item.question.prompt, /（2）求加速度。（3 分）/)
   const path = '/items/' + item.id
-  const answer = '（1）0.2×10=2（2）10−2=2a，a=4（3）at²=16'
-  const { revision } = await user(path, { revision: 0, saveId: 'a', state: { ...item.state, answer, elapsed: 45000 } }, 'PUT')
+  const answer = ['0.2×10=2', '10−2=2a，a=4', 'at²=16', '']
+  const { revision } = await user(path, { revision: 0, saveId: 'a', state: { ...item.state, answer, handwritten: [], elapsed: 45000 } }, 'PUT')
   const graded = await user(path + '/grade', { revision })
-  assert.equal(grading.answer, answer)
+  assert.deepEqual(grading.answer, answer)
   assert.deepEqual(grading.rubric, item.rubric)
   assert.deepEqual(graded.item.result.steps.map(s => s.earned), [0,2,1,0,0])
   const after = await day()
@@ -72,6 +72,98 @@ test('marks, per-topic evidence and daily coverage distinguish propagated values
   assert.deepEqual(suggestions.suggestions.filter(s => s.category === 'mistake').map(s => s.topic).sort(), [topics[0],topics[3]].sort())
   await user(path + '/correction', { revision: graded.item.revision, action: 'report', category: '题干歧义', excluded: true })
   assert.equal((await day()).plan.goals[0].covered, 0)
+})
+
+test('part pads persist separately, with one shared draft, mixed inputs and no credit for a cleared part', async t => {
+  let grading
+  const { client } = await setup(t, () => ({
+    ready: () => true,
+    ask(_, input) {
+      const data = JSON.parse(input.prompt)
+      if (data.slots) return JSON.stringify({ items: [exercise] })
+      grading = { ...input, data }
+      return JSON.stringify({ ...response, steps: [
+        { ...steps[0], anchor: 'P1R1', label: '漏乘质量', earned: 2 },
+        { ...steps[1], anchor: 'P2R1', earned: 0 },
+        { ...steps[2], anchor: 'P1R1' },
+        { ...steps[3], anchor: 'P3R1' },
+        { id: 5, status: 'error', evidence: '草稿有误', anchor: 'P4R1' },
+      ] })
+    },
+  }))
+  const user = client(), space = (await user('/me')).spaces[0].id
+  const { item, session } = await user('/study/' + space, { config: {
+    source: 'generate', mix: 'combined', subject: '物理', topics, kind: '解答题', count: 1, worksheet: true,
+  } })
+  const path = '/items/' + item.id, sheet = '/practice/' + session.id
+  assert.equal(item.question.partCount, 4)
+  assert.deepEqual(item.state.answer, ['', '', '', ''])
+  assert.deepEqual(item.state.handwritten, [1, 2, 3, 4])
+  const stroke = (page, at, layer = 'blank') => ({
+    type: 'stroke', layer, page, at, tool: 'pen', width: 400, height: 240, size: 2, color: '#000000', points: [[10, 20, 0.5, 0]],
+  })
+  const frame = ({ layer, page, at }) => ({ layer, page, at, final: true, url: 'data:image/png;base64,' + Buffer.from('ink' + at).toString('base64') })
+  const draft = stroke(1, 10, 'draft')
+  await user(path, { revision: 0, saveId: 'draft', state: item.state, events: [draft] }, 'PUT')
+  assert.equal((await user(sheet)).session.items[0].answered, false)
+  const state = { ...item.state, handwritten: [1, 2, 4], answer: ['已隐藏', '', 'at²=16', '不提交'] }
+  const save = { revision: 1, saveId: 'part', state }
+  await assert.rejects(user(path, { ...save, events: [stroke(5, 11)] }, 'PUT'), { status: 400 })
+  await assert.rejects(user(path, { ...save, state: { ...state, answer: ['x'] } }, 'PUT'), { status: 400 })
+  const ink = [stroke(1, 11), stroke(2, 12), stroke(3, 13), stroke(4, 14)]
+  const events = [...ink, { type: 'clear', layer: 'blank', page: 4, at: 15 }]
+  await user(path, { ...save, events }, 'PUT')
+  const restored = await user(sheet)
+  assert.deepEqual(restored.item.state, state)
+  assert.deepEqual(restored.item.events, [draft, ...events])
+  assert.ok(restored.session.items[0].answered)
+  assert.ok(restored.session.items[0].needsCapture)
+  const pictures = [draft, ...ink].map(frame)
+  for (const c of pictures) c.partMap = { regions: [[10, 20, 30 + c.page, 40, 10, 20]] }
+  const sync = captures => user(path + '/captures', { revision: 2, captures }, 'PUT')
+  await assert.rejects(sync(pictures.map(c => c.page === 2 ? { ...c, at: 8 } : c)), { status: 400 })
+  await sync([...pictures].reverse())
+  const graded = await user(sheet + '/submit', { revisions: [2] })
+  assert.deepEqual(grading.data.answer, [null, null, 'at²=16', ''])
+  assert.deepEqual(grading.data.handwritten, [1, 2])
+  assert.deepEqual(grading.data.imageOrder, [
+    { layer: 'draft', page: 1, final: true },
+    { layer: 'part', part: 1, final: true },
+    { layer: 'part', part: 2, final: true },
+  ])
+  assert.deepEqual(grading.images, pictures.slice(0, 3).map(c => c.url))
+  assert.match(grading.system, /整题共用草稿/)
+  assert.match(grading.system, /P2R3/)
+  assert.doesNotMatch(grading.system, /无须包含推导/)
+  assert.deepEqual(graded.item.result.steps.map(s => s.status), ['error', 'carried', 'carried', 'error', 'blank'])
+  assert.deepEqual(graded.item.result.steps.map(s => s.earned), [0, 2, 1, 0, 0])
+  assert.deepEqual(graded.item.result.steps.map(s => s.box), [[10,20,31,40], [10,20,32,40], undefined, undefined, undefined])
+  assert.equal(graded.item.result.steps[0].label, '漏乘质量')
+})
+
+test('grading rejects stale part frames and keeps explanations without guessing a location', async () => {
+  const item = {
+    question: { mode: 'text', partCount: 2, prompt: '计算', requiresReasoning: true },
+    state: { answer: ['', ''], handwritten: [1, 2] }, chat: [],
+    rubric: [1, 2].map(id => ({ id, part: id, marks: 2, topic: topics[id - 1] })),
+    events: [1, 2].map(page => ({ type: 'stroke', layer: 'blank', page, tool: 'pen', at: 4, width: 400, height: 240 })),
+  }
+  const captures = [1, 2].map(page => ({
+    layer: 'blank', page, final: true, at: 4, url: 'data:image/png;base64,YQ==',
+    partMap: { regions: [[10, 20, 30, 40, 15, 22], [10, 20, 450, 40, 15, 22]] },
+  }))
+  const ai = { ask: () => JSON.stringify({ ...response, steps: [
+    { ...steps[0], anchor: 'P1R2' }, { ...steps[1], anchor: 'R1' },
+  ] }) }
+  const run = () => grade({ item, ai, config: {}, captures })
+  const result = await run()
+  assert.deepEqual(result.steps.map(s => s.box), [undefined, undefined])
+  assert.equal(result.steps[0].evidence, steps[0].evidence)
+  assert.equal(result.steps[1].earned, 2)
+  captures[0].at = 3
+  await assert.rejects(run(), /第 1 问的手写快照未同步/)
+  item.events = []
+  await assert.rejects(run(), /至少在一问/)
 })
 
 test('only visible work can support skill diagnoses, and invalid propagation links earn no automatic credit', async () => {

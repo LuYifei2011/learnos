@@ -1241,6 +1241,31 @@ body:has(.exercise-footer, .history-selection) .toast {
 .blank-fields:has(> :only-child) {
   grid-template-columns: minmax(0, 540px);
 }
+.part-answers {
+  container: answer-sheet / inline-size;
+}
+.part-answers .blank-fields {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 24px 16px;
+}
+.part-answers > small + .blank-fields {
+  margin-top: 16px;
+}
+.part-answers .blank-head {
+  margin-block: 4px;
+}
+.part-answers .ink-blank .ink-area {
+  height: auto;
+  aspect-ratio: 5 / 3;
+}
+@container answer-sheet (min-width: 608px) {
+  .part-answers.paired .blank-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .part-answers.paired .blank-field:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+}
 .blank-field {
   min-width: 0;
 }

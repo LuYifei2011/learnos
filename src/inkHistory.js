@@ -209,7 +209,7 @@ export function lockedInk({ backdrop, left, top, request: { width, height } }, d
   return png
 }
 
-export async function captureFinalPages(events, content, dark) {
+export async function captureFinalPages(events, content, dark, part = false) {
   const pages = new Map()
   const { order } = draftBook(events)
   for (const event of events) {
@@ -249,7 +249,7 @@ export async function captureFinalPages(events, content, dark) {
       board.width = 0
       continue
     }
-    const numbered = layer === 'draft'
+    const numbered = layer === 'draft' || part
     const top = numbered ? 66 : 38
     const image = buffer(Math.max(440, board.width), board.height + top + (numbered ? 30 : 0))
     const ctx = image.getContext('2d')
@@ -263,17 +263,17 @@ export async function captureFinalPages(events, content, dark) {
     let regions
     if (numbered) {
       const boxes = inkRegions(ink.getImageData(0, 0, board.width, board.height))
-      regions = labelRegions(ctx, boxes, scale, top, dark, extent)
+      regions = labelRegions(ctx, boxes, scale, top, dark, extent, part ? 'P' + page : '')
     }
     ctx.drawImage(board, 0, top)
     ctx.shadowColor = 'transparent'
     ctx.fillStyle = text
     ctx.font = '18px sans-serif'
     const title = content ? '题面圈画' : '草稿纸 第 ' + (order.indexOf(page) + 1) + ' 页'
-    ctx.fillText(layer === 'blank' ? '第 ' + page + ' 空' : title, 8, 25)
+    ctx.fillText(layer === 'blank' ? '第 ' + page + (part ? ' 问 · 正式作答' : ' 空') : title, 8, 25)
     const frame = { url: image.toDataURL('image/jpeg', 0.9), at, page, final: true }
     if (numbered) frame.count = events.filter((e) => e.page === page && e.type !== 'page').length
-    if (regions?.length) frame.draftMap = { regions }
+    if (regions?.length) frame[part ? 'partMap' : 'draftMap'] = { regions }
     captures.push(frame)
     // Release large backing stores between frames, including on memory-limited iPads.
     board.width = image.width = 0

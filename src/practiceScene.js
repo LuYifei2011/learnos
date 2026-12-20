@@ -86,6 +86,7 @@ function splitPanes(saved) {
   const ratio = (value, fallback) => Number.isInteger(value) && value >= 32 && value <= 68 ? value : fallback
   return {
     ...(saved?.leftHanded === true && { leftHanded: true }),
+    ...(saved?.pairParts === true && { pairParts: true }),
     ...(Number.isInteger(saved?.question) && saved.question >= 20 && saved.question <= 70 && { question: saved.question }),
     ...(Number.isInteger(saved?.paper) && saved.paper >= 20 && saved.paper <= 80 && { paper: saved.paper }),
     direction: ['columns', 'rows', 'triple'].includes(saved?.direction) ? saved.direction : 'auto',

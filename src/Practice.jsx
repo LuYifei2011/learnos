@@ -44,6 +44,7 @@ import {
 import { Rich } from './Rich'
 import { Ink } from './Ink'
 import { Blanks } from './Blanks'
+import { stepScore } from './PartReview'
 import { OptionNote } from './OptionNote'
 import { QuestionCorrection } from './QuestionCorrection'
 import { draftBook, pageLabel } from '../shared/ink'
@@ -510,22 +511,20 @@ function StepReview({ item, openSetup }) {
       request: '逐点换情境检验出错的步骤，每题只考主考点，不在题面透露解法。',
     })
   }
-  function score(rows) {
-    if (!written) return ''
-    const full = rows.reduce((n, s) => n + s.marks, 0)
-    const pending = rows.some(s => s.earned == null)
-    const earned = rows.reduce((n, s) => n + (s.earned || 0), 0)
-    return pending ? '得分待核实 · 满分 ' + full : earned + ' / ' + full + ' 分'
-  }
   const parts = [...new Set(steps.map(s => s.part))]
   return <details className="step-review" open={written || !!result.steps}>
-    <summary>{written ? '分步批改 · ' + score(steps) : '考点与判断依据'}</summary>
+    <summary>{written ? '分步批改 · ' + stepScore(steps) : '考点与判断依据'}</summary>
     {!result.steps && <p className="muted">{written ? '缺少分步批改结果，可用 AI 复核作答过程。' :
       '仅凭选项无法确认每个考点的掌握情况。'}</p>}
     {parts.map(part => {
       const rows = steps.filter(s => s.part === part)
       return <div key={part}>
-        {written && <strong>第 {part} 问 · {score(rows)}</strong>}
+        {written && <div className="row wrap">
+          <strong>第 {part} 问 · {stepScore(rows)}</strong>
+          {item.question.partCount && result.steps &&
+            <button type="button" className="link" onClick={e => e.currentTarget.closest('.question-scroll')
+              .querySelector('[data-part="' + part + '"]').scrollIntoView({ block: 'start' })}>查看本问作答</button>}
+        </div>}
         {rows.map(s => <div key={s.id}>
           <div className="row wrap">
             <b>{s.topic}</b>
@@ -533,7 +532,7 @@ function StepReview({ item, openSetup }) {
               {s === first ? '首个错误' : stepLabels[s.status] || '待核实'}
               {s.from && '（来自第 ' + rubric[s.from - 1].part + ' 问 · ' + rubric[s.from - 1].topic + '）'}
             </span>
-            {written && <small>{score([s])}</small>}
+            {written && <small>{stepScore([s])}</small>}
           </div>
           {s.evidence && <Content text={s.evidence} />}
           <details><summary>{written ? '评分依据' : '考查内容'}</summary><Content text={s.criterion} /></details>
@@ -637,6 +636,7 @@ function Feedback({ item, session, summary, review, self, retry, correct, editCa
 }
 
 function Timeline({ item }) {
+  const unit = item.question.partCount ? ' 问' : ' 空'
   const names = {
     start: '开始作答',
     recover: '恢复本机进度',
@@ -645,7 +645,7 @@ function Timeline({ item }) {
     correction: '题目纠错',
     self: '自评',
     answer: '作答',
-    handwritten: '切换填空方式',
+    handwritten: '切换作答方式',
     values: '操作组件',
     pause: '暂停',
     resume: '继续练习',
@@ -667,7 +667,7 @@ function Timeline({ item }) {
           <time>{new Date(entry.at).toLocaleString('zh-CN', { hour12: false })}</time>
           {entry.layer === 'question' && '题面 · '}
           {entry.layer === 'draft' && pageLabel(order, entry.page) + ' · '}
-          {entry.layer === 'blank' && '第 ' + entry.page + ' 空 · '}
+          {entry.layer === 'blank' && '第 ' + entry.page + unit + ' · '}
           {entry.message ? '助教提问' : names[entry.type]} {entry.result && masteryLabels[entry.result.mastery]}
           {entry.type === 'correction' && <small>
             {entry.category} {{ report: '记录问题', review: 'AI 核查', resolve: '已处理', restore: '撤回纠错' }[entry.action]}
@@ -677,7 +677,7 @@ function Timeline({ item }) {
           {entry.type === 'handwritten' && (
             <small>
               {entry.patch.handwritten.length
-                ? '第 ' + entry.patch.handwritten.join('、') + ' 空手写'
+                ? '第 ' + entry.patch.handwritten.join('、') + unit + '手写'
                 : '全部键入'}
             </small>
           )}
@@ -832,8 +832,9 @@ export function Practice({
     if (bridge) {
       try { await flushNativeInk() } catch (error) { return notify(error.message) }
     }
-    if (direction === 'hand') {
-      setPanes(previous => ({ ...previous, leftHanded: !previous.leftHanded }))
+    if (direction === 'hand' || direction === 'pairParts') {
+      const key = direction === 'hand' ? 'leftHanded' : 'pairParts'
+      setPanes(previous => ({ ...previous, [key]: !previous[key] }))
       return
     }
     if (direction) {
@@ -907,7 +908,11 @@ export function Practice({
     const timer = setTimeout(() => setRecentSuccess(false), 1800)
     return () => clearTimeout(timer)
   }, [recentSuccess])
-  const Answer = modes.get(q.mode) || TextAnswer
+  const Answer = q.partCount ? Blanks : modes.get(q.mode) || TextAnswer
+  // Keep the complete prompt for history, zoomed draft references and AI.
+  // Only move prompts next to their pads when every generated number matches.
+  const parts = q.partCount ? q.prompt.split(/\n\n(?=（\d+）)/) : []
+  const numbered = parts.length === q.partCount + 1 && parts.every((s, i) => !i || s.startsWith('（' + i + '）'))
   const split =
     (Answer === Choices || q.mode === 'blanks') &&
     q.blocks?.length === 1 &&
@@ -922,8 +927,11 @@ export function Practice({
       onSubmit={() => worksheet ? next() : submit()}
       submitTitle={worksheet ? (last ? '双击查看答题卡' : '双击保存并进入下一题') : undefined}
       readOnly={readOnly}
-      {...(q.mode === 'blanks' && {
+      {...(Answer === Blanks && {
         ...inkProps,
+        rubric: item.rubric,
+        partPrompts: numbered ? parts.slice(1) : undefined,
+        pairParts: panes.pairParts,
         boards,
         handwritten,
         local: localGrading,
@@ -1106,6 +1114,8 @@ export function Practice({
     if (bridge) {
       try { await flushNativeInk() } catch (error) { return notify(error.message) }
     }
+    if (q.partCount && !hasAnswer(state, latestDraft.current.events, true))
+      return notify('请至少在一问的正式作答区写下答案。草稿纸供各问共用。')
     if (!handwritten.length && !hasAnswer(state, latestDraft.current.events))
       return notify(unselected ? '还没选择答案，请先选择选项。' : '请先作答，或在草稿纸上写下答案。')
     if (!result && unselected && !confirmed) return setModal({ type: 'unselected', local })
@@ -1116,7 +1126,7 @@ export function Practice({
         const revision = await draft.flush()
         const captures = await capture(!local)
         const empty = handwritten.find((n) => !captures.some((c) => c.layer === 'blank' && c.page === n))
-        if (empty) return notify('第 ' + empty + ' 空没有笔迹，请写下答案或切回键盘。')
+        if (empty && !q.partCount) return notify('第 ' + empty + ' 空没有笔迹，请写下答案或切回键盘。')
         graded = await api('/items/' + item.id + '/grade', {
           local,
           revision,
@@ -1494,7 +1504,7 @@ export function Practice({
                 >
                   <div className={'question-body' + (!readOnly ? ' working' : '')}>
                     <div className="stem">
-                      <Content text={q.prompt} />
+                      <Content text={numbered ? parts[0] : q.prompt} />
                     </div>
                     <div className={split ? 'split' : 'stack'}>
                       {!!q.blocks?.length && (
@@ -1673,7 +1683,7 @@ export function Practice({
         </div>
       </div>
       {modal === 'panes' && (
-        <SplitSettings panes={panes} toggleHand={() => changeLayout('split', 'hand')} change={direction => changeLayout('split', direction)}
+        <SplitSettings panes={panes} hasParts={q.partCount > 1} change={direction => changeLayout('split', direction)}
           close={() => setModal('')} />
       )}
       {modal === 'correction' && <QuestionCorrection {...{ item, configureAI }} spaceId={session.spaceId} ready={provider.ready}

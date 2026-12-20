@@ -31,6 +31,8 @@ function checkBlocks(blocks) {
 function validateQuestion(q) {
   check(record(q), '题目需要是对象')
   q = { ...q, kind: label(q.kind, '题型'), mode: label(q.mode, '作答方式') }
+  // Only readRubric can assign numbered answer sheets.
+  delete q.partCount
   checkBlocks(q.blocks)
   check(typeof q.prompt === 'string' && (q.prompt.trim() || q.blocks?.length), '请填写题干或添加题目内容块')
   if (q.level) q.level = label(q.level, '难度')

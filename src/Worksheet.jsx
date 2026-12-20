@@ -159,7 +159,7 @@ export function Worksheet({
 
   const { submittedAt, config, items } = busy && progress ? progress : session
   const rows = submittedAt ? items : items.map((row, i) => (i === position
-    ? { ...row, ...state, missingChoice: unselected, answered: hasAnswer(state, events), needsCapture: false }
+    ? { ...row, ...state, missingChoice: unselected, answered: hasAnswer(state, events, !!row.partCount), needsCapture: false }
     : row))
   const count = config.count
   const elapsed = rows.reduce((total, row) => total + row.elapsed, 0)

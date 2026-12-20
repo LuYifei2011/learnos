@@ -41,7 +41,7 @@ export function useTriple(direction) {
   return fits && direction === 'triple'
 }
 
-export function SplitSettings({ panes, change, close, toggleHand }) {
+export function SplitSettings({ panes, change, close, hasParts }) {
   return (
     <Modal title="分栏方向" onClose={close}>
       <div className="stack">
@@ -59,9 +59,15 @@ export function SplitSettings({ panes, change, close, toggleHand }) {
           ))}
         </div>
         <label className="row">
-          <input type="checkbox" checked={!!panes.leftHanded} onChange={toggleHand} />
+          <input type="checkbox" checked={!!panes.leftHanded} onChange={() => change('hand')} />
           左手模式 · 草稿靠左，常用工具靠左
         </label>
+        {hasParts && (
+          <label className="row">
+            <input type="checkbox" checked={!!panes.pairParts} onChange={() => change('pairParts')} />
+            小问答题区并排显示，空间不足时自动改为单列
+          </label>
+        )}
         <small className="muted">
           自动模式下，竖屏上下分栏，横屏左右分栏。三栏同时显示题目、草稿和助教，窗口宽度不足 1060 像素时暂用双栏。
           拖动分隔线调整比例，双击恢复默认。

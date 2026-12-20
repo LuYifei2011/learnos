@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto'
 import { imageData } from './core.js'
 import { retrieveMaterials } from './retrieval.js'
 import { formatReactions } from './chemistry.js'
-import { projectAnnotations } from './draftAnnotations.js'
+import { projectAnnotations, regionBoxes } from './draftAnnotations.js'
 import { boardTask, redoxTask, boardActions, teachingContext, workBlocks } from './teaching.js'
 import { optionTask, optionNotes } from './optionNotes.js'
 import { draftBook, historyAt } from '../shared/ink.js'
@@ -576,7 +576,9 @@ export function validInkPage(question, layer, page) {
   if (!Number.isInteger(page) || page < 1) return false
   if (layer === 'draft') return page <= 8
   if (layer === 'question') return page === 1
-  return layer === 'blank' && question.mode === 'blanks' && page <= Math.min(100, question.answer.length)
+  if (layer !== 'blank') return false
+  if (question.mode === 'text') return page <= (question.partCount ?? 0)
+  return question.mode === 'blanks' && page <= Math.min(100, question.answer.length)
 }
 
 // Keep the journal intact for replay. Older clients and saved worksheets may include intermediate images.
@@ -598,8 +600,7 @@ export function submission(item, captures) {
     throw Object.assign(new Error('无效的手写快照'), { status: 400 })
   }
   const book = draftBook(item.events)
-  const handwritten = item.state.handwritten ?? []
-  const blanks = new Map(handwritten.map((page) => [page, []]))
+  const blanks = new Map((item.state.handwritten ?? []).map((page) => [page, []]))
   const pages = new Map(),
     counts = new Map([[1, 0]])
   for (const event of item.events) {
@@ -631,13 +632,34 @@ export function submission(item, captures) {
   }
   const frames = [...finals.values()]
   const missing = []
+  const handwritten = []
+  const partMaps = new Map()
+  const answer = blanks.size ? [...item.state.answer] : item.state.answer
   for (const [page, ink] of blanks) {
+    const written = historyAt(ink, page).strokes.some((s) => s.tool !== 'eraser')
+    if (item.question.partCount && !written) {
+      // A hidden keyboard answer must not resurface when the pad is cleared.
+      answer[page - 1] = ''
+      continue
+    }
+    handwritten.push(page)
+    answer[page - 1] = null
     const frame = captures.findLast((c) => c.layer === 'blank' && c.page === page && c.final && c.at === ink.at(-1)?.at)
-    if (frame && historyAt(ink, page).strokes.some((s) => s.tool !== 'eraser')) frames.push(frame)
-    else missing.push(page)
+    if (!frame || !written) {
+      missing.push(page)
+      continue
+    }
+    frames.push(frame)
+    if (item.question.partCount && frame.partMap) {
+      const boxes = regionBoxes(frame.partMap.regions, 'P' + page)
+      const sheet = ink.find(e => e.type === 'stroke')
+      for (const [id, [l, t, r, b]] of boxes) {
+        if (l < 0 || t < 0 || r > sheet.width + 1 || b > sheet.height + 1) boxes.delete(id)
+      }
+      if (boxes.size) partMaps.set(page, boxes)
+    }
   }
-  const answer = blanks.size ? item.state.answer.map((text, i) => (blanks.has(i + 1) ? null : text)) : item.state.answer
-  return { answer, handwritten, missing, captures: frames, pages, counts, ...(book.arranged && { order: book.order }) }
+  return { answer, handwritten, missing, captures: frames, pages, counts, partMaps, ...(book.arranged && { order: book.order }) }
 }
 
 export function missingFrames({ pages, captures }) {
@@ -649,14 +671,36 @@ export function missingFrames({ pages, captures }) {
 export function worksheetFrames(item, frames) {
   const current = submission(item, frames)
   const ink = item.events.filter((event) => event.layer === 'blank' && current.missing.includes(event.page))
-  if (missingFrames(current) || hasInk(item.state, ink))
-    throw Object.assign(new Error('笔迹快照不完整，请检查手写内容，擦空的填空可切回键盘。'), { status: 400 })
+  if (missingFrames(current) || hasInk(item.state, ink)) {
+    const message = item.question.partCount ? '笔迹快照不完整，请检查各问作答和共用草稿后重新同步。' :
+      '笔迹快照不完整，请检查手写内容，擦空的填空可切回键盘。'
+    throw Object.assign(new Error(message), { status: 400 })
+  }
   return current.captures
 }
 
-export const blankTask =
+const blankTask =
   'handwritten 列出手写作答的空号，从 1 开始。这些空在 answer 中为 null，只能从 imageOrder 中 layer=blank、page=对应空号的图片辨认，其余空以 answer 中的文字为准。' +
   '手写答案图是最终作答，无须包含推导。看不清或未附图时直接说明，禁止根据参考答案、草稿或之前的对话猜测学生写了什么。'
+
+const partTask =
+  'answer 按小问顺序列出正式答案。handwritten 是手写小问编号，从 1 开始，对应 answer 为 null，须按 imageOrder 中 layer=part 的 part 编号读取该问手写答案及推导。青色 P…R… 是系统位置标签，不属于学生作答。缺图或看不清时保留不确定性。' +
+  '其余小问以对应文字为准，空字符串表示该问未作答。layer=draft 是整题共用草稿，question 是题面圈画，只辅助核对过程，不能代替正式答案。跨问核对所用数值，区分沿用前问错误与本问独立错误。'
+
+const partMarkTask =
+  '正式答案图片上的青色 P小问号R区域号 是系统给笔迹加的位置标签。逐步批改时，对 error 和 carried 尽可能在对应 steps 项上附加 anchor，如 "P2R3" 表示第 2 问的第 3 框。' +
+  '只标本问实际出错或沿用错值的具体符号、算式，禁止使用草稿编号、其他小问或猜测坐标。看不清、无对应框或位置不确定时省略 anchor。' +
+  'error 同时给 label，用不超过 12 个字简述错因，如“正压力漏乘质量”。不要在 label 或 evidence 写分数或区域号，系统按评分步骤计算扣分。'
+
+export function answerTask(question, current) {
+  return question.partCount ? partTask : current.handwritten.length ? blankTask : ''
+}
+
+export function imageOrder(question, captures) {
+  return captures.map(({ layer, page = 1 }) => question.partCount && layer === 'blank'
+    ? { layer: 'part', part: page, final: true }
+    : { layer, page, final: true })
+}
 
 function context(item, core, userId, { answer, handwritten, captures }, attachments) {
   const urls = assetURLs([item.question, item.meta])
@@ -688,7 +732,7 @@ function context(item, core, userId, { answer, handwritten, captures }, attachme
       imageOrder: [
         ...urls,
         ...recent.urls,
-        ...captures.map(({ layer, page = 1 }) => ({ layer, page, final: true })),
+        ...imageOrder(item.question, captures),
       ],
     },
   }
@@ -749,7 +793,7 @@ export async function hint({
     data.result = { correct, reasoningValid, mastery, steps: item.result.steps, rubric: item.rubric, feedback: feedback?.slice(0, 4000), optionNotes }
   }
   const task =
-    (current.handwritten.length ? blankTask : '') +
+    answerTask(item.question, current) +
     '用 reply 字段回答当前提问，Markdown 格式。' +
     (selection
       ? '重点解答学生框选的这一步。imageOrder 中的 draftSelection 是该选区的放大图，结合对应页全图理解上下文。' +
@@ -811,6 +855,12 @@ function diagnosis(gap, returnFocus) {
 export async function grade({ item, config, core, ai, userId, topics, captures: frames = [], local, regrade }) {
   const current = submission(item, frames)
   const { captures, answer, handwritten, pages } = current
+  const emptyParts = item.question.partCount
+    ? answer.flatMap((v, i) => v !== null && !v.trim() ? [i + 1] : []) : []
+  if (item.question.partCount && !local && current.missing.length)
+    throw Object.assign(new Error('第 ' + current.missing.join('、') + ' 问的手写快照未同步，请重新提交。'), { status: 400 })
+  if (item.question.partCount && emptyParts.length === item.question.partCount)
+    throw Object.assign(new Error('请至少在一问的正式作答区写下答案。'), { status: 400 })
   // Exact short text can take the same fast path as objective answers. Any variation,
   // including punctuation or casing, still needs semantic grading.
   const verbatim =
@@ -875,9 +925,9 @@ export async function grade({ item, config, core, ai, userId, topics, captures: 
     (item.rubric && !assess ? '缺少可核实的推导，不能定位具体考点错误。' : '') +
     '独立求解后核对参考答案，发现错误明确指出。尊重等价解法和自洽的正方向。分开判断结论和推理，结论正确但理由错时 correct=true、reasoningValid=false。只依据实际作答定位首错。' +
     '批改作答，核对参考答案。普通选择、填空题可以心算。题目未要求过程、独立答对且无反面证据时应判 mastered，无草稿本身不影响判断。' +
-    (handwritten.length
-      ? blankTask +
-        '在 feedback 里按空号写出各空实际识别的内容，数学公式使用 $…$。按题意判断数学等价，留意题目对单位、化简、精度或表达形式的要求。' +
+    answerTask(item.question, current) +
+    (handwritten.length && !item.question.partCount
+      ? '在 feedback 里按空号写出各空实际识别的内容，数学公式使用 $…$。按题意判断数学等价，留意题目对单位、化简、精度或表达形式的要求。' +
         '有任一空答错则 correct=false，mastery=review。未发现错误但有空缺图或难辨时 correct=null，mastery=unknown，并说明是哪一空。'
       : '') +
     '若 requiresReasoning=true 或题目明确要求说明理由，需核对推导或解释。审阅最终草稿、题面圈画、交互组件的最终状态和提交前助教交流。只依据可见内容判断推导。' +
@@ -890,7 +940,8 @@ export async function grade({ item, config, core, ai, userId, topics, captures: 
     (choice && exact !== true ? optionTask : '') +
     '输出紧凑 JSON。已掌握时只用一句 feedback 写判断依据，省略板书和选项批注。需纠错时 feedback 只说明根本错因和下次如何自查，board 在原稿上演示必要的订正和推导，两者不重复。选择题界面已标明正确选项，避免在各区重复答案、完整排序或选项字母。previousBoard 和 previousTeaching 是助教演示，不能算作学生独立完成。'
   const diagnosisTask = diagnose ? gapTask + (parents ? parentTask : '') + (data.returnFocus ? returnGapTask : '') : ''
-  const result = await structured(ai, userId, task + teaching + diagnosisTask + (canAttribute ? causeTask : '') + (assess ? stepTask : ''), data, images, {
+  const assessment = assess ? stepTask + (current.partMaps.size ? partMarkTask : '') : ''
+  const result = await structured(ai, userId, task + teaching + diagnosisTask + (canAttribute ? causeTask : '') + assessment, data, images, {
     task: item.question.level === '基础' && !needsReason && !hasWork && !chat.length && !images.length && !regrade
       ? 'basicGrading' : 'grading',
   })
@@ -903,11 +954,12 @@ export async function grade({ item, config, core, ai, userId, topics, captures: 
   )
     badResponse()
   let correct = choice && exact !== null ? exact : result.correct
-  if (handwritten.length && correct && (current.missing.length || answer.some((v) => v?.trim() === ''))) correct = null
+  if (emptyParts.length) correct = false
+  else if (handwritten.length && correct && (current.missing.length || answer.some((v) => v?.trim() === ''))) correct = null
   // A selection alone cannot contain a separately requested explanation.
   const missingReason = choice && needsReason && !hasWork && !chat.length
   const inconclusive = missing || missingReason || ((pages.size || needsReason) && result.reasoningValid === null)
-  const steps = assess ? assessSteps(item.rubric, result.steps, formatter(item.subject)) : undefined
+  const steps = assess ? assessSteps(item.rubric, result.steps, formatter(item.subject), { emptyParts, partMaps: current.partMaps }) : undefined
   if (steps?.some(s => s.status === 'error')) result.reasoningValid = false
   if (steps?.some(s => s.status === 'blank') && !choice) correct = false
   const mastery =

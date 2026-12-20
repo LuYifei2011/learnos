@@ -70,7 +70,7 @@ export function Tool({ icon: Icon, label, ...props }) {
   )
 }
 
-const layerNames = { draft: '草稿纸', question: '题面圈画', blank: '手写填空', sketch: '速绘' }
+const layerNames = { draft: '草稿纸', question: '题面圈画', blank: '手写作答', sketch: '速绘' }
 const defaults = (layer) => layer === 'blank' ? ['pen', 'eraser', 'marker'] : ['pen', 'marker', 'eraser', 'shape']
 
 // A pinned shortcut keeps its own color and width even as the regular tool changes.

@@ -51,7 +51,8 @@ export function readRubric(item, question, topics, kind) {
   })
   if (new Set(rubric.map(s => s.topic)).size !== topics.length) fail('评分步骤没有覆盖本题全部考点')
   question.requiresReasoning = true
-  question.prompt = [question.prompt, ...prompts, '请写出各问的关键步骤。'].join('\n\n')
+  question.partCount = parts.length
+  question.prompt = [question.prompt, '请写出各问的关键步骤。', ...prompts].join('\n\n')
   return rubric
 }
 
@@ -65,17 +66,27 @@ const statuses = new Set(['correct', 'error', 'carried', 'blank', 'unclear'])
 
 // Never infer the failed skill from the overall verdict or a distractor.
 // A missing row or a broken dependency is uncertainty, not a second error.
-export function assessSteps(rubric, rows, format) {
+export function assessSteps(rubric, rows, format, { emptyParts = [], partMaps } = {}) {
   const steps = []
-  for (const { id, marks } of rubric) {
+  for (const { id, marks, part } of rubric) {
+    if (emptyParts.includes(part)) {
+      steps.push({ id, status: 'blank', evidence: '本问正式作答区留空。', earned: 0 })
+      continue
+    }
     const matches = Array.isArray(rows) ? rows.filter(r => r?.id === id) : []
     const row = matches.length === 1 ? matches[0] : {}
     const carried = row.status === 'carried'
     const valid = statuses.has(row.status) && text(row.evidence, 1000) &&
       (!carried || (Number.isInteger(row.from) && steps[row.from - 1]?.status === 'error'))
     const status = valid ? row.status : 'unclear'
+    // Resolve only an identifier from this question's current, final pad.
+    // Grading does not depend on the model being able to locate the writing.
+    const box = ['error', 'carried'].includes(status) && partMaps?.get(part)?.get(row.anchor)
+    const label = status === 'error' && text(row.label, 16) && !/[\n$]|扣分|\d\s*分/.test(row.label)
+      ? row.label.trim() : undefined
     steps.push({
       id, status, evidence: valid ? format(row.evidence.trim()) : '没有可核实的步骤依据。',
+      ...(box && { box: box.slice(0, 4), ...(label && { label }) }),
       ...(!valid && { unverified: true }),
       ...(valid && carried && { from: row.from }),
       ...(marks && { earned: status === 'unclear' ? null : ['correct', 'carried'].includes(status) ? marks : 0 }),

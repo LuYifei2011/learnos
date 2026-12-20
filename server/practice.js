@@ -129,6 +129,9 @@ function validAnswer(q, value) {
     case 'blanks':
       return Array.isArray(value) && value.length === q.answer.length && value.every((v) => typeof v === 'string')
     case 'text':
+      if (q.partCount)
+        return Array.isArray(value) && value.length === q.partCount && value.every(v => typeof v === 'string')
+      return typeof value === 'string'
     case 'ink':
       return typeof value === 'string'
     default:
@@ -372,7 +375,7 @@ export function initPractice(app, db, core, ai) {
     const { elapsed, flag, uncertain } = state
     const grade = decode(row.result)
     const correction = decode(row.correction)
-    const answered = config.worksheet && (!!row.visible || hasAnswer(state))
+    const answered = config.worksheet && (!!row.visible || hasAnswer(state, [], !!question.partCount))
     return {
       title,
       tags,
@@ -390,7 +393,7 @@ export function initPractice(app, db, core, ai) {
         path, questionKey: key || questionKey(question), independent: !row.excluded && independentSuccess(grade, state, config),
       }),
       ...(config.worksheet && {
-        answered, revision: row.revision, missingChoice: missingChoice(question.mode, state.answer),
+        answered, partCount: question.partCount, revision: row.revision, missingChoice: missingChoice(question.mode, state.answer),
         needsCapture: !row.submittedAt && !config.localGrading && answered && !!row.missingFrames,
       }),
       elapsed,
@@ -759,9 +762,13 @@ export function initPractice(app, db, core, ai) {
     if (position === 0)
       sql(`INSERT INTO practice(id,userId,spaceId,config,currentId,updatedAt,diagnosticGoalId)
         VALUES(?,?,?,?,?,?,?)`).run(practiceId, userId, spaceId, encode(config), id, Date.now(), diagnosticGoalId ?? null)
-    const { mode, blankCount, answer } = snapshot.question
+    const { mode, blankCount, answer, partCount } = snapshot.question
     const initial = mode === 'multiple' ? [] : mode === 'blanks' ? Array(blankCount || answer?.length || 1).fill('') : ''
     const state = { answer: initial, elapsed: 0, flag: false, uncertain: false, paused: false, values: {} }
+    if (partCount) {
+      state.answer = Array(partCount).fill('')
+      state.handwritten = state.answer.map((_, i) => i + 1)
+    }
     const drawings = recovery && validateSave({ snapshot: encode(snapshot), state: encode(state) },
       recovery.state, recovery.events, recovery.timeline, recovery.drawings)
     sql('INSERT INTO attempts(id,practiceId,position,snapshot,state) VALUES (?,?,?,?,?)').run(
@@ -991,13 +998,14 @@ export function initPractice(app, db, core, ai) {
     if (last || !isDeepStrictEqual(state.handwritten, prior.handwritten)) {
       // Appending a visible stroke is enough. Only reconstruct the page history
       // on erasure, undo or an input-mode change instead of on every pen lift.
-      const ink = last?.type === 'stroke' && hasInk(state, [last])
+      const partsOnly = !!decode(row.snapshot).question.partCount
+      const ink = last?.type === 'stroke' && hasInk(state, [last], partsOnly)
         ? [last]
         : sql(`SELECT entry ->> 'type' type, entry ->> 'layer' layer, entry ->> 'page' page, entry ->> 'tool' tool,
                   entry ->> 'order' pageOrder, entry ->> 'reset' reset
                FROM journal WHERE itemId=? AND kind='events' ORDER BY seq`).all(row.id)
       for (const e of ink) if (e.pageOrder) e.order = decode(e.pageOrder)
-      const visible = hasInk(state, ink)
+      const visible = hasInk(state, ink, partsOnly)
       if (visible || ink.some((e) => e.layer !== 'blank' && e.type === 'stroke'))
         sql('INSERT OR REPLACE INTO worksheet_ink(itemId,visible) VALUES(?,?)').run(row.id, Number(visible))
       else sql('DELETE FROM worksheet_ink WHERE itemId=?').run(row.id)

@@ -18,7 +18,7 @@ import {
   Undo2,
   X,
 } from 'lucide-react'
-import { buffer, captureFinalPages, drawStroke, historyAt, inkColor, pageBounds } from './inkHistory'
+import { buffer, captureFinalPages, drawStroke, historyAt, inkColor, pageBounds, visibleInk } from './inkHistory'
 import { useNativeInk, flushNativeInk } from './useNativeInk'
 import { fitPage, homeView, maxDraftPages, minZoom, maxZoom, strokeBounds } from './draftViewport'
 import { useDraftViewport } from './useDraftViewport'
@@ -39,6 +39,7 @@ import { TeacherBoard } from './TeacherBoard'
 import { boardTurns, boardEntries, boardStages } from '../shared/boardHistory'
 import { resolveLegacyMarks } from './inkHistory'
 import { useDark } from './theme'
+import { PartMarks } from './PartReview'
 import './ink.css'
 
 const homeBounds = { left: 0, top: 0, width: 1, height: 1 }
@@ -105,6 +106,8 @@ export function Ink({
   layer,
   sketch,
   blank,
+  part,
+  partMarks,
   events,
   onEvent,
   native,
@@ -291,6 +294,9 @@ export function Ink({
     const right = Math.max(bounds.left + bounds.width - left, ...marks.map((m) => Math.max(m.x1 ?? 0, m.x2 ?? 0)))
     const bottom = Math.max(bounds.top + bounds.height - paperTop, ...marks.map((m) => Math.max(m.y1 ?? 0, m.y2 ?? 0)))
     fit = Math.min(natural, (lesson ? Math.max(1, width - 10) : width) / right, height / bottom)
+    // The part pad keeps its aspect ratio when columns change. Scale the
+    // entire original sheet, preserving space below the last written line.
+    if (part && first) fit = Math.min(width / first.width, height / first.height)
     // Leave room beside circles at the paper edge. Clamping a pin back
     // inside that circle would hide precisely the symbol being corrected.
     if (reviewing && width > 64) {
@@ -486,6 +492,16 @@ export function Ink({
       if (draft && (shape === 'circle' || shape === 'compass')) fitCircle(stroke, center, end)
     }
     if (question) anchorStroke(stroke, content.current)
+    // Record a fully erased answer as a single undoable clear. Its absent
+    // snapshot must not be mistaken for a sync failure when grading other parts.
+    if (part && stroke.tool === 'eraser' && board.current?.clientWidth && cached.current) {
+      paint(stroke)
+      if (!visibleInk(board.current.getContext('2d'))) {
+        const clear = { layer, page, at: stroke.at, type: 'clear' }
+        onEvent(clear)
+        return clear
+      }
+    }
     onEvent(stroke)
     return stroke
   }
@@ -585,7 +601,7 @@ export function Ink({
     },
     capture() {
       const stroke = finish()
-      return captureFinalPages(stroke ? [...log, stroke] : log, content.current, dark)
+      return captureFinalPages(stroke ? [...log, stroke] : log, content.current, dark, part)
     },
   }))
 
@@ -714,7 +730,7 @@ export function Ink({
     setPlaying(!playing)
   }
 
-  const label = sketch ? '速绘画布' : draft ? '草稿纸' : blank ? '第 ' + blank + ' 空手写作答' : '题面圈画'
+  const label = sketch ? '速绘画布' : draft ? '草稿纸' : blank ? '第 ' + blank + (part ? ' 问手写作答' : ' 空手写作答') : '题面圈画'
   const toolbar = (draft || drawable || instant || replay || (question && readOnly && log.length > 0)) && (
     <div
       className={'ink-tools' + (drawable || replay ? ' ink-expanded' : '')}
@@ -762,7 +778,7 @@ export function Ink({
               <Tool label="撤销" icon={Undo2} disabled={!history.canUndo} onClick={() => record('undo')} />
               <Tool label="重做" icon={Redo2} disabled={!history.canRedo} onClick={() => record('redo')} />
               <Tool
-                label={blank ? '清空本空' : '清空本页'}
+                label={part ? '清空本问' : blank ? '清空本空' : '清空本页'}
                 icon={Trash2}
                 disabled={!history.strokes.length}
                 onClick={() => record('clear')}
@@ -887,6 +903,9 @@ export function Ink({
           <svg className="ink-tip" aria-hidden="true" data-snapshot-ignore="" preserveAspectRatio="none">
             <path ref={tipPath} fill="none" strokeLinecap="round" />
           </svg>
+          {partMarks?.some(row => row.box) && !replay && (
+            <PartMarks rows={partMarks} strokes={history.strokes} {...{ width, height, fit }} />
+          )}
           {drawable && !inline.active && tool === 'compass' && !(draft && viewport.hand) && (
             <CompassGuide compass={guide ?? compass} origin={origin} fit={fit} />
           )}

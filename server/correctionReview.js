@@ -1,4 +1,4 @@
-import { assetURLs, blankTask, missingFrames, privateURLs, structured, submission } from './tutor.js'
+import { answerTask, assetURLs, imageOrder, missingFrames, privateURLs, structured, submission } from './tutor.js'
 
 const solveTask =
   '独立解题。按原题面和 imageOrder 对应的附图求解，选项按顺序从 A 开始。' +
@@ -91,11 +91,12 @@ export async function reviewQuestion({ item, userId, spaceId, core, ai, category
   core.space(userId, spaceId)
   const { correct, reasoningValid, feedback, skipped, mastery } = item.result
   const incomplete = current.missing.length > 0 || missingFrames(current)
-  const review = await structured(ai, userId, compareTask + (current.handwritten.length ? '在 student 中，' + blankTask : ''), {
+  const task = answerTask(item.question, current)
+  const review = await structured(ai, userId, compareTask + (task ? '在 student 中，' + task : ''), {
     question, independent, category, note, reference: { answer, solution },
     grade: { correct, reasoningValid, feedback, skipped, mastery },
     student: { answer: current.answer, handwritten: current.handwritten, components: item.state.values, incomplete },
-    imageOrder: [...urls, ...current.captures.map(({ layer, page = 1 }) => ({ layer, page }))],
+    imageOrder: [...urls, ...imageOrder(item.question, current.captures)],
   }, [...images, ...current.captures.map(c => c.url)], { task: 'review' })
 
   const { verdict } = review

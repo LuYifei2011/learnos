@@ -71,10 +71,10 @@ export function regionTarget({ x1, y1, x2, y2, tips }, scale, x = (x1 + x2) / 2,
 
 // Position labels against the edges of their boxes, only in blank space.
 // Unlabelled ink stays readable and won't be offered as an annotation target.
-export function labelRegions(ctx, boxes, scale, top, dark, view) {
+export function labelRegions(ctx, boxes, scale, top, dark, view, prefix = '') {
   const obstacles = [...boxes]
   const regions = []
-  const width = 48,
+  const width = 48 + prefix.length * 13,
     height = 26
   const paper = ctx.fillStyle
   const frames = []
@@ -115,7 +115,7 @@ export function labelRegions(ctx, boxes, scale, top, dark, view) {
     ctx.fillStyle = ctx.strokeStyle
     ctx.fillRect(x, y, width, height)
     ctx.fillStyle = dark ? '#142127' : 'white'
-    ctx.fillText('R' + regions.length, x + width / 2, y + height / 2)
+    ctx.fillText(prefix + 'R' + regions.length, x + width / 2, y + height / 2)
   }
   // A larger word's bounding box can overlap a superscript. Keep that
   // superscript clear of the word's outline. All ink is drawn afterwards.

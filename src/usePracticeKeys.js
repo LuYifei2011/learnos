@@ -32,9 +32,9 @@ export function usePracticeKeys({ sheet, enabled, onPrimary, readOnly }) {
       // the tutor keep their own Enter behavior.
       if (target.isContentEditable || target.closest('.illustration')) return
       const option = target.matches('.options > button.option')
-      const blank = target.matches('.blank-answer')
+      const blank = target.matches('.blank-answer') && !target.closest('.part-answers')
       const uncertain = target.matches('.uncertain input')
-      const text = target.matches('textarea[aria-label="作答"]')
+      const text = target.matches('textarea[aria-label="作答"], .part-answers .blank-answer')
       const submitButton = target.matches('.exercise-footer .submit')
       const shortcut = e.ctrlKey || e.metaKey
       if (shortcut) {
