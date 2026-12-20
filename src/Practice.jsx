@@ -1,6 +1,6 @@
 import { useAIOverlay } from './AIOverlay'
 import { AIActivity } from './AIActivity'
-import { useState, useRef, useEffect, useLayoutEffect, useMemo, memo } from 'react'
+import { useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback, memo } from 'react'
 import { flushSync } from 'react-dom'
 import {
   Timer,
@@ -65,7 +65,8 @@ import { QuestionReading, measureChoices } from './QuestionReading'
 import { useQuestionZoom } from './useQuestionZoom'
 import { compactPractice, Divider, SplitSettings, useStacked, useTriple } from './PracticeSplit'
 import { DraftWindow } from './DraftWindow'
-import { initialPracticeLayout } from './practiceScene'
+import { deskLayout, initialPracticeLayout } from './practiceScene'
+import { PracticeDesk } from './PracticeDesk'
 import { usePracticeScene, useTutorDraft } from './usePracticeScene'
 import { flushNativeInk } from './useNativeInk'
 import { useDraft } from './useDraft'
@@ -294,10 +295,9 @@ function DraftToggle({ attach, setAttach, disabled }) {
   )
 }
 
-function Tutor({ notes, pin, insert, showOriginal, order, item, scene, active, send, sending, busy, attach, setAttach, inputRef, openBoard, composer, region, clearRegion }) {
+function Tutor({ bottom, separate, notes, pin, insert, showOriginal, order, item, scene, active, send, sending, busy, attach, setAttach, inputRef, openBoard, composer, region, clearRegion }) {
   const { message, setMessage, files } = composer
   const locked = busy || sending || files.uploading
-  const bottom = useRef()
   const lastShown = useRef()
   const prompts = [
     [Lightbulb, '给我一点提示'],
@@ -333,55 +333,60 @@ function Tutor({ notes, pin, insert, showOriginal, order, item, scene, active, s
       files.setAttachments([])
     })
   }
+  const messages = <>
+    {!item.chat.length && !sending && (
+      <div className="welcome">
+        <img src="/tutor.webp" alt="" />
+        <h2>你好，我是 AI 助教</h2>
+        <p>遇到难题，我们一起想想。</p>
+        {!region && !message && !files.attachments.length && (
+          <div className="suggestions">
+            {prompts.map(([Icon, label]) => (
+              <button key={label} disabled={locked} onClick={() => ask(label)}>
+                <Icon />
+                {label}
+                <ChevronRight />
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    )}
+    {item.chat.map((pair) => (
+      <div className="message-pair" key={pair.requestId}>
+        <div className="message">
+          {pair.draftSelection && <button type="button" className="original-link" onClick={() => showOriginal(pair)}>
+            定位原稿{pair.draftNumber ? ' · 第 ' + pair.draftNumber + ' 页' : ''}
+          </button>}
+          {pair.message}
+          <Attachments attachments={pair.attachments} />
+        </div>
+        <Content text={pair.reply} />
+        <div className="reply-notes">
+          <button type="button" aria-pressed={notes.pin?.source === pair.requestId} onClick={() => pin(pair.requestId)}>
+            {notes.pin?.source === pair.requestId ? '取消固定' : '固定提示'}
+          </button>
+          <button type="button" onClick={() => insert(pair)}>插入参考层</button>
+        </div>
+        <BoardLinks order={order} board={pair.board} open={(page) => openBoard(pair.requestId, page)} />
+      </div>
+    ))}
+    {sending && (
+      <div className="message-pair">
+        <div className="message">
+          {message}
+          <Attachments attachments={files.attachments} />
+        </div>
+        <small role="status"><AIActivity>助教正在思考</AIActivity></small>
+      </div>
+    )}
+  </>
   return (
     <>
       <div className="chat-scroll" ref={bottom} onScroll={rememberChat}>
-        {!item.chat.length && !sending && (
-          <div className="welcome">
-            <img src="/tutor.webp" alt="" />
-            <h2>你好，我是 AI 助教</h2>
-            <p>遇到难题，我们一起想想。</p>
-            {!region && !message && !files.attachments.length && (
-              <div className="suggestions">
-                {prompts.map(([Icon, label]) => (
-                  <button key={label} disabled={locked} onClick={() => ask(label)}>
-                    <Icon />
-                    {label}
-                    <ChevronRight />
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-        {item.chat.map((pair) => (
-          <div className="message-pair" key={pair.requestId}>
-            <div className="message">
-              {pair.draftSelection && <button type="button" className="original-link" onClick={() => showOriginal(pair)}>
-                定位原稿{pair.draftNumber ? ' · 第 ' + pair.draftNumber + ' 页' : ''}
-              </button>}
-              {pair.message}
-              <Attachments attachments={pair.attachments} />
-            </div>
-            <Content text={pair.reply} />
-            <div className="reply-notes">
-              <button type="button" aria-pressed={notes.pin?.source === pair.requestId} onClick={() => pin(pair.requestId)}>
-                {notes.pin?.source === pair.requestId ? '取消固定' : '固定提示'}
-              </button>
-              <button type="button" onClick={() => insert(pair)}>插入参考层</button>
-            </div>
-            <BoardLinks order={order} board={pair.board} open={(page) => openBoard(pair.requestId, page)} />
-          </div>
-        ))}
-        {sending && (
-          <div className="message-pair">
-            <div className="message">
-              {message}
-              <Attachments attachments={files.attachments} />
-            </div>
-            <small role="status"><AIActivity>助教正在思考</AIActivity></small>
-          </div>
-        )}
+        {separate ? <div className="question-zoom-frame">
+          <div className="question-zoom-plane" data-zoom="1">{messages}</div>
+        </div> : messages}
       </div>
       <form
         className="composer"
@@ -788,6 +793,14 @@ export function Practice({
   const [initial] = useState(() => initialPracticeLayout(session, scene))
   const [mode, setMode] = useState(initial.questionExpanded ? 'question' : initial.expanded ? initial.tab : 'split')
   const [panes, setPanes] = useState(initial.panes)
+  const [compact, setCompact] = useState(compactPractice.matches)
+  const separate = !!panes.separate && !compact && mode === 'split'
+  const desk = panes.desk ?? deskLayout()
+  const setDesk = useCallback(change => setPanes(prev => {
+    const next = change(prev.desk ?? deskLayout())
+    return prev.desk === next ? prev : { ...prev, desk: next }
+  }), [])
+  const raiseDesk = useCallback(name => setDesk(prev => prev.front === name ? prev : { ...prev, front: name }), [setDesk])
   const stacked = useStacked(panes.direction)
   const wide = useTriple(panes.direction)
   const triple = wide && mode === 'split'
@@ -796,7 +809,10 @@ export function Practice({
   const [tab, setTab] = useState(initial.tab)
   const [mobileSide, setMobileSide] = useState(compactPractice.matches && (expanded || (!questionExpanded && initial.mobileSide)))
   useEffect(() => {
-    const reset = () => setMobileSide(compactPractice.matches && expanded)
+    const reset = () => {
+      setCompact(compactPractice.matches)
+      setMobileSide(compactPractice.matches && expanded)
+    }
     compactPractice.addEventListener('change', reset)
     return () => compactPractice.removeEventListener('change', reset)
   }, [expanded])
@@ -820,8 +836,8 @@ export function Practice({
   const windows = questionExpanded
     ? { floating: canFloat, state: questionFloating, setState: setQuestionFloating, front: questionFront, setFront: setQuestionFront }
     : { floating: desktop, state: floating, setState: setFloating, front, setFront }
-  const chatVisible = windows.floating ? windows.state.chat : !questionExpanded && (triple || tab === 'chat')
-  const draftVisible = questionExpanded ? canFloat && questionFloating.draft : triple || tab === 'draft'
+  const chatVisible = separate ? desk.chat : windows.floating ? windows.state.chat : !questionExpanded && (triple || tab === 'chat')
+  const draftVisible = separate ? desk.draft : questionExpanded ? canFloat && questionFloating.draft : triple || tab === 'draft'
   function toggleWindow(name) {
     windows.setFront(name)
     windows.setState(previous => ({ ...previous, [name]: !previous[name] }))
@@ -831,6 +847,23 @@ export function Practice({
     // Commit the last mark against the old question geometry before it moves.
     if (bridge) {
       try { await flushNativeInk() } catch (error) { return notify(error.message) }
+    }
+    if (direction === 'resetDesk') {
+      setDesk(() => deskLayout())
+      setModal('')
+      return
+    }
+    if (direction === 'separate' || direction === 'inline') {
+      draftRef.current.flush()
+      questionRef.current.flush()
+      boards.current.forEach(board => board?.flush())
+      setPanes(prev => ({
+        ...prev, separate: direction === 'separate', direction: prev.direction === 'triple' ? 'auto' : prev.direction,
+      }))
+      setMode('split')
+      setMobileSide(false)
+      setModal('')
+      return
     }
     if (direction === 'hand' || direction === 'pairParts') {
       const key = direction === 'hand' ? 'leftHanded' : 'pairParts'
@@ -872,10 +905,17 @@ export function Practice({
   const boards = useRef([])
   const handwritten = state.handwritten ?? []
   const sheet = useRef()
-  const { visualZoom, setZoom, resetZoom } = useQuestionZoom(
-    sheet, item.id, mode === 'split' && stacked ? 'stacked' : mode, !!result, !bridge || !!window.learnOSQuestionZoom
+  const card = useRef()
+  const chatPanel = useRef()
+  const responsePanel = separate ? card : sheet
+  const cardZoom = useQuestionZoom(card, item.id, 'answer', !!result, separate)
+  const chatZoom = useQuestionZoom(chatPanel, item.id, 'chat', false, separate)
+  const paperZoom = useQuestionZoom(
+    sheet, item.id, separate ? 'paper' : mode === 'split' && stacked ? 'stacked' : mode, !!result, !bridge || !!window.learnOSQuestionZoom
   )
+  const { visualZoom, setZoom, resetZoom } = paperZoom
   usePracticeScene(scene, sheet, draft.ready, {
+    separate,
     session, tab, mobileSide, expanded, attach, floating, front, questionExpanded, questionFloating, questionFront, panes, stacked,
   })
   const restored = useRef(false)
@@ -941,6 +981,10 @@ export function Practice({
     />
   )
   function openTab(name) {
+    if (separate) {
+      setDesk(prev => ({ ...prev, [name]: true, front: prev.detached.includes(name) ? name : prev.front }))
+      return
+    }
     if (windows.floating && (questionExpanded || name === 'chat')) {
       windows.setFront(name)
       windows.setState(previous => ({ ...previous, [name]: true }))
@@ -995,7 +1039,7 @@ export function Practice({
   })
   useEffect(() => {
     if (result && draft.ready) {
-      sheet.current.querySelector('.feedback-summary').scrollIntoView({ block: 'nearest' })
+      responsePanel.current.querySelector('.feedback-summary').scrollIntoView({ block: 'nearest' })
     }
   }, [result, draft.ready])
   const ready =
@@ -1026,7 +1070,7 @@ export function Practice({
     if (!ready || readOnly || focusedOnce.current) return
     focusedOnce.current = true
     if (matchMedia('(pointer: fine)').matches) {
-      const first = Array.from(sheet.current.querySelectorAll('.blank-answer')).find((el) => !el.value)
+      const first = Array.from(responsePanel.current.querySelectorAll('.blank-answer')).find((el) => !el.value)
       first?.focus({ preventScroll: true })
     }
   }, [ready, readOnly])
@@ -1254,7 +1298,7 @@ export function Practice({
     else report()
   }
   const onPrimary = worksheet || result ? next : () => submit()
-  usePracticeKeys({ sheet, enabled: ready && !asking, onPrimary, readOnly })
+  usePracticeKeys({ sheet: responsePanel, enabled: ready && !asking, onPrimary, readOnly })
   const nextPhase = items[nextIndex]?.path?.phase ?? progress?.next?.phase
   const worksheetEnd = pendingGrade ? '继续批改' : submitted ? '整卷报告' : '交卷'
   function primaryLabel() {
@@ -1314,6 +1358,281 @@ export function Practice({
       )}
     </div>
   )
+  const feedback = <>
+    {result && (
+      <Feedback
+        openSetup={openSetup}
+        item={item}
+        session={session}
+        summary={summary}
+        review={() => submit(false)}
+        self={self}
+        retry={retry}
+        correct={correct}
+        editCause={editCause}
+        ready={provider.ready}
+        makeCard={mode => asking ? notify('助教还在回答，请稍后再制卡。') : run(() => setModal(mode))}
+        openBoard={openBoard}
+        openAnnotations={(page) => {
+          openTab('draft')
+          draftRef.current.showAnnotations(page)
+        }}
+      />
+    )}
+    {failed && !result && (
+      <button className="link" onClick={() => submit(true)}>
+        改用参考答案核对
+      </button>
+    )}
+  </>
+  const paper = <>
+    <header className="progress-head">
+      <button
+        className="counter"
+        onClick={() => setModal('sheet')}
+        title={progress ? '查看学习路线与连续独立答对题数' : separate ? '题号导航与出题资料' : item.references ? '答题卡与出题资料' : '答题卡'}
+        aria-label={separate ? '题号导航' : '答题卡'}
+      >
+        {progress ? <Route size={17} /> : <Grid3X3 size={17} />}
+        <strong>{position + 1}</strong>
+        {progress ? (
+          <span className="muted">
+            {phaseLabels[item.path.phase]}
+            {latest && !result && (
+              <span className="path-streak">
+                {' · 连对 '}
+                {repairing ? progress.repairStreak + '/' + repairGoal : progress.streak + '/' + mainGoal}
+              </span>
+            )}
+          </span>
+        ) : (
+          <span className="muted">/ {config.count}</span>
+        )}
+        <ChevronDown size={14} />
+      </button>
+      <div className="sep" />
+      <span className="kind">{q.kind}</span>
+      {q.level && (
+        <span
+          title={q.level}
+          className={'level ' + (q.level === '进阶' ? 'advanced' : q.level === '基础' ? 'basic' : '')}
+        >
+          <i>
+            <b />
+            <b />
+            <b />
+          </i>
+          <span>{q.level}</span>
+        </span>
+      )}
+      <div className="question-ink-slot" ref={setInkSlot} />
+      <div className="ml row">
+        {!drawing && !questionReplay && (!submitted || result) &&
+          <button className={'quiet correction-toggle' + (item.excluded ? ' review' : item.correction ? ' blue' : '')}
+            title="题目纠错" aria-label="题目纠错" onClick={correct}>
+            <MessageSquareWarning /><span>{item.correction?.status === 'open' ? '待处理' : '纠错'}</span>
+          </button>}
+        {!!result?.optionNotes?.length && !questionReplay && (
+          <button
+            className="quiet option-toggle"
+            title="选项订正"
+            aria-label="选项订正"
+            aria-pressed={showNotes}
+            onClick={() => setShowNotes(!showNotes)}
+          >
+            <PencilLine />
+            <span>订正</span>
+          </button>
+        )}
+        {(!readOnly || state.flag) && (
+          <button
+            className={'quiet flag-toggle ' + (state.flag ? 'blue' : '')}
+            title={state.flag ? '已标记' : '标记'}
+            aria-label="标记"
+            aria-pressed={Boolean(state.flag)}
+            onClick={() => update({ flag: !state.flag })}
+            disabled={readOnly}
+          >
+            <Bookmark fill={state.flag ? 'currentColor' : 'none'} />
+            <span>标记</span>
+          </button>
+        )}
+        <QuestionReading
+          session={session}
+          itemId={item.id}
+          sheet={sheet}
+          questionExpanded={questionExpanded}
+          ready={draft.ready}
+          onExcerpt={!readOnly && !asking ? async () => {
+            try {
+              if (bridge) await flushNativeInk()
+              draftRef.current.flush()
+              setModal('excerpt')
+            } catch (error) { notify(error.message) }
+          } : undefined}
+          onZoom={setZoom}
+          onResetZoom={resetZoom}
+          visualZoom={visualZoom}
+          notify={notify}
+        />
+        {readOnly ? (
+          <button className="quiet" title="时间线" onClick={() => setModal('timeline')}>
+            <History />
+            <span>时间线</span>
+          </button>
+        ) : (
+          <button
+            className="quiet draw-toggle"
+            title={drawing ? '完成圈画' : window.learnOSInstantInk ? '展开圈画工具（Apple Pencil 可直接圈画）' : '圈画'}
+            aria-label={drawing ? '完成圈画' : '圈画'}
+            aria-pressed={drawing}
+            onClick={toggleDrawing}
+          >
+            {drawing ? <Check /> : <PencilLine />}
+            <span>{drawing ? '完成' : '圈画'}</span>
+          </button>
+        )}
+        {!separate && mode === 'split' && (
+          <button className="iconBtn expand-question" aria-label="题目全屏" title="题目全屏"
+            onClick={() => changeLayout('question')}>
+            <Maximize2 />
+          </button>
+        )}
+      </div>
+      {questionExpanded && sideTabs}
+    </header>
+    <div className="question-scroll" ref={sheet}>
+      <div className="question-zoom-frame">
+        <div className="question-zoom-plane" data-zoom="1">
+          <Ink
+            ref={questionRef}
+            layer="question"
+            onReplay={setQuestionReplay}
+            toolbarSlot={inkSlot}
+            active={drawing}
+            {...inkProps}
+          >
+            <div className={'question-body' + (!readOnly ? ' working' : '')}>
+              <div className="stem">
+                <Content text={!separate && numbered ? parts[0] : q.prompt} />
+              </div>
+              <div className={!separate && split ? 'split' : 'stack'}>
+                {!!q.blocks?.length && (
+                  <div className="illustration">
+                    <Content
+                      blocks={q.blocks}
+                      values={state.values}
+                      onChange={readOnly ? undefined : (values) => update({ values })}
+                    />
+                  </div>
+                )}
+                {separate ? Answer === Choices && <Choices q={q} value={state.answer} readOnly /> : answer}
+              </div>
+            </div>
+          </Ink>
+        </div>
+      </div>
+      {!separate && feedback}
+    </div>
+  </>
+  const footer = (
+    <footer className="exercise-footer">
+      <button
+        className="btn previous"
+        aria-label="上一题"
+        disabled={!position}
+        onClick={() => open(position - 1)}
+      >
+        <ChevronLeft />
+        <span>上一题</span>
+      </button>
+      {!result && progress && (
+        <button className="quiet skip" disabled={asking} onClick={() => setModal('skip')}>
+          还不会
+        </button>
+      )}
+      {worksheet && !last && !pendingGrade && (
+        <button
+          className="quiet skip worksheet-action"
+          title={generation.error || (generation.missing ? '已就绪 ' + items.length + ' / ' + config.count + ' 题' : worksheetEnd)}
+          onClick={() => setModal('sheet')}
+        >
+          {generation.error ? <span className="review">已中断</span> : generation.missing ? '出题中' : worksheetEnd}
+        </button>
+      )}
+      {!readOnly && !progress && !worksheet && !last && (
+        <button className="quiet skip" aria-label="跳过此题" onClick={next}>
+          跳过
+        </button>
+      )}
+      {!readOnly && (
+        <label className="uncertain ml" title={worksheet ? '在整卷报告里标记这道题' : '答对也停下来查看解析，并记为待巩固'}>
+          <input
+            type="checkbox"
+            checked={Boolean(state.uncertain)}
+            onChange={(e) => update({ uncertain: e.target.checked })}
+          />
+          不确定
+        </label>
+      )}
+      <button
+        className={'btn primary submit' + (readOnly ? ' ml' : '')}
+        onClick={onPrimary}
+        aria-keyshortcuts={(plainEnter ? 'Enter ' : '') + primaryAriaShortcut}
+        title={
+          actionLabel +
+          '（' +
+          primaryShortcut +
+          '）' +
+          (!readOnly && q.mode === 'blanks' ? '，Enter 换空，最后一空' + actionLabel : '')
+        }
+      >
+        {progressLabel ? <AIActivity>{progressLabel}</AIActivity> : <>
+          {operation === 'complete' ? '已完成' : busy ? '请稍候…' : actionLabel}
+          <kbd aria-hidden="true">
+            {!plainEnter && primaryModifier}
+            <CornerDownLeft />
+          </kbd>
+          <ArrowRight className="next-arrow" />
+        </>}
+      </button>
+    </footer>
+  )
+  const tutor = (
+    <Tutor bottom={chatPanel} separate={separate} notes={notes} insert={insert} pin={source => {
+      notes.toggle(source)
+      if (notes.pin?.source !== source) openTab('draft')
+    }} order={order} showOriginal={showOriginal}
+      {...{ item, scene, send, busy, attach, setAttach, openBoard, composer, region }}
+      clearRegion={() => chooseRegion(null)}
+      active={chatVisible}
+      sending={asking}
+      inputRef={tutorInput}
+    />
+  )
+  const draftPaper = (
+    <Ink
+      layer="draft"
+      notes={notes}
+      drawings={draft.drawings}
+      annotations={result?.annotations}
+      work={result?.work}
+      result={result}
+      chat={item.chat}
+      timeline={item.timeline}
+      onAsk={askFromDraft}
+      itemId={item.id}
+      onAskRegion={askFromDraft}
+      onCard={image => {
+        setCardCrop(image)
+        setModal('regionCard')
+      }}
+      ref={draftRef}
+      active={draftVisible}
+      {...inkProps}
+      events={draft.ready ? events : []}
+    />
+  )
   return (
     <>
       <span className="practice-announcement" role="status" aria-atomic="true">
@@ -1351,6 +1670,20 @@ export function Practice({
               <Pause size={15} fill="currentColor" />
             </button>
           )}
+          {separate && ['draft', 'chat'].map(name => (
+            <button key={name} className="quiet settings" aria-pressed={desk[name]}
+              aria-label={name === 'draft' ? '草稿纸' : 'AI 助教'}
+              title={name === 'draft' ? '草稿纸' : 'AI 助教'}
+              onClick={() => setDesk(prev => ({ ...prev, [name]: !prev[name], front: name }))}>
+              {name === 'draft' ? <NotebookPen /> : <Sparkles />}
+              <span>{name === 'draft' ? '草稿纸' : 'AI 助教'}</span>
+            </button>
+          ))}
+          <button className="quiet settings split-settings"
+            aria-label={separate ? '题下作答' : '独立答题卡'} title={separate ? '切回题下作答' : '独立答题卡'}
+            onClick={() => changeLayout('split', separate ? 'inline' : 'separate')}>
+            <FileText /><span>{separate ? '题下作答' : '独立答题卡'}</span>
+          </button>
           <button className="quiet settings split-settings" aria-label="分栏方向" aria-haspopup="dialog"
             title="分栏方向" onClick={() => setModal('panes')}>
             {wide ? <Columns3 /> : stacked ? <Rows2 /> : <Columns2 />}
@@ -1371,244 +1704,33 @@ export function Practice({
           </button>
         </div>
       </div>
-      <div className={'workspace' + (questionExpanded ? ' question-expanded' : mobileSide ? ' mobile-side' : '')}
+      {separate ? (
+        <PracticeDesk state={desk} setState={setDesk} setFront={raiseDesk} stacked={stacked}
+          disabled={busy || !draft.ready} leftHanded={panes.leftHanded}
+          zoom={{ question: paperZoom, answer: cardZoom, chat: chatZoom }}
+          content={{
+            question: <section className="exercise">{paper}</section>,
+            answer: <section className="exercise">
+              <div className="question-scroll" ref={card}>
+                <div className="question-zoom-frame">
+                  <div className="question-zoom-plane" data-zoom="1">
+                    {answer}
+                    {feedback}
+                  </div>
+                </div>
+              </div>
+              {footer}
+            </section>,
+            draft: draftPaper,
+            chat: tutor,
+          }} />
+      ) : <div className={'workspace' + (questionExpanded ? ' question-expanded' : mobileSide ? ' mobile-side' : '')}
         data-triple={triple || undefined} data-left={panes.leftHanded || undefined}
         data-reverse={panes.leftHanded && !stacked && mode === 'split' || undefined}
         data-stacked={stacked && !questionExpanded || undefined} inert={busy || !draft.ready}>
         <section className="exercise" inert={mobileSide || expanded}>
-          <header className="progress-head">
-            <button
-              className="counter"
-              onClick={() => setModal('sheet')}
-              title={progress ? '查看学习路线与连续独立答对题数' : item.references ? '答题卡与出题资料' : '答题卡'}
-              aria-label="答题卡"
-            >
-              {progress ? <Route size={17} /> : <Grid3X3 size={17} />}
-              <strong>{position + 1}</strong>
-              {progress ? (
-                <span className="muted">
-                  {phaseLabels[item.path.phase]}
-                  {latest && !result && (
-                    <span className="path-streak">
-                      {' · 连对 '}
-                      {repairing ? progress.repairStreak + '/' + repairGoal : progress.streak + '/' + mainGoal}
-                    </span>
-                  )}
-                </span>
-              ) : (
-                <span className="muted">/ {config.count}</span>
-              )}
-              <ChevronDown size={14} />
-            </button>
-            <div className="sep" />
-            <span className="kind">{q.kind}</span>
-            {q.level && (
-              <span
-                title={q.level}
-                className={'level ' + (q.level === '进阶' ? 'advanced' : q.level === '基础' ? 'basic' : '')}
-              >
-                <i>
-                  <b />
-                  <b />
-                  <b />
-                </i>
-                <span>{q.level}</span>
-              </span>
-            )}
-            <div className="question-ink-slot" ref={setInkSlot} />
-            <div className="ml row">
-              {!drawing && !questionReplay && (!submitted || result) &&
-                <button className={'quiet correction-toggle' + (item.excluded ? ' review' : item.correction ? ' blue' : '')}
-                  title="题目纠错" aria-label="题目纠错" onClick={correct}>
-                  <MessageSquareWarning /><span>{item.correction?.status === 'open' ? '待处理' : '纠错'}</span>
-                </button>}
-              {!!result?.optionNotes?.length && !questionReplay && (
-                <button
-                  className="quiet option-toggle"
-                  title="选项订正"
-                  aria-label="选项订正"
-                  aria-pressed={showNotes}
-                  onClick={() => setShowNotes(!showNotes)}
-                >
-                  <PencilLine />
-                  <span>订正</span>
-                </button>
-              )}
-              {(!readOnly || state.flag) && (
-                <button
-                  className={'quiet flag-toggle ' + (state.flag ? 'blue' : '')}
-                  title={state.flag ? '已标记' : '标记'}
-                  aria-label="标记"
-                  aria-pressed={Boolean(state.flag)}
-                  onClick={() => update({ flag: !state.flag })}
-                  disabled={readOnly}
-                >
-                  <Bookmark fill={state.flag ? 'currentColor' : 'none'} />
-                  <span>标记</span>
-                </button>
-              )}
-              <QuestionReading
-                session={session}
-                itemId={item.id}
-                sheet={sheet}
-                questionExpanded={questionExpanded}
-                ready={draft.ready}
-                onExcerpt={!readOnly && !asking ? async () => {
-                  try {
-                    if (bridge) await flushNativeInk()
-                    draftRef.current.flush()
-                    setModal('excerpt')
-                  } catch (error) { notify(error.message) }
-                } : undefined}
-                onZoom={setZoom}
-                onResetZoom={resetZoom}
-                visualZoom={visualZoom}
-                notify={notify}
-              />
-              {readOnly ? (
-                <button className="quiet" title="时间线" onClick={() => setModal('timeline')}>
-                  <History />
-                  <span>时间线</span>
-                </button>
-              ) : (
-                <button
-                  className="quiet draw-toggle"
-                  title={drawing ? '完成圈画' : window.learnOSInstantInk ? '展开圈画工具（Apple Pencil 可直接圈画）' : '圈画'}
-                  aria-label={drawing ? '完成圈画' : '圈画'}
-                  aria-pressed={drawing}
-                  onClick={toggleDrawing}
-                >
-                  {drawing ? <Check /> : <PencilLine />}
-                  <span>{drawing ? '完成' : '圈画'}</span>
-                </button>
-              )}
-              {mode === 'split' && (
-                <button className="iconBtn expand-question" aria-label="题目全屏" title="题目全屏"
-                  onClick={() => changeLayout('question')}>
-                  <Maximize2 />
-                </button>
-              )}
-            </div>
-            {questionExpanded && sideTabs}
-          </header>
-          <div className="question-scroll" ref={sheet}>
-            <div className="question-zoom-frame">
-              <div className="question-zoom-plane" data-zoom="1">
-                <Ink
-                  ref={questionRef}
-                  layer="question"
-                  onReplay={setQuestionReplay}
-                  toolbarSlot={inkSlot}
-                  active={drawing}
-                  {...inkProps}
-                >
-                  <div className={'question-body' + (!readOnly ? ' working' : '')}>
-                    <div className="stem">
-                      <Content text={numbered ? parts[0] : q.prompt} />
-                    </div>
-                    <div className={split ? 'split' : 'stack'}>
-                      {!!q.blocks?.length && (
-                        <div className="illustration">
-                          <Content
-                            blocks={q.blocks}
-                            values={state.values}
-                            onChange={readOnly ? undefined : (values) => update({ values })}
-                          />
-                        </div>
-                      )}
-                      {answer}
-                    </div>
-                  </div>
-                </Ink>
-              </div>
-            </div>
-            {result && (
-              <Feedback
-                openSetup={openSetup}
-                item={item}
-                session={session}
-                summary={summary}
-                review={() => submit(false)}
-                self={self}
-                retry={retry}
-                correct={correct}
-                editCause={editCause}
-                ready={provider.ready}
-                makeCard={mode => asking ? notify('助教还在回答，请稍后再制卡。') : run(() => setModal(mode))}
-                openBoard={openBoard}
-                openAnnotations={(page) => {
-                  openTab('draft')
-                  draftRef.current.showAnnotations(page)
-                }}
-              />
-            )}
-            {failed && !result && (
-              <button className="link" onClick={() => submit(true)}>
-                改用参考答案核对
-              </button>
-            )}
-          </div>
-          <footer className="exercise-footer">
-            <button
-              className="btn previous"
-              aria-label="上一题"
-              disabled={!position}
-              onClick={() => open(position - 1)}
-            >
-              <ChevronLeft />
-              <span>上一题</span>
-            </button>
-            {!result && progress && (
-              <button className="quiet skip" disabled={asking} onClick={() => setModal('skip')}>
-                还不会
-              </button>
-            )}
-            {worksheet && !last && !pendingGrade && (
-              <button
-                className="quiet skip worksheet-action"
-                title={generation.error || (generation.missing ? '已就绪 ' + items.length + ' / ' + config.count + ' 题' : worksheetEnd)}
-                onClick={() => setModal('sheet')}
-              >
-                {generation.error ? <span className="review">已中断</span> : generation.missing ? '出题中' : worksheetEnd}
-              </button>
-            )}
-            {!readOnly && !progress && !worksheet && !last && (
-              <button className="quiet skip" aria-label="跳过此题" onClick={next}>
-                跳过
-              </button>
-            )}
-            {!readOnly && (
-              <label className="uncertain ml" title={worksheet ? '在整卷报告里标记这道题' : '答对也停下来查看解析，并记为待巩固'}>
-                <input
-                  type="checkbox"
-                  checked={Boolean(state.uncertain)}
-                  onChange={(e) => update({ uncertain: e.target.checked })}
-                />
-                不确定
-              </label>
-            )}
-            <button
-              className={'btn primary submit' + (readOnly ? ' ml' : '')}
-              onClick={onPrimary}
-              aria-keyshortcuts={(plainEnter ? 'Enter ' : '') + primaryAriaShortcut}
-              title={
-                actionLabel +
-                '（' +
-                primaryShortcut +
-                '）' +
-                (!readOnly && q.mode === 'blanks' ? '，Enter 换空，最后一空' + actionLabel : '')
-              }
-            >
-              {progressLabel ? <AIActivity>{progressLabel}</AIActivity> : <>
-                {operation === 'complete' ? '已完成' : busy ? '请稍候…' : actionLabel}
-                <kbd aria-hidden="true">
-                  {!plainEnter && primaryModifier}
-                  <CornerDownLeft />
-                </kbd>
-                <ArrowRight className="next-arrow" />
-              </>}
-            </button>
-          </footer>
+          {paper}
+          {footer}
         </section>
         <Divider key={[stacked,triple,panes.leftHanded].join('/')} triple={triple} stacked={stacked} panes={panes} setPanes={setPanes} />
         <aside className={'side' + (expanded ? ' expanded' : '')}>
@@ -1624,41 +1746,12 @@ export function Practice({
                 </DraftWindow>
               )}
               <DraftWindow {...windows} name="chat" label="AI 助教" hidden={!chatVisible}>
-                <Tutor notes={notes} insert={insert} pin={source => {
-                  notes.toggle(source)
-                  if (notes.pin?.source !== source) openTab('draft')
-                }} order={order} showOriginal={showOriginal}
-                  {...{ item, scene, send, busy, attach, setAttach, openBoard, composer, region }}
-                  clearRegion={() => chooseRegion(null)}
-                  active={chatVisible}
-                  sending={asking}
-                  inputRef={tutorInput}
-                />
+                {tutor}
               </DraftWindow>
             </div>
             {triple && <Divider inner triple panes={panes} setPanes={setPanes} />}
             <DraftWindow {...windows} name="draft" label="草稿纸" floating={questionExpanded && canFloat} hidden={!draftVisible}>
-              <Ink
-                layer="draft"
-                notes={notes}
-                drawings={draft.drawings}
-                annotations={result?.annotations}
-                work={result?.work}
-                result={result}
-                chat={item.chat}
-                timeline={item.timeline}
-                onAsk={askFromDraft}
-                itemId={item.id}
-                onAskRegion={askFromDraft}
-                onCard={image => {
-                  setCardCrop(image)
-                  setModal('regionCard')
-                }}
-                ref={draftRef}
-                active={draftVisible}
-                {...inkProps}
-                events={draft.ready ? events : []}
-              />
+              {draftPaper}
             </DraftWindow>
           </div>
         </aside>
@@ -1681,7 +1774,7 @@ export function Practice({
             </button>
           )}
         </div>
-      </div>
+      </div>}
       {modal === 'panes' && (
         <SplitSettings panes={panes} hasParts={q.partCount > 1} change={direction => changeLayout('split', direction)}
           close={() => setModal('')} />

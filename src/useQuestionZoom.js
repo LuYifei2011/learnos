@@ -18,10 +18,10 @@ export function useQuestionZoom(sheet, item, mode, graded, enabled) {
   const setZoom = useCallback(value => controls.current?.(value), [])
   const resetZoom = useCallback(() => setZoom(1), [setZoom])
   useLayoutEffect(() => {
+    if (!enabled) return
     const panel = sheet.current
     const plane = panel.querySelector('.question-zoom-plane')
     const frame = plane.parentElement
-    if (!enabled) return
     let pinch, tap, lastTap, timer, scroll
     // WebKit clips the first few pixels of horizontal scroll when only a
     // transform overflows the panel. Reserve both axes in normal layout.

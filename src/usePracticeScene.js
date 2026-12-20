@@ -4,7 +4,7 @@ import { questionZoom } from './questionZoom'
 import { savePracticeLayout } from './practiceScene'
 
 export function usePracticeScene(scene, sheet, ready, {
-  session, tab, mobileSide, expanded, attach, floating, front, questionExpanded, questionFloating, questionFront, panes, stacked,
+  session, tab, mobileSide, expanded, attach, floating, front, questionExpanded, questionFloating, questionFront, panes, stacked, separate,
 }) {
   const { userId, spaceId } = session
   useLayoutEffect(() => {
@@ -28,7 +28,7 @@ export function usePracticeScene(scene, sheet, ready, {
     if (!ready || expanded || (mobileSide && !questionExpanded)) return
     const panel = sheet.current
     const plane = panel.querySelector('.question-zoom-plane')
-    const name = questionExpanded ? 'question' : stacked ? 'stacked' : 'split'
+    const name = separate ? 'paper' : questionExpanded ? 'question' : stacked ? 'stacked' : 'split'
     const positions = reading.current ??= { ...scene?.reading }
     // On the first visit to a layout, carry over the other view's progress.
     // Older iPad bookmarks only recorded an absolute scrollTop.
@@ -73,7 +73,7 @@ export function usePracticeScene(scene, sheet, ready, {
       panel.removeEventListener('scroll', remember)
       panel.removeEventListener('question-zoom-change', unzoom)
     }
-  }, [scene, ready, sheet, expanded, mobileSide, questionExpanded, stacked])
+  }, [scene, ready, sheet, expanded, mobileSide, questionExpanded, stacked, separate])
 }
 
 export function useTutorDraft(scene, sending) {

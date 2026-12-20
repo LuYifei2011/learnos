@@ -45,13 +45,19 @@ export function SplitSettings({ panes, change, close, hasParts }) {
   return (
     <Modal title="分栏方向" onClose={close}>
       <div className="stack">
+        <div className="segment">
+          <button aria-pressed={!panes.separate} className={!panes.separate ? 'current' : ''}
+            onClick={() => change('inline')}>题下作答</button>
+          <button aria-pressed={!!panes.separate} className={panes.separate ? 'current' : ''}
+            onClick={() => change('separate')}>独立答题卡</button>
+        </div>
         <div className="segment split-options">
           {[
             ['auto', RotateCw, '自动'],
             ['columns', Columns2, '左右分栏'],
             ['rows', Rows2, '上下分栏'],
             ['triple', Columns3, '三栏'],
-          ].map(([value, Icon, label]) => (
+          ].filter(([value]) => !panes.separate || value !== 'triple').map(([value, Icon, label]) => (
             <button key={value} type="button" className={panes.direction === value ? 'current' : ''}
               aria-pressed={panes.direction === value} onClick={() => change(value)}>
               <Icon size={21} />{label}
@@ -60,7 +66,7 @@ export function SplitSettings({ panes, change, close, hasParts }) {
         </div>
         <label className="row">
           <input type="checkbox" checked={!!panes.leftHanded} onChange={() => change('hand')} />
-          左手模式 · 草稿靠左，常用工具靠左
+          {panes.separate ? '左手模式 · 常用工具靠左' : '左手模式 · 草稿靠左，常用工具靠左'}
         </label>
         {hasParts && (
           <label className="row">
@@ -69,9 +75,14 @@ export function SplitSettings({ panes, change, close, hasParts }) {
           </label>
         )}
         <small className="muted">
-          自动模式下，竖屏上下分栏，横屏左右分栏。三栏同时显示题目、草稿和助教，窗口宽度不足 1060 像素时暂用双栏。
+          自动模式下，竖屏上下分栏，横屏左右分栏。
+          {panes.separate ? '各面板标题栏可交换位置或切换浮窗。拖动浮窗标题移动，拖动边缘调整大小。' :
+            '三栏同时显示题目、草稿和助教，窗口宽度不足 1060 像素时暂用双栏。'}
           拖动分隔线调整比例，双击恢复默认。
         </small>
+        {panes.separate && <button type="button" className="btn" onClick={() => change('resetDesk')}>
+          恢复试卷与答题卡双栏
+        </button>}
       </div>
     </Modal>
   )
@@ -79,7 +90,7 @@ export function SplitSettings({ panes, change, close, hasParts }) {
 
 // Reflect the actual divider position, including each pane's minimum usable
 // size. Keep the user's preferred ratio when a smaller window clamps it.
-export function Divider({ stacked, panes, setPanes, triple, inner = false }) {
+export function Divider({ stacked, panes, setPanes, triple, inner = false, desk = false }) {
   const ref = useRef()
   const drag = useRef()
   const lastTap = useRef()
@@ -87,13 +98,14 @@ export function Divider({ stacked, panes, setPanes, triple, inner = false }) {
   const [moving, setMoving] = useState(null)
   const axis = inner ? 'paper' : triple ? 'question' : stacked ? 'rows' : 'columns'
   const reverse = !stacked && !inner && panes.leftHanded
-  const initial = inner ? 55 : triple ? 38 : stacked ? 50 : 58
+  const initial = desk ? 50 : inner ? 55 : triple ? 38 : stacked ? 50 : 58
   const size = stacked ? 'height' : 'width'
   const start = stacked ? 'top' : 'left'
   const point = stacked ? 'clientY' : 'clientX'
   const label = stacked ? '高度' : '宽度'
-  const min = span ? Math.max(triple ? 20 : 32, Math.ceil((stacked ? 200 : inner ? 310 : 320) * 100 / span)) : 20
-  const max = span ? Math.min(triple ? (inner ? 80 : 70) : 68,
+  const cramped = desk && stacked && span < 450
+  const min = cramped ? 32 : span ? Math.max(triple ? 20 : 32, Math.ceil((stacked ? 200 : inner ? 310 : 320) * 100 / span)) : 20
+  const max = cramped ? 68 : span ? Math.min(triple ? (inner ? 80 : 70) : 68,
     100 - Math.ceil((stacked ? 221 : inner ? 291 : triple ? 621 : 301) * 100 / span)) : 80
   const clamp = value => Math.max(min, Math.min(max, Math.round(value)))
   const ratio = clamp(moving ?? panes[axis] ?? initial)
@@ -141,9 +153,9 @@ export function Divider({ stacked, panes, setPanes, triple, inner = false }) {
   }
   return (
     <div className="divider" ref={ref} role="separator" tabIndex={0}
-      aria-label={inner ? '调整草稿纸与助教宽度' : '调整题目与草稿纸' + label}
+      aria-label={desk ? '调整分栏' + label : inner ? '调整草稿纸与助教宽度' : '调整题目与草稿纸' + label}
       aria-valuenow={ratio} aria-valuemin={min} aria-valuemax={max}
-      aria-valuetext={(inner ? '草稿纸占' : '题目占') + label + '的 ' + ratio + '%'}
+      aria-valuetext={(desk ? '第一栏占' : inner ? '草稿纸占' : '题目占') + label + '的 ' + ratio + '%'}
       aria-orientation={stacked ? 'horizontal' : 'vertical'}
       title={'拖动调整' + label + '，双击或按回车恢复'}
       onPointerDown={e => {

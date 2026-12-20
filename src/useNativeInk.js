@@ -61,7 +61,7 @@ function track(board, tools, current, post, fail, onVisibility) {
     // The same draft board moves between the split, full screen and a
     // floating panel without unmounting or losing PencilKit's undo stack.
     const owner = board.closest('.draft-window')
-    const container = owner || panel
+    const container = panel || owner
     const clip = hidden ? [0, 0, 0, 0] : container ? rect(container) : [0, 0, width, height]
     if (!hidden && dialog) {
       const top = dialog.querySelector('.modal-head').getBoundingClientRect().bottom - offsetTop
@@ -78,7 +78,8 @@ function track(board, tools, current, post, fail, onVisibility) {
       // All floating panels cover the main board and handwritten blanks.
       // The floating draft itself is occluded only by a panel above it.
       const panes = [...workspace.querySelectorAll('.draft-window:not([hidden])')]
-      const above = owner ? panes.filter(p => p !== owner && p.classList.contains('front')) : panes
+      const above = owner ? panes.filter(p => p !== owner && !owner.classList.contains('front') &&
+        (p.classList.contains('front') || owner.compareDocumentPosition(p) & Node.DOCUMENT_POSITION_FOLLOWING)) : panes
       if (above.length) {
         update.windows = above.map(rect)
         if (owner) update.raiseOnTouch = true
@@ -256,7 +257,7 @@ export function useNativeInk({ native, enabled, board, content, layer, page, log
           if (!closed && scale > 0 && [x,y,scale].every(Number.isFinite))
             setReferenceView({ key, left: x + paper.left, top: y + paper.top, scale })
         },
-        raise: () => node.closest('.draft-window.window-draft:not([hidden])')?.dispatchEvent(new Event('draft-window-focus')),
+        raise: () => node.closest('.draft-window:not([hidden])')?.dispatchEvent(new Event('draft-window-focus')),
         tap: ([x, y]) => question && content.current && tapQuestion(content.current, x, y, req),
         scroll: dy => node.closest('.question-scroll')?.scrollBy(0, dy),
         gesture: detail => {

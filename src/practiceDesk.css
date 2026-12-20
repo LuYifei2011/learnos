@@ -1,0 +1,77 @@
+.workspace.practice-desk {
+  position: relative;
+  isolation: isolate;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  background: var(--bg);
+}
+.practice-desk[data-columns] {
+  grid-template-columns: var(--left, 50%) 1px minmax(0, 1fr);
+}
+.practice-desk[data-rows] {
+  grid-template-rows: var(--top, 50%) 1px minmax(0, 1fr);
+}
+.practice-desk > .divider[aria-orientation="vertical"] { grid-area: 1 / 2 / -1 / 3; }
+.practice-desk > .divider[aria-orientation="horizontal"] { grid-area: 2 / 1 / 3 / -1; }
+.practice-desk[data-three="columns"] > .divider[aria-orientation="horizontal"] { grid-column-start: 3; }
+.practice-desk[data-three="rows"] > .divider[aria-orientation="vertical"] { grid-row-start: 3; }
+.practice-desk > .desk-dock:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--surface);
+  overflow: hidden;
+}
+.practice-desk > .draft-window:not([hidden]) {
+  z-index: 5;
+  width: min(100%, var(--window-width, clamp(340px, 40vw, 560px)));
+  height: min(100%, var(--window-height, clamp(340px, 64dvh, 630px)));
+  max-height: 100%;
+}
+.practice-desk > .draft-window.front { z-index: 6; }
+.practice-desk .exercise, .practice-desk .ink-draft { flex: 1; min-height: 0; }
+.practice-desk .ink-draft { height: auto; }
+.practice-desk .window-bar {
+  flex: none;
+  gap: 2px;
+  min-height: 39px;
+  padding-inline: 8px;
+  font-size: var(--type-14);
+  white-space: nowrap;
+}
+.practice-desk .window-bar strong { margin-right: auto; padding-left: 6px; }
+.practice-desk .window-bar button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 34px;
+  padding: 0 7px;
+  border-radius: 7px;
+}
+.practice-desk .window-bar .window-grip { justify-content: start; gap: 5px; }
+.practice-desk .window-bar button:hover { background: var(--tint); }
+.practice-desk .window-bar svg { width: 17px; height: 17px; }
+.desk-zoom { display: flex; font-size: var(--type-13); color: var(--secondary); }
+.practice-desk .window-bar .desk-zoom button { padding-inline: 5px; min-width: 28px; }
+.practice-desk .question-scroll, .practice-desk .chat-scroll { overscroll-behavior: contain; }
+.practice-desk .chat-scroll .question-zoom-frame { flex: none; margin: auto 0; }
+/* Separate the two handles where four panels meet. */
+.practice-desk[data-columns][data-rows]:not([data-three]) > .divider[aria-orientation="vertical"] {
+  align-content: start;
+}
+.practice-desk[data-columns][data-rows]:not([data-three]) > .divider[aria-orientation="vertical"]::after {
+  position: absolute;
+  top: 24%;
+}
+.practice-desk[data-columns][data-rows]:not([data-three]) > .divider[aria-orientation="vertical"] > span {
+  top: calc(24% - 16px);
+}
+.practice-desk > .draft-window > .exercise {
+  margin: 0 10px 10px;
+  --pane-bottom: 0px;
+}
+@media (min-width: 46.25em) and (max-width: 65em) {
+  .shell:has(.practice-desk) .study-tools { gap: 5px; }
+  .shell:has(.practice-desk) .study-tools .settings:not([aria-pressed]) span,
+  .shell:has(.practice-desk) .study-tools .save span { display: none; }
+}

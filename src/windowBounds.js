@@ -1,5 +1,6 @@
 export const windowMinimum = {
   question: { width: 260, height: 110 },
+  answer: { width: 310, height: 260 },
   chat: { width: 310, height: 260 },
   draft: { width: 350, height: 280 },
 }

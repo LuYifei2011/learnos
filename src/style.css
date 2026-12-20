@@ -928,17 +928,17 @@ body:has(.exercise-footer, .history-selection) .toast {
 .divider:is(:hover, :active, :focus-visible):after {
   background: var(--blue);
 }
-[data-stacked] .divider {
+.divider[aria-orientation="horizontal"] {
   cursor: row-resize;
 }
-[data-stacked] .divider:before {
+.divider[aria-orientation="horizontal"]:before {
   inset: -6px 0;
 }
-[data-stacked] .divider > span {
+.divider[aria-orientation="horizontal"] > span {
   width: 72px;
   height: 32px;
 }
-[data-stacked] .divider:after {
+.divider[aria-orientation="horizontal"]:after {
   width: 34px;
   height: 3px;
 }

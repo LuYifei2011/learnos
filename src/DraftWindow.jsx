@@ -8,16 +8,16 @@ const moved = () => document.dispatchEvent(new Event('draft-window-move'))
 
 // Keep the same chat subtree mounted when switching layouts. Coordinates are
 // fractions of free travel so the handle stays reachable after rotation.
-export function DraftWindow({ name, label, hidden, floating, front, setFront, state, setState, children }) {
+export function DraftWindow({ name, label, hidden, floating, front, setFront, state, setState, children, desk }) {
   const panel = useRef(null)
   const drag = useRef(null)
   const tap = useRef(null)
-  const minimum = windowMinimum[name]
+  const minimum = desk && name === 'question' ? windowMinimum.answer : windowMinimum[name]
   const size = state.sizes?.[name]
   // Keep the first lines of the question readable when opening the draft.
   const position = state.positions[name] ?? {
     x: name === 'question' || (name === 'chat' && 'draft' in state) ? 0 : 1,
-    y: name === 'question' ? 0 : 1,
+    y: name === 'question' || name === 'answer' ? 0 : 1,
   }
   function place({ x, y }, dimensions) {
     const { style } = panel.current
@@ -113,21 +113,22 @@ export function DraftWindow({ name, label, hidden, floating, front, setFront, st
   const pointer = { onPointerDown: grab, onPointerMove: move, onPointerUp: drop, onLostPointerCapture: drop }
   return (
     <section ref={panel} aria-label={label} hidden={hidden}
-      className={floating ? 'draft-window window-' + name + (front === name ? ' front' : '') : 'side-content'}
-      style={floating ? { minWidth: `min(100%, ${minimum.width}px)`, minHeight: `min(100%, ${minimum.height}px)` } : undefined}
+      className={floating ? 'draft-window window-' + name + (front === name ? ' front' : '') : desk ? 'desk-dock' : 'side-content'}
+      style={floating ? { minWidth: `min(100%, ${minimum.width}px)`, minHeight: `min(100%, ${minimum.height}px)` } : desk?.style}
       onPointerDownCapture={floating ? () => setFront(name) : undefined}
       onFocusCapture={floating ? () => setFront(name) : undefined}
     >
-      {floating && (
+      {(floating || desk) && (
         <div className="window-bar">
-          <button className="window-grip" aria-label={'移动' + label + '浮窗'} title="拖动或用方向键移动，双击恢复默认大小"
+          {floating ? <button className="window-grip" aria-label={'移动' + label + '浮窗'} title="拖动或用方向键移动，双击恢复默认大小"
             {...pointer} onDoubleClick={reset} onKeyDown={nudge}>
             <GripHorizontal size={18} />{label}
-          </button>
-          <button className="iconBtn" aria-label={'收起' + label + '浮窗'}
+          </button> : <strong>{label}</strong>}
+          {desk?.controls}
+          {!desk && <button className="iconBtn" aria-label={'收起' + label + '浮窗'}
             onClick={() => setState(previous => ({ ...previous, [name]: false }))}>
             <Minus size={18} />
-          </button>
+          </button>}
         </div>
       )}
       {children}

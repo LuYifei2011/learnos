@@ -53,10 +53,10 @@ export async function restorePracticeScene(saved, sessions, api) {
   return { ...view, recoveringDraft }
 }
 
-function floatingState(value, panel) {
+function floatingState(value, panel, names = [panel, 'chat']) {
   const positions = {}
   const sizes = {}
-  for (const name of [panel, 'chat']) {
+  for (const name of names) {
     const point = value?.positions?.[name]
     if (Number.isFinite(point?.x) && Number.isFinite(point?.y)) {
       const clamp = (n) => Math.max(0, Math.min(1, n))
@@ -69,6 +69,24 @@ function floatingState(value, panel) {
   }
   const visible = typeof value?.[panel] === 'boolean' ? value[panel] : panel === 'question'
   return { [panel]: visible, chat: value?.chat === true, positions, ...(Object.keys(sizes).length && { sizes }) }
+}
+
+export const deskNames = ['question', 'answer', 'draft', 'chat']
+
+export function deskLayout(saved) {
+  const list = (value, fallback) => Array.isArray(value)
+    ? [...new Set(value.filter(n => deskNames.includes(n)))] : fallback
+  const order = list(saved?.order, [])
+  const detached = list(saved?.detached, ['draft', 'chat'])
+  const { positions, sizes } = floatingState(saved, 'draft', deskNames)
+  return {
+    order: order.length === deskNames.length ? order : [...deskNames],
+    detached, positions, sizes,
+    front: detached.includes(saved?.front) ? saved.front : detached.at(-1),
+    draft: saved?.draft === true, chat: saved?.chat === true,
+    columns: Number.isInteger(saved?.columns) && saved.columns >= 32 && saved.columns <= 68 ? saved.columns : 50,
+    rows: Number.isInteger(saved?.rows) && saved.rows >= 32 && saved.rows <= 68 ? saved.rows : 50,
+  }
 }
 
 // This preference survives leaving a question. Keep it separate from the
@@ -87,6 +105,8 @@ function splitPanes(saved) {
   return {
     ...(saved?.leftHanded === true && { leftHanded: true }),
     ...(saved?.pairParts === true && { pairParts: true }),
+    ...(saved?.separate === true && { separate: true }),
+    ...(saved?.desk && { desk: deskLayout(saved.desk) }),
     ...(Number.isInteger(saved?.question) && saved.question >= 20 && saved.question <= 70 && { question: saved.question }),
     ...(Number.isInteger(saved?.paper) && saved.paper >= 20 && saved.paper <= 80 && { paper: saved.paper }),
     direction: ['columns', 'rows', 'triple'].includes(saved?.direction) ? saved.direction : 'auto',
@@ -151,6 +171,7 @@ export function practiceScene(session, item) {
       ? { latest: saved.chat.latest, top: Math.max(0, saved.chat.top) } : undefined,
     scrollTop: Number.isFinite(saved.scrollTop) ? Math.max(0, saved.scrollTop) : 0,
     reading: {
+      ...(saved.reading?.paper && { paper: readingPosition(saved.reading.paper) }),
       split: readingPosition(saved.reading?.split),
       question: readingPosition(saved.reading?.question),
       ...(saved.reading?.stacked && { stacked: readingPosition(saved.reading.stacked) }),

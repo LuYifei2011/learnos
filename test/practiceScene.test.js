@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { setup, withBank } from '../fixtures/server.js'
 import {
-  clearPracticeScene, initialPracticeLayout, practiceScene, readPracticeScene, restorePracticeScene, savePracticeLayout,
+  clearPracticeScene, deskLayout, initialPracticeLayout, practiceScene, readPracticeScene, restorePracticeScene, savePracticeLayout,
 } from '../src/practiceScene.js'
 
 test('a cold launch resumes the same opened item even if the server cursor moved, without generating a new one', async t => {
@@ -117,6 +117,30 @@ test('split preferences migrate the old width and keep both directions scoped to
   assert.deepEqual(initialPracticeLayout({ ...session, spaceId: 'class' }).panes, layout.panes)
   const invalid = { panes: { direction: 'obsolete', columns: 41, rows: 102 } }
   assert.deepEqual(initialPracticeLayout(session, invalid).panes, { direction: 'auto', columns: 41, rows: 50 })
+})
+
+test('detached answer sheets restore the four independent panels and reject broken window preferences', t => {
+  deviceStorage(t)
+  const session = { userId: 'me', spaceId: 'home' }
+  const layout = initialPracticeLayout(session)
+  assert.ok(!layout.panes.separate)
+  const desk = {
+    ...deskLayout(), order: ['answer', 'question', 'chat', 'draft'], columns: 46, rows: 53,
+    detached: ['answer', 'question'], front: 'answer', draft: true, chat: true,
+    positions: { answer: { x: .1, y: .8 }, question: { x: .9, y: .05 } },
+    sizes: { answer: { width: 560, height: 510 }, question: { width: 480, height: 290 } },
+  }
+  const panes = { ...layout.panes, separate: true, desk }
+  savePracticeLayout(session, { ...layout, panes })
+  assert.deepEqual(initialPracticeLayout(session).panes, panes)
+  assert.deepEqual(initialPracticeLayout({ ...session, spaceId: 'other' }).panes, layout.panes)
+  const invalid = deskLayout({ order: ['draft', 'draft'], detached: ['other', 'chat', 'chat'], columns: 250,
+    positions: { answer: { x: 3, y: -1 } }, sizes: { answer: { width: 0, height: -1 } } })
+  assert.deepEqual(invalid.order, ['question', 'answer', 'draft', 'chat'])
+  assert.deepEqual(invalid.detached, ['chat'])
+  assert.equal(invalid.columns, 50)
+  assert.deepEqual(invalid.positions.answer, { x: 1, y: 0 })
+  assert.equal(invalid.sizes, undefined)
 })
 
 test('an old bookmark opens its own panel without replacing the next exercise with a full-screen tutor', t => {
