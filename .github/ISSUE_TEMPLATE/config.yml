@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 私下报告安全或隐私问题
+    url: https://github.com/LuYifei2011/learnos/security/advisories/new
+    about: 涉及账号、凭据或他人学习数据的问题，请私下报告。

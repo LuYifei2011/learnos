@@ -1,0 +1,9 @@
+LearnOS for iPad
+Copyright 2026 Lu Yifei and LearnOS contributors
+
+The native client, Xcode project and native tests in this directory are
+licensed under the Apache License, Version 2.0. A copy is provided in
+../LICENSES/Apache-2.0.txt and at https://www.apache.org/licenses/LICENSE-2.0
+
+The LearnOS web application loaded from the selected site is licensed
+separately. See ../LICENSING.md and ../TRADEMARK.md.

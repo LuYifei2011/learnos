@@ -5,9 +5,10 @@ services:
     pull_policy: never
     restart: unless-stopped
     environment:
-      LEARNOS_SELF_HOSTED_ORIGIN: ${LEARNOS_SELF_HOSTED_ORIGIN:-http://${LEARNOS_BIND_IP:-192.168.2.2}:${LEARNOS_PORT:-8360}}
+      PUBLIC_URL: ${PUBLIC_URL:-}
+      LEARNOS_SELF_HOSTED_ORIGIN: ${LEARNOS_SELF_HOSTED_ORIGIN:-http://${LEARNOS_BIND_IP:-127.0.0.1}:${LEARNOS_PORT:-8360}}
     ports:
-      - "${LEARNOS_BIND_IP:-192.168.2.2}:${LEARNOS_PORT:-8360}:3000"
+      - "${LEARNOS_BIND_IP:-127.0.0.1}:${LEARNOS_PORT:-8360}:3000"
     volumes:
       - data:/app/data
 

@@ -9,6 +9,7 @@ import { Monitor, Sun, Moon, MoonStar } from 'lucide-react'
 import { useDark, setTheme, useThemeSetting } from './theme'
 import {
   BookOpen,
+  Info,
   ChartNoAxesCombined,
   ChevronDown,
   UserRound,
@@ -505,6 +506,10 @@ function App() {
                   AI 设置
                 </button>
                 {serverSettings}
+                <button onClick={() => run(() => setModal('about'))} aria-haspopup="dialog">
+                  <Info />
+                  关于与源代码
+                </button>
                 {!user.guest && (
                   <button onClick={() => run(async () => boot(await api('/logout', {})))}>
                     <LogOut />
@@ -604,6 +609,21 @@ function App() {
           />
         )}
       </main>
+      {modal === 'about' && (
+        <Modal title="关于 LearnOS" onClose={() => setModal('')}>
+          <div className="stack">
+            <p>© 2026 Lu Yifei 及贡献者。LearnOS 核心软件采用 GNU AGPL 第 3 版许可，允许按许可条款修改和再分发，不提供任何担保。</p>
+            {__LEARNOS_SOURCE_URL__
+              ? <a href={__LEARNOS_SOURCE_URL__} target="_blank" rel="noreferrer">获取当前版本源代码</a>
+              : <p className="muted">此站点尚未配置源码下载地址。可向站点维护者索取当前版本源码。</p>}
+            <div className="row wrap">
+              <a href="/LICENSE.txt" target="_blank" rel="noreferrer">AGPL-3.0 全文</a>
+              <a href="/THIRD_PARTY_NOTICES.txt" target="_blank" rel="noreferrer">第三方许可</a>
+              <a href="/PRIVACY.txt" target="_blank" rel="noreferrer">数据与隐私</a>
+            </div>
+          </div>
+        </Modal>
+      )}
       {modal === 'space' && (
         <SpaceManagement {...{ user, space, notify, register }} personalId={account.spaces.find(s => s.personal).id}
           refresh={async id => load(page, id, await api('/me'))} onClose={() => setModal('')} />

@@ -15,3 +15,12 @@
 !docs/
 !docs/examples/
 !docs/examples/roadmap.json
+!LICENSE
+!LICENSES/
+!LICENSES/**
+!THIRD_PARTY_NOTICES.md
+!LICENSING.md
+!TRADEMARK.md
+!PRIVACY.md
+!scripts/
+!scripts/notices.mjs

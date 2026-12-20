@@ -13,6 +13,7 @@ const platform = 'linux/amd64'
 const imageLine = /^( +image:[ \t]+)(local\/learnos:[\w.-]+)(?=[ \t]*(?:#.*)?\r?$)/gm
 
 function serviceUrl(value, name) {
+  if (!value) throw new Error(`请在 .env.deploy.local 设置 ${name}。`)
   const url = new URL(value)
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
     throw new Error(`${name} 必须是 HTTP(S) 根地址，可包含反向代理路径。`)
@@ -44,8 +45,8 @@ async function deploy(mode) {
   const cleanupOnly = mode === '--cleanup-only'
   const reference = process.env.PORTAINER_TOKEN_REF
   if (!reference?.startsWith('op://')) throw new Error('请在 .env.deploy.local 设置 PORTAINER_TOKEN_REF。')
-  const portainer = serviceUrl(process.env.PORTAINER_URL ?? 'http://192.168.2.2:8181/portainer', 'PORTAINER_URL')
-  const site = serviceUrl(process.env.LEARNOS_NAS_URL ?? 'http://192.168.2.2:8360', 'LEARNOS_NAS_URL')
+  const portainer = serviceUrl(process.env.PORTAINER_URL, 'PORTAINER_URL')
+  const site = serviceUrl(process.env.LEARNOS_NAS_URL, 'LEARNOS_NAS_URL')
   const keychain = process.platform === 'darwin'
   const service = 'LearnOS.Portainer'
   const account = createHash('sha256').update(JSON.stringify([portainer, reference])).digest('hex')

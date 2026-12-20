@@ -1,8 +1,14 @@
 # LearnOS
 
-面向个人与共享知识空间的学习平台。React + Vite 前端、Express 服务端、SQLite 数据库。使用 Node.js 24 或更高版本。
+LearnOS 是可自托管的学习平台。在个人或共享知识库中整理教材，按知识点练习，用 Apple Pencil 作答，结合错题和学习记录安排复习。内置例题可直接试做，AI 功能按需连接 OpenAI。
+
+[下载发布版](https://github.com/LuYifei2011/learnos/releases/latest) · [iPad 客户端](docs/ipad.md) · [资料导入与接口](docs/import.md) · [数据与隐私](PRIVACY.md) · [参与贡献](CONTRIBUTING.md) · [安全反馈](SECURITY.md)
 
 ## 启动
+
+下载发布页中的 `learnos-source.tar.gz` 并解压，或克隆本仓库。进入包含 `package.json` 的项目根目录，选择 Node.js 或 Docker 启动。Web 端基于 React 和 Vite，服务端使用 Express 和 SQLite。
+
+### 使用 Node.js 24 或更高版本
 
 ```sh
 npm ci
@@ -11,6 +17,23 @@ npm start
 ```
 
 打开 [本机学习平台](http://127.0.0.1:3000)。开发时运行 `npm run dev`，接口回归测试运行 `npm test`。构建版包含 PWA，可在 HTTPS 或本机回环地址使用浏览器的安装或添加到主屏幕功能。
+
+### 使用 Docker Compose
+
+首次启动或更新代码时先构建镜像。
+
+```sh
+docker build -t local/learnos:latest .
+docker compose up -d
+```
+
+打开 [Docker 版 LearnOS](http://127.0.0.1:8360)。默认仅监听本机，数据保存在命名卷中。局域网部署时显式设置 `LEARNOS_BIND_IP` 为宿主机的局域网地址，可用 `LEARNOS_PORT` 修改端口。若通过代理访问，请将 `LEARNOS_SELF_HOSTED_ORIGIN` 设为浏览器实际访问的站点根地址，并按[部署说明](#部署与备份)配置反向代理。
+
+## 许可与源码
+
+核心软件采用 [AGPL-3.0-only](LICENSE)，iPad 原生代码和导入接口规范采用 [Apache-2.0](LICENSES/Apache-2.0.txt)，其余原创文档正文采用 [CC BY 4.0](LICENSES/CC-BY-4.0.txt)。请按[授权范围](LICENSING.md)区分代码、示例、[品牌](TRADEMARK.md)和[第三方材料](THIRD_PARTY_NOTICES.md)。软件许可不覆盖用户自行导入的课本、题库或私人学习记录。
+
+打开「账户菜单 → 关于与源代码」查看站点的源码入口、许可和隐私说明。向用户提供服务或分发构建前，请按[发布检查](docs/release.md)配置匹配当前版本的源码地址。默认构建不自动公开源码。
 
 ## 从哪里开始
 
@@ -348,7 +371,7 @@ AI 助手、练习中的 AI 助教和 AI 选题或出题都支持私人附件。
 
 ### 一键更新 NAS
 
-在安装了 Node.js 24、Docker Desktop 和 1Password CLI 的 Mac 上，将 Portainer API 令牌保存在 1Password。在项目根目录建一个 `.env.deploy.local`，填入 `PORTAINER_TOKEN_REF=op://<保险库>/<条目>/<字段>`。此文件由 Git 忽略。脚本默认使用局域网的 Portainer 和 LearnOS 地址，可通过 `PORTAINER_URL`、`LEARNOS_NAS_URL` 覆盖。跨网络使用时，为 Portainer 配置受信任的 HTTPS 地址。
+在安装了 Node.js 24、Docker Desktop 和 1Password CLI 的 Mac 上，将 Portainer API 令牌保存在 1Password。在项目根目录建一个 `.env.deploy.local`，填入 `PORTAINER_TOKEN_REF=op://<保险库>/<条目>/<字段>`。此文件由 Git 忽略。在同一文件中设置 `PORTAINER_URL` 和 `LEARNOS_NAS_URL`，分别填写 Portainer 地址（可含代理路径）与 LearnOS 站点根地址。跨网络使用时，为 Portainer 配置受信任的 HTTPS 地址。
 
 ```sh
 npm run deploy:nas -- --authorize     # 首次授权或令牌更换后刷新钥匙串，不部署
@@ -372,8 +395,8 @@ npm run deploy:nas -- --cleanup-only  # 只清理旧镜像，保留线上版本�
 
 ### 在 Mac 授权，在 iPad 使用 NAS 上的套餐
 
-1. 在 NAS 的 LearnOS 注册或登录自己的 LearnOS 账号。Docker Compose 中的 `LEARNOS_SELF_HOSTED_ORIGIN` 设置为浏览器实际访问的站点根地址，当前为 `http://192.168.2.2:8360`。
-2. 在 Mac 上的 LearnOS 项目目录安装依赖（`npm ci`），运行 `node scripts/authorize-nas.mjs http://192.168.2.2:8360`。看到“授权助手已就绪”后保持终端打开。
+1. 在 NAS 的 LearnOS 注册或登录自己的 LearnOS 账号。Docker Compose 中的 `LEARNOS_SELF_HOSTED_ORIGIN` 设置为浏览器实际访问的站点根地址，例如 `https://learn.example.com`。
+2. 在 Mac 上的 LearnOS 项目目录安装依赖（`npm ci`），运行 `node scripts/authorize-nas.mjs https://learn.example.com`。看到“授权助手已就绪”后保持终端打开。
 3. 在同一台 Mac 的浏览器打开 NAS 站点，选择「头像 → AI 设置 → ChatGPT 套餐 → Continue with ChatGPT」，在 OpenAI 页面选择账号、工作区并同意使用额度。看到「已启用 ChatGPT 套餐」后即可关闭助手。
 4. 在 iPad 打开相同的 NAS 站点，登录同一个 LearnOS 账号。AI 助手、出题、批改共用该账号的套餐设置。撤销授权或授权过期时可在 Mac 重新连接。
 
