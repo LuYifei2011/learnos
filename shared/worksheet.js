@@ -1,5 +1,7 @@
 import { draftBook, historyAt } from './ink.js'
 
+export const maxWorksheetCount = 20
+
 export function hasInk(state, events) {
   const pages = new Map()
   const { order } = draftBook(events)

@@ -105,6 +105,35 @@ test('integrated generation rejects missing links, preserves progress and credit
   assert.equal(second.session.items[0].result.correct, true)
 })
 
+test('automatic planning chooses group sizes without a preset order and still checks scope and limits', async t => {
+  const requests = []
+  let groups = topics.map((topic, i) => ({ topic, count: i === 1 ? 3 : 1, goal: '检验迁移' }))
+  const { user, space, study } = await fixture(t, ({ requirements }) => {
+    requests.push(requirements)
+    return { reply: '练习方案', practice: { plan: groups } }
+  })
+  const plan = patch => user('/planning/' + space, { subject, topics, ...patch })
+  const automatic = await plan({ count: null })
+  assert.equal(requests[0].count, null)
+  assert.equal(requests[0].order, undefined)
+  assert.equal(automatic.config.count, 5)
+  assert.deepEqual(automatic.config.plan.map(g => g.count), [1, 3, 1])
+  await assert.rejects(plan({ count: 5 }), { status: 502 }, 'manual allocation must still match')
+  assert.deepEqual(requests.at(-1).order, [...topics, topics[0], topics[1]])
+  await assert.rejects(plan({ count: 0 }), { status: 400 })
+  await assert.rejects(user(study, { config: { ...automatic.config, count: null } }), { status: 400 })
+  groups[0].count = 25
+  const capped = await plan({})
+  assert.equal(requests.at(-1).count, null)
+  assert.equal(capped.config.count, 20)
+  assert.deepEqual(capped.config.plan.map(g => g.topic), topics)
+  assert.ok(capped.config.plan.every(g => g.count >= 1))
+  assert.notEqual(capped.reply, automatic.reply)
+  groups[0].topic = '无关'
+  await assert.rejects(plan({ count: null }), { status: 502 })
+  assert.deepEqual(await user(study), [])
+})
+
 test('both direct and planned worksheets enforce selected topics and integrated tags across batches', async t => {
   let bad = false
   const { user, space, start } = await fixture(t, ({ requirements, slots }) => {

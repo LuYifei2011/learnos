@@ -30,10 +30,7 @@ export function topicOrder(weights, count) {
   })
 }
 
-// Freeze at creation. Later grades, prefetch and worksheet retries must not
-// silently change the allocation. Ignore any client-supplied order.
-export function prepareMix(db, core, userId, spaceId, config, count = config.count) {
-  if (!config.topics) return
+export function topicWeights(db, core, userId, spaceId, config) {
   const { subject, mix } = config
   const { identity, unique } = topicSelection(core.materials(userId, spaceId), subject)
   const topics = unique(config.topics)
@@ -46,5 +43,13 @@ export function prepareMix(db, core, userId, spaceId, config, count = config.cou
       weights.set(topicKey(node.subject, node.topic), { review: 4, verify: 2, unseen: 1, steady: 1 }[node.status])
     }
   }
-  config.topicOrder = topicOrder(topics.map(t => weights.get(topicKey(subject, identity(t))) || 1), count)
+  return topics.map(t => weights.get(topicKey(subject, identity(t))) || 1)
+}
+
+// Freeze at creation. Later grades, prefetch and worksheet retries must not
+// silently change the allocation. Ignore any client-supplied order.
+export function prepareMix(db, core, userId, spaceId, config) {
+  if (!config.topics) return
+  const weights = topicWeights(db, core, userId, spaceId, config)
+  if (weights) config.topicOrder = topicOrder(weights, config.count)
 }

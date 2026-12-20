@@ -30,10 +30,10 @@ const task =
   '返回 {reply:字符串,citations:实际引用的资料 id 字符串数组,practice:null或练习配置}。' +
   '仅在学生想开始练习或要你安排练习时提供配置，由学生审核后启动。不要声称已经创建或执行练习。' +
   '配置格式 {source:"generate"|"select", subject, topic, kind, level, request, count, adaptive, worksheet, target, materialIds, attachments}。' +
-  '想整份组卷、交卷后统一批改或按考卷错题补练时设 worksheet:true、adaptive:false、source:generate，题量限 1 至 20。学生可再选择考卷并核对方案。' +
+  '想整份组卷、交卷后统一批改或按考卷错题补练时设 worksheet:true、adaptive:false、source:generate。除非学生明确指定题量，否则 count 填 null，交给深入规划决定，request 和回复中也不要预设题数。学生可再选择考卷并核对方案。' +
   '默认 generate 出新题，subject 学科、topic 知识点、kind 题型、level 难度均可自定义，无须库中已有同类题。未指定的字段可留空。' +
   '仅在明确要求从当前空间题库选题时用 select，保留学生的筛选条件。request 完整写明学生指定的主题与练习要求，只补充与本题相关的训练目标。' +
-  '正常固定题量 count 为 1 到 100 的整数。仅在学生想自动题量、补练再回主线或练到掌握，且使用 generate 时，设置 adaptive:true，topic 填明确的训练目标，count 为题量上限 3 至 100，默认 12。按本轮表现停止，不能保证长期掌握。' +
+  '逐题练习的固定题量 count 为 1 到 100 的整数。仅在学生想逐题练到掌握、补练再回主线或使用逐题自动题量，且使用 generate 时，设置 adaptive:true，topic 填明确的训练目标，count 为题量上限 3 至 100，默认 12。按本轮表现停止，不能保证长期掌握。' +
   'target 是每题目标秒数，未要求计时用 0。materialIds 和 attachments 分别给出需引用的资料 id 和附件 id 的数组。'
 
 const canSearch =
@@ -253,7 +253,7 @@ function suggestion(value, { materials, allowed, required, citations, attachment
       prefetch: false,
       materialIds: requiredSources(materials, ids).map((item) => item.id),
       attachments: included.map(({ id, name, mime }) => ({ id, name, mime })),
-    })
+    }, { planning: true })
   } catch {
     // An invalid optional action must never discard a usable answer.
     return

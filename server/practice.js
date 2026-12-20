@@ -12,7 +12,7 @@ import { generationCatalog, roadmap } from './roadmap.js'
 import { diagnosticPlan, linkStudyTask } from './studyPlan.js'
 import { canUseTopicCatalog, catalogLimit } from '../shared/topics.js'
 import { adaptiveProgress, independentSuccess, mainGoal, defaultLimit } from '../shared/adaptive.js'
-import { hasAnswer, hasInk, missingChoice } from '../shared/worksheet.js'
+import { hasAnswer, hasInk, maxWorksheetCount, missingChoice } from '../shared/worksheet.js'
 import { isMistake, retryLimit } from '../shared/study.js'
 import { readAttribution } from '../shared/mistakeCauses.js'
 import { bankExample } from '../shared/bankExample.js'
@@ -39,7 +39,7 @@ function worksheetPlan(plan, count) {
     const { topic, kind = '', level = '', goal = '', count, evidence = [] } = group
     expect(
       [topic, kind, level, goal].every((value) => typeof value === 'string' && value.length <= 4000) &&
-        topic.trim() && Number.isInteger(count) && count > 0 && count <= 20,
+        topic.trim() && Number.isInteger(count) && count > 0 && count <= maxWorksheetCount,
       '每组题目都需要知识点和有效题量'
     )
     expect(Array.isArray(evidence) && evidence.length <= maxExamItems &&
@@ -50,10 +50,12 @@ function worksheetPlan(plan, count) {
   return groups
 }
 
-export function practiceSettings(config = {}) {
+export function practiceSettings(config = {}, { planning = false } = {}) {
   expect(record(config), '请检查练习设置')
   const adaptive = config.adaptive === true
   const worksheet = config.worksheet === true
+  // Only an unconfirmed planning request can leave the total open.
+  const automatic = planning && worksheet && config.count == null && !config.plan
   const {
     subject = '',
     topic = '',
@@ -61,15 +63,13 @@ export function practiceSettings(config = {}) {
     kind = '',
     request = '',
     source = 'bank',
-    count = adaptive ? defaultLimit : 10,
+    count = automatic ? null : adaptive ? defaultLimit : 10,
     target = 0,
   } = config
   expect(
     [subject, topic, level, kind, request].every((t) => typeof t === 'string' && t.length <= 4000) &&
       ['bank', 'select', 'generate'].includes(source) &&
-      Number.isInteger(count) &&
-      count >= 1 &&
-      count <= 100 &&
+      (automatic || (Number.isInteger(count) && count >= 1 && count <= 100)) &&
       Number.isInteger(target) &&
       target >= 0 &&
       target <= 86400,
@@ -80,7 +80,8 @@ export function practiceSettings(config = {}) {
     expect(count >= mainGoal, `自动题量的上限至少为 ${mainGoal} 题`)
   }
   if (worksheet) {
-    expect(source === 'generate' && !adaptive && count <= 20, '整份练习需要 AI 出题，题量为 1 至 20 题')
+    expect(source === 'generate' && !adaptive && (automatic || count <= maxWorksheetCount),
+      '整份练习需要 AI 出题，题量为 1 至 ' + maxWorksheetCount + ' 题')
   }
   const { plan, catalogTopics } = config
   if (catalogTopics != null) {

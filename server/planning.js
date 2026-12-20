@@ -1,5 +1,6 @@
+import { maxWorksheetCount } from '../shared/worksheet.js'
 import { answerAssistant } from './assistant.js'
-import { prepareMix } from './topicMix.js'
+import { topicOrder, topicWeights } from './topicMix.js'
 import { practiceSettings } from './practice.js'
 import { paperFor, planningExams } from './paperFor.js'
 import { checkEvidence, examInstructions, worksheetFiles } from './worksheetSources.js'
@@ -21,7 +22,20 @@ const instructions =
   '按训练顺序排列，每组 topic 是一个简短教材术语，kind 题型，level 难度，goal 简述可核查的能力和命题约束。' +
   '引用考卷时，evidence 填对应 paper.items 的 number 字符串数组，原样复制完整编号。' +
   '没有 paper 时 evidence 留空数组，若能辨认附件题号请在 goal 写清出处。各组 count 为正整数。' +
-  '若 requirements.count 是数字，合计必须相等。若为 null，优先按文字要求定题量，否则建议能覆盖目标的最少题数，整份最多 20 题。'
+  '若 requirements.count 是数字，合计必须相等。若为 null，优先遵守文字中明确指定的题量，否则只安排能验证学习目标的必要题目。' +
+  '合并同类错因并保留对应题号。简单疏漏可用一道变式核验，复杂或反复出错的步骤再分别验证、回测。避免按原题数翻倍或重复考查同一能力。'
+
+// Preserve coverage before repeats when an automatic proposal exceeds the
+// worksheet limit. Keep each group's goals and source numbers together.
+function limitPlan(plan) {
+  if (!Array.isArray(plan) || !plan.every(g => Number.isSafeInteger(g?.count) && g.count > 0)) throw Error()
+  const count = plan.reduce((sum, g) => sum + g.count, 0)
+  if (count <= maxWorksheetCount) return { plan, count }
+  const groups = plan.slice(0, maxWorksheetCount)
+  const counts = groups.map(() => 0)
+  for (const index of topicOrder(groups.map(g => g.count), maxWorksheetCount)) counts[index]++
+  return { plan: groups.map((group, i) => ({ ...group, count: counts[i] })), count: maxWorksheetCount, shortened: true }
+}
 
 export function initPlanning(app, db, core, ai) {
   const path = '/api/planning/:spaceId'
@@ -33,21 +47,28 @@ export function initPlanning(app, db, core, ai) {
   app.post(path, core.auth, async (req, res) => {
     const userId = req.user.id, { spaceId } = req.params
     core.space(userId, spaceId)
-    const decideCount = req.body?.count === null
     const config = practiceSettings({
-      ...req.body, ...(decideCount && { count: 1 }), plan: undefined, worksheet: true, source: 'generate',
-    })
+      ...req.body, plan: undefined, worksheet: true, source: 'generate',
+    }, { planning: true })
     const paper = paperFor(db, core, userId, spaceId, config)
     const { topic, kind, level, count, request, examMode, examExpand } = config
     const subject = config.subject || paper?.items[0].subject || ''
-    const requirements = { subject, topic, kind, level, count: decideCount ? null : count, request, examMode, examExpand }
+    const requirements = { subject, topic, kind, level, count, request, examMode, examExpand }
     let mixTask = ''
     if (config.topics) {
-      prepareMix(db, core, userId, spaceId, config, decideCount ? 20 : count)
+      const weights = topicWeights(db, core, userId, spaceId, config)
       requirements.topics = config.topics
-      requirements.order = config.topicOrder.map(i => config.topics[i])
-      mixTask = '本次限选 requirements.topics。requirements.order 逐题列出主考点，取实际总题量对应的前缀，原样复制考点名，可合并同一主考点并调整顺序，保持各考点题量。' +
-        (config.mix === 'integrated' ? '每题还应实际运用另一个所选考点，在 goal 中说明。' : '')
+      mixTask = '本次限选 requirements.topics，逐字复制考点名。'
+      if (count !== null) {
+        requirements.order = topicOrder(weights, count).map(i => config.topics[i])
+        mixTask += 'requirements.order 逐题列出主考点，可合并同一主考点并调整顺序，保持各考点题量。'
+      } else if (config.mix === 'weak') {
+        requirements.priorities = weights.map(w => w === 4 ? '高' : w === 2 ? '中' : '普通')
+        mixTask += 'priorities 与 topics 一一对应。优先覆盖高优先级考点，再兼顾其他考点。需要补练时向薄弱考点倾斜。'
+      } else {
+        mixTask += '优先覆盖不同考点，尽量均衡，难度和训练价值相当时按所选顺序安排。'
+      }
+      if (config.mix === 'integrated') mixTask += '每题还应实际运用另一个所选考点，在 goal 中说明。'
     }
     if (!Array.isArray(config.materialIds)) throw fail('请检查知识库资料选择。')
     const attached = worksheetFiles(core, userId, config, paper)
@@ -66,7 +87,7 @@ export function initPlanning(app, db, core, ai) {
         throw fail('作答依据已变化，请重新规划。', 409)
     }
     const scope = config.examSources ? examInstructions(config, 'paper.sources') :
-      paper ? '仅围绕 paper.items 出变式，先验证疑点，再回测原考点。每组必须引用对应原题号，不添加卷号，尽量覆盖各错因。' : ''
+      paper ? '仅围绕 paper.items 出变式，必要时先验证疑点，再回测原考点。每组必须引用对应原题号，不添加卷号，尽量覆盖各错因。' : ''
     const { response, sources, retrieval } = await answerAssistant({
       instructions: instructions + scope + mixTask, required, bank: materials, search: true,
       message: [topic, ...(config.topics || []), request, ...new Set(paper?.items.map(i => i.topic))].join(' '),
@@ -87,15 +108,16 @@ export function initPlanning(app, db, core, ai) {
     const before = new Map(materials.map(m => [m.id, m.revision]))
     const selected = requiredSources(bank(), materialIds)
     if (selected.some(m => m.revision !== before.get(m.id))) throw fail('资料已更新，请重新规划。', 409)
-    let proposal
+    let proposal, allocation
     try {
       const { plan } = response.practice
+      allocation = count === null ? limitPlan(plan) : { plan, count }
       proposal = practiceSettings({
-        ...config, subject: subject || response.practice.subject, materialIds, plan,
-        count: decideCount ? plan.reduce((total, g) => total + g.count, 0) : count,
+        ...config, subject: subject || response.practice.subject, materialIds,
+        plan: allocation.plan, count: allocation.count,
       })
-      if (config.topics) {
-        const expected = requirements.order.slice(0, proposal.count).sort()
+      if (requirements.order) {
+        const expected = requirements.order.toSorted()
         const actual = proposal.plan.flatMap(g => Array(g.count).fill(g.topic)).sort()
         if (expected.some((name, i) => actual[i] !== name)) throw Error()
       }
@@ -107,7 +129,8 @@ export function initPlanning(app, db, core, ai) {
       throw fail('AI 方案的题量、分组要求或来源题号不符，请重新规划。', 502)
     }
     res.json({
-      config: proposal, reply: response.reply, retrieval,
+      config: proposal, retrieval,
+      reply: allocation.shortened ? 'AI 建议的题量超过单卷上限，已缩减为 ' + maxWorksheetCount + ' 题。请核对保留的考点和目标。' : response.reply,
       paper: paper && {
         title: paper.title, sources: paper.sources,
         items: paper.items.map(({ number, source, originalNumber, topic, outcome, evidence }) =>

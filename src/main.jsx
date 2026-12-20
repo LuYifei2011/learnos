@@ -45,7 +45,7 @@ import { PracticeHome } from './PracticeHome'
 import { History } from './History'
 import { pages, titles, sectionFor, SectionNav } from './Navigation'
 import { WeekPlan } from './WeekPlan'
-import { needsReview } from '../shared/worksheet'
+import { maxWorksheetCount } from '../shared/worksheet'
 import { usePageHistory } from './usePageHistory'
 import { clearPracticeScene, editablePractice, practiceScene, readPracticeScene, restorePracticeScene } from './practiceScene'
 
@@ -269,8 +269,7 @@ function App() {
   const setup = () => openSetup()
   const followup = (session) => openSetup({
     worksheet: true, planning: true, followupOf: session.id, subject: session.config.subject,
-    count: Math.min(12, Math.max(2, session.items.filter(needsReview).length * 2)),
-    request: '针对本次错题或不确定的步骤出变式。先验证疑点，再回到原考点。'
+    request: '针对本次错题或不确定的步骤出变式。同类错因合并练习，必要时先验证疑点，再回到原考点。'
   })
   const askMaterial = (item) => run(async () => {
     await load('assistant', spaceId)
@@ -753,7 +752,10 @@ const PlanPreview = lazy(() => import('./Planning').then(m => ({ default: m.Plan
 const defaults = { subject: '', topic: '', level: '', kind: '', request: '', count: 10, target: 0, source: 'generate' }
 
 function Setup({ spaceId, materials, initial, provider, start, retry, example, onClose, configureAI, suggestFirst }) {
-  const [config, setConfig] = useState({ ...defaults, ...initial })
+  const [config, setConfig] = useState(() => ({
+    ...defaults, ...initial, count: initial?.planning ? defaults.count : initial?.count ?? defaults.count,
+  }))
+  const [planCount, setPlanCount] = useState(initial?.planning ? initial.count ?? null : null)
   // Load on first use, then retain the choices while editing the form.
   const [suggesting, setSuggesting] = useState(suggestFirst || null)
   const [busy, setBusy] = useState(false)
@@ -799,6 +801,7 @@ function Setup({ spaceId, materials, initial, provider, start, retry, example, o
   const automatic = usesTopicCatalog({ ...scope, catalog: undefined }, materials)
   const catalog = chooseCatalog ? (config.catalog ?? automatic) : undefined
   const [limit, setLimit] = useState(initial?.adaptive ? initial.count ?? defaultLimit : defaultLimit)
+  const count = planning ? planCount : adaptive ? limit : config.count
   const needsAI = config.source !== 'bank' && !provider.ready
   const warmCatalog =
     config.source !== 'bank' && provider.ready && provider.provider === 'chatgpt' &&
@@ -900,7 +903,7 @@ function Setup({ spaceId, materials, initial, provider, start, retry, example, o
         catalog,
         prefetch: !worksheet && config.prefetch,
         localGrading: !adaptive && config.localGrading,
-        count: planning && !config.count ? null : adaptive ? limit : generate ? config.count : Math.min(config.count, available),
+        count: generate ? count : Math.min(count, available),
       }
       if (planning && !proposal) {
         setProposal(await api('/planning/' + spaceId, options))
@@ -913,6 +916,7 @@ function Setup({ spaceId, materials, initial, provider, start, retry, example, o
     // A suggestion starts a fresh practice, independent of any previous
     // worksheet, files, material references or adaptive settings.
     setConfig({ ...defaults, ...options })
+    setPlanCount(null)
     setLimit(defaultLimit)
     files.setAttachments([])
     refs.setIds([])
@@ -985,7 +989,7 @@ function Setup({ spaceId, materials, initial, provider, start, retry, example, o
             draft={config.topic} committed={committed} items={topicItems} getValue={bankTopics}
             pick={pickTopics} edit={topic => change({ topic, ...(!generate && { kind: '' }) })} />}
           {multi && <MixOptions {...{ generate, change, selected }} mix={config.mix}
-            count={generate ? config.count : Math.min(config.count, available)} />}
+            count={generate ? count : Math.min(count, available)} />}
         </div>}
         {list(
           'kind',
@@ -1012,11 +1016,17 @@ function Setup({ spaceId, materials, initial, provider, start, retry, example, o
             id="question-count"
             type="number"
             required={!planning}
-            placeholder={planning ? '由 AI 建议' : undefined}
+            placeholder={planning ? '自动' : undefined}
+            inputMode="numeric"
             min={adaptive ? mainGoal : 1}
-            max={worksheet ? 20 : 100}
-            value={(adaptive ? limit : config.count) || ''}
-            onChange={(e) => (adaptive ? setLimit(+e.target.value) : change({ count: +e.target.value }))}
+            max={worksheet ? maxWorksheetCount : 100}
+            value={count ?? ''}
+            onChange={e => {
+              const value = e.target.value === '' ? null : e.target.valueAsNumber
+              if (planning) setPlanCount(value)
+              else if (adaptive) setLimit(value)
+              else change({ count: value })
+            }}
           />
         </div>
         <label className="field">
@@ -1112,7 +1122,7 @@ function Setup({ spaceId, materials, initial, provider, start, retry, example, o
       {error && <span className="error">{error}</span>}
       <footer className="setup-foot">
         {worksheet && <small className="muted">{planning
-          ? '按需检索当前空间，支持时提高思考等级。先核对方案，再组卷。'
+          ? '题量留空时按考点和错因自动安排，最多 ' + maxWorksheetCount + ' 题。按需检索当前空间，支持时提高思考等级。先核对方案，再组卷。'
           : '首题就绪即可作答，其余题目后台生成。交卷后统一批改。'}</small>}
         {!generate && !available ? (
           <button key="switch" type="button" className="btn primary" onClick={() => switchSource('generate')}>
@@ -1129,7 +1139,7 @@ function Setup({ spaceId, materials, initial, provider, start, retry, example, o
             {busy ? (
               config.source === 'bank' ? '准备题目中…' : <AIActivity>{activity}</AIActivity>
             ) : <>
-              {planning ? '生成方案' : worksheet ? '生成整份 · ' + config.count + ' 题'
+              {planning ? '生成方案' : count == null ? '请填写题量' : worksheet ? '生成整份 · ' + count + ' 题'
                 : adaptive ? '开始练习 · 最多 ' + limit + ' 题'
                 : '开始练习 · ' + (generate ? config.count : Math.min(config.count, available)) + ' 题'}
               <ArrowRight />

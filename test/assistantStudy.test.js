@@ -98,6 +98,7 @@ test('assistant uses one scoped lookup, pages through evidence and binds a pract
   assert.equal(inputs.at(-1).study.items[0].target, undefined)
   assert.deepEqual(pair.practice.examRef, { threadId: paper.id, requestId: 'exam', revision: saved.revision })
   assert.equal(pair.practice.worksheet, true)
+  assert.equal(pair.practice.count, null)
   assert.deepEqual(await learner('/study/' + space), [])
   const more = await learner(path, { id: chat.id, requestId: 'more', scope: 'space', message: '下一页' })
   const next = more.pairs.at(-1).study

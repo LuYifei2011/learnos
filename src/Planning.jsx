@@ -2,6 +2,7 @@ import { AIActivity } from './AIActivity'
 import { lazy, Suspense, useState } from 'react'
 import { ArrowRight, ChevronDown } from 'lucide-react'
 import { examModes } from '../shared/examSources'
+import { maxWorksheetCount } from '../shared/worksheet'
 import { Rich } from './Rich'
 import './planning.css'
 
@@ -19,7 +20,7 @@ export function PlanningOptions({ config, spaceId, change, attachments }) {
     change({
       worksheet: next !== 'single',
       planning: next === 'plan',
-      count: next === 'single' ? config.count : Math.min(20, config.count),
+      ...(next === 'sheet' && config.count > maxWorksheetCount && { count: maxWorksheetCount }),
     })
   }
   return (
@@ -100,7 +101,7 @@ export function PlanPreview({ proposal, setProposal, submit, busy, error, back, 
   const cited = config.materialIds.map(id => materials.find(m => m.id === id)?.title).filter(Boolean)
   const files = new Set([...config.attachments.map(f => f.id), ...(config.examSources?.flatMap(s => s.attachmentIds) || [])])
   const missingSource = paper && !config.examExpand && config.plan.some(g => !g.evidence.length)
-  const valid = config.count <= 20 && config.plan.every(g => g.count > 0 && g.topic.trim() && g.goal.trim())
+  const valid = config.count <= maxWorksheetCount && config.plan.every(g => g.count > 0 && g.topic.trim() && g.goal.trim())
   return (
     <form className="stack setup-form plan-preview" onSubmit={submit} inert={busy}>
       {proposal.modified
@@ -130,7 +131,7 @@ export function PlanPreview({ proposal, setProposal, submit, busy, error, back, 
                       {config.topics.map(topic => <option key={topic}>{topic}</option>)}
                     </select> :
                     <input value={group[key] || ''} type={key === 'count' ? 'number' : 'text'}
-                      min={1} max={20} maxLength={120}
+                      min={1} max={maxWorksheetCount} maxLength={120}
                       onChange={e => update(i, { [key]: key === 'count' ? +e.target.value : e.target.value })} />}
                 </label>
               ))}
@@ -152,7 +153,7 @@ export function PlanPreview({ proposal, setProposal, submit, busy, error, back, 
           {cited.length > 0 && <p>组卷将附带 {cited.join('、')}。</p>}
         </details>
       )}
-      {!valid && <span className="error">请填写各组考点、目标及题量，总题量最多 20。</span>}
+      {!valid && <span className="error">请填写各组考点、目标及题量，总题量最多 {maxWorksheetCount}。</span>}
       {missingSource && <span className="error">仅限所选题目时，每组至少要引用一道原题。</span>}
       {error && <span role="alert" className="error">{error}</span>}
       <footer className="setup-foot">

@@ -72,6 +72,25 @@ test('a learner can preview private, subject-scoped suggestions and start only t
   assert.match(session.config.request, /不同底数/)
 })
 
+test('AI may select one short exercise and oversized recommendations stay within the local limits', async t => {
+  let sizes = [1]
+  const { client } = await setup(t, () => ({
+    ask(_, { prompt }) {
+      const { candidates } = JSON.parse(prompt)
+      return JSON.stringify({ suggestions: sizes.map((count, i) =>
+        ({ id: candidates[i].id, request: '检验独立运用', count })) })
+    },
+  }))
+  const user = client()
+  const { id } = (await user('/me')).spaces[0]
+  for (const topic of ['乘方', '平方根', '绝对值', '分式', '因式分解', '集合'])
+    await user('/spaces/' + id + '/materials', { subject: '数学', tags: [topic], title: topic })
+  const recommend = async () => (await user('/study/' + id + '/suggestions', {})).suggestions.map(s => s.count)
+  assert.deepEqual(await recommend(), [1])
+  sizes = [0, 2, 8, 1, 3, 4]
+  assert.deepEqual(await recommend(), [2, 6, 1, 3])
+})
+
 test('AI suggestions reject unknown choices and topics marked unstudied while waiting', async t => {
   const { client } = await setup(t, () => ({
     ready: () => true,

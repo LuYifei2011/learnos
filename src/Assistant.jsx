@@ -98,7 +98,7 @@ function PracticeCard({ config, openSetup }) {
   const details = [
     sourceLabels[config.source],
     config.worksheet && '深入规划',
-    (config.adaptive ? '自动 · 最多 ' : '') + config.count + ' 题',
+    config.worksheet && config.count == null ? '题量自动' : (config.adaptive ? '自动 · 最多 ' : '') + config.count + ' 题',
     config.kind,
     config.level,
     config.target && config.target + ' 秒 / 题',

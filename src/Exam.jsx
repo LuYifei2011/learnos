@@ -193,7 +193,6 @@ export function Exam({ pair, path, materials, spaceId, finish, showMap, busy, op
     openSetup({
       worksheet: true, planning: true, subject: wrong[0].subject,
       examRef: { threadId, requestId: pair.requestId, revision: examSourceRevision(exam) },
-      count: Math.min(12, Math.max(2, wrong.filter(i => i.subject === wrong[0].subject).length * 2)),
     })
   }
   const counts = Object.keys(labels)
