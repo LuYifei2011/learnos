@@ -86,3 +86,39 @@ test('without AI a retry and a limited bank fit before a topic that needs genera
   const mixed = [wrong, topic('函数', { bankCount: 1, status: 'verify', evidence: [{ outcome: 'correct', at: now }] })]
   assert.equal(dailySchedule(mixed, settings, today, now, true).tasks[0].id, '函数')
 })
+
+test('exam focus promotes marked topics before rotating subjects and respects time and local supply', () => {
+  const nodes = [topic('普通', { bankCount: 1 }), topic('重点', { bankCount: 2 }), topic('核心')]
+  const goal = { id: '期末', date: '2027-01-10', topicIds: nodes.map(n => n.id), focus: { 重点: 1, 核心: 2 } }
+  const settings = { minutes: 16, weekendMinutes: 16, goals: [goal] }
+  const tasks = local => dailySchedule(nodes, settings, today, now, local).tasks.map(t => [t.id, t.count])
+  assert.deepEqual(tasks(false), [['核心', 3], ['重点', 1]])
+  assert.deepEqual(tasks(true), [['重点', 2], ['普通', 1], ['核心', 1]])
+})
+
+test('weak core skills take precedence, stable ones get spaced retests instead of extra drills', () => {
+  const day = 86_400_000
+  const stable = (id, ago) => topic(id, { status: 'steady', evidence: [ago, ago + 7, ago + 8]
+    .map(days => ({ outcome: 'correct', at: now - days * day })) })
+  const nodes = [wrong, stable('刚通过', 0), stable('考前', 2), stable('间隔', 7), stable('一般', 7),
+    topic('疑点', { status: 'verify', evidence: [{ outcome: 'verify', at: now }] })]
+  const goal = { id: '期末', topicIds: nodes.map(n => n.id),
+    focus: { 乘方: 2, 刚通过: 2, 考前: 2, 间隔: 2, 一般: 1, 疑点: 2 } }
+  const tasks = date => dailySchedule(nodes, { minutes: 60, weekendMinutes: 60, goals: [{ ...goal, date }] },
+    today, now).tasks.map(t => [t.id, t.count])
+  assert.deepEqual(tasks('2027-01-10'), [['乘方', 3], ['疑点', 3], ['间隔', 1]])
+  assert.deepEqual(tasks(today), [['乘方', 3], ['疑点', 3], ['间隔', 1], ['考前', 1]])
+})
+
+test('shared exam topics use the nearest applicable focus and break same-day ties without double counting', () => {
+  const nodes = [topic('甲'), topic('乙')]
+  const first = { id: '月考', date: today, topicIds: ['甲', '乙'], focus: { 甲: 1 } }
+  const second = { id: '期末', date: '2027-01-10', topicIds: ['乙'], focus: { 乙: 2 } }
+  function tasks(date) {
+    return dailySchedule(nodes, { minutes: 12, weekendMinutes: 12, goals: [{ ...first, date }, second] },
+      today, now).tasks.map(t => [t.id, t.focus, t.goalIds])
+  }
+  assert.deepEqual(tasks(today), [['甲', 1, ['月考']], ['乙', undefined, ['月考', '期末']]])
+  assert.deepEqual(tasks(second.date), [['乙', 2, ['期末', '月考']]])
+  assert.deepEqual(tasks('2026-12-27'), [['乙', 2, ['期末']]])
+})

@@ -57,7 +57,7 @@ function summarize(goal, today, byId, targets, settings, holidays) {
       if (node.status === 'review') stats.weak++
       if (days >= 0) {
         if (!targets.has(id)) targets.set(id, [])
-        targets.get(id).push(stats)
+        targets.get(id).push({ exam: stats, focus: goal.focus?.[id] ?? 0 })
       }
     }
   }
@@ -78,52 +78,73 @@ export function dailySchedule(nodes, settings, today, now, localOnly = false, ho
   const goals = settings.goals.map(goal => summarize(goal, today, byId, targets, settings, holidays))
   const preparing = goals.some(goal => goal.days >= 0)
   const scope = nodes.filter(node => preparing ? targets.has(node.id) : canSchedule(node))
+  // A shared topic follows the nearest exam. For exams on the same day
+  // use the higher level, without adding their weights or duplicating work.
+  for (const exams of targets.values())
+    exams.sort((a, b) => a.exam.days - b.exam.days || b.focus - a.focus)
+
+  function adjustInterval(node, days) {
+    const target = targets.get(node.id)?.[0]
+    if (!target?.focus) return days
+    // Keep at least a full day between successes. A stable core topic
+    // can get one last check even if its usual interval is three weeks.
+    if (target.focus === 2 && target.exam.days <= 2) return Math.min(days, 2)
+    return Math.ceil(days * (3 - target.focus) / 3)
+  }
 
   // Consider the full scope before prioritizing. Otherwise a small subject or a
   // near exam could be lost past the normal suggestion preview's 24-item limit.
-  const candidates = practiceCandidates(scope, { now, limit: scope.length })
+  const candidates = practiceCandidates(scope, { now, limit: scope.length, adjustInterval })
   const localCount = item => item.retryId ? 1 : byId.get(item.id).bankCount || 0
   if (localOnly && !candidates.some(localCount)) {
     // A recent success can be the only topic available without AI. Include
     // the bank's own fallback in that case, even if other topics are due.
     const bank = scope.filter(node => node.bankCount)
-    candidates.push(...practiceCandidates(bank, { now, limit: bank.length }))
+    candidates.push(...practiceCandidates(bank, { now, limit: bank.length, adjustInterval }))
   }
-  const categories = new Map()
   const ranked = candidates.map(item => {
-    const exams = (targets.get(item.id) || []).sort((a, b) => a.days - b.days)
-    const first = exams[0]
+    const exams = targets.get(item.id) || []
+    const { exam: first, focus = 0 } = exams[0] || {}
     const available = localOnly && localCount(item)
     const needsAI = Number(localOnly && !available)
-    let rank = 0
-    if (first && item.category !== 'challenge') {
-      const sequence = order[first.phase]
-      const round = nextRound(categories, JSON.stringify([item.subject, first.days, item.category, needsAI]))
-      rank = round * sequence.length + sequence.indexOf(item.category)
-    }
+    const { status } = byId.get(item.id)
+    const boost = status === 'steady' || item.category === 'challenge' ? 0 : focus * (status === 'review' ? 2 : 1)
     // A short runway calls for sampling more new topics instead of spending
     // the whole session on a few three-question diagnostics.
     const pace = first && item.category === 'unseen' && first.diagnosticMinutes
       ? Math.max(1, Math.floor(first.availableMinutes / first.diagnosticMinutes))
       : Infinity
-    const count = Math.min(questionCounts[item.category], available || Infinity, pace)
-    return { item, exams, days: first?.days ?? 0, rank, count, needsAI }
+    const extra = focus === 2 && status !== 'steady' && ['verify', 'review'].includes(item.category) ? 1 : 0
+    const count = Math.min(questionCounts[item.category] + extra, available || Infinity, pace)
+    return { item, exams, days: first?.days ?? 0, focus, boost, rank: 0, count, needsAI }
   })
+  // Pick the weakest marked topics first within each category. Advance them
+  // in the phase order without consuming the next category's entire turn.
+  ranked.sort((a, b) => b.boost - a.boost)
+  const categories = new Map()
+  for (const row of ranked) {
+    const { item, exams, days, needsAI, boost } = row
+    if (!exams.length || item.category === 'challenge') continue
+    const sequence = order[exams[0].exam.phase]
+    const round = nextRound(categories, JSON.stringify([item.subject, days, item.category, needsAI]))
+    row.rank = round * sequence.length + Math.max(0, sequence.indexOf(item.category) - boost)
+  }
   // Rotate categories within each exam, then take one topic per subject before
   // repeating. The nearest exam breaks ties before the preferred subject.
   ranked.sort((a, b) => a.needsAI - b.needsAI || a.days - b.days || a.rank - b.rank)
   const subjects = new Map()
   for (const row of ranked) row.round = nextRound(subjects, row.item.subject)
   const { priority } = scheduleForDate(settings, today)
-  ranked.sort((a, b) => a.needsAI - b.needsAI || a.round - b.round || a.days - b.days ||
+  ranked.sort((a, b) => a.needsAI - b.needsAI || a.round - b.round || a.days - b.days || b.boost - a.boost ||
     Number(b.item.subject === priority) - Number(a.item.subject === priority))
 
   let remaining = Math.floor(dailyMinutes(settings, today, holidays) / minutesPerQuestion)
   const tasks = []
-  for (const { item, exams, count: desired } of ranked) {
+  for (const { item, exams, focus, count: desired } of ranked) {
     if (!remaining) break
     const count = Math.min(remaining, desired)
-    tasks.push({ ...item, count, minutes: count * minutesPerQuestion, goalIds: exams.map(g => g.id) })
+    tasks.push({ ...item, count, minutes: count * minutesPerQuestion, goalIds: exams.map(g => g.exam.id),
+      ...(focus && { focus }) })
     remaining -= count
   }
   return { tasks, goals }

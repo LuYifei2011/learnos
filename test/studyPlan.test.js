@@ -357,3 +357,29 @@ test('stored plans upgrade once saved and explicit day types override the mainla
   assert.equal((await read()).minutes, 60)
   assert.equal(await save({}), 20)
 })
+
+test('exam focus is private to each goal, validated against its scope and cleared on deselection', async t => {
+  const { client } = await setup(t)
+  const user = client()
+  const { id } = (await user('/me')).spaces[0]
+  for (const topic of ['弹力', '重力', '摩擦力']) await user('/spaces/' + id + '/materials', exercise('物理', topic))
+  const path = '/roadmap/' + id + '/day'
+  const { map, plan } = await user(path, clock)
+  const [a, b, c] = map.nodes.map(n => n.id)
+  const exam = { id: 'first', name: '月考', date: plan.today, topicIds: [a, b] }
+  const other = { ...exam, id: 'second', name: '期末', date: '2099-01-01', focus: { [a]: 2 } }
+  const save = (version, goal) => user(path, {
+    ...clock, version, settings: { ...plan.settings, goals: [goal, other] },
+  }, 'PUT')
+  for (const focus of [{ [c]: 2 }, { [a]: 3 }, { [a]: '1' }, [], null])
+    await assert.rejects(save(plan.version, { ...exam, focus }), { status: 400 })
+  const marked = { ...exam, focus: { [b]: 2, [a]: 1 } }
+  await save(plan.version, marked)
+  const { plan: saved } = await user(path, clock)
+  assert.deepEqual(saved.settings.goals, [marked, other])
+  assert.equal(saved.tasks[0].id, b)
+  const narrowed = await save(saved.version, { ...exam, topicIds: [a] })
+  assert.deepEqual(narrowed.plan.settings.goals[0].focus, { [a]: 1 })
+  const cleared = await save(narrowed.plan.version, { ...exam, focus: {} })
+  assert.deepEqual(cleared.plan.settings.goals, [exam, other])
+})

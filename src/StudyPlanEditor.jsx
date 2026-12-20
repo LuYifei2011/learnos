@@ -9,6 +9,12 @@ import './studyPlanEditor.css'
 
 const newGoal = () => ({ id: requestId(), name: '', date: '', topicIds: [] })
 
+// Resetting a level can leave an empty or reordered focus map.
+function goalSnapshot(goals) {
+  return JSON.stringify(goals.map(({ id, name, date, topicIds, focus }) =>
+    [id, name, date, topicIds.map(key => [key, focus?.[key] ?? 0])]))
+}
+
 const dayTypes = { work: '工作日', rest: '非工作日' }
 
 function DateExceptions({ today, calendar, overrides, update }) {
@@ -170,7 +176,7 @@ export function StudyPlanEditor({ settings, nodes, today, calendar, save, onClos
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const changed = () => hours.changed || JSON.stringify(dayOverrides) !== JSON.stringify(settings.dayOverrides) ||
-    JSON.stringify(goals.filter(g => g.name || g.date || g.topicIds.length)) !== JSON.stringify(settings.goals)
+    goalSnapshot(goals.filter(g => g.name || g.date || g.topicIds.length)) !== goalSnapshot(settings.goals)
   function add() {
     const goal = newGoal()
     setError('')
@@ -241,7 +247,13 @@ export function StudyPlanEditor({ settings, nodes, today, calendar, save, onClos
                         onChange={e => update({ date: e.target.value })} />
                     </label>
                   </div>
-                  <TopicChecklist nodes={nodes} topicIds={goal.topicIds} update={topicIds => update({ topicIds })} />
+                  <TopicChecklist nodes={nodes} topicIds={goal.topicIds}
+                    focus={goal.focus} updateFocus={focus => update({ focus })}
+                    update={topicIds => {
+                      const selected = new Set(topicIds)
+                      const focus = Object.fromEntries(Object.entries(goal.focus || {}).filter(([id]) => selected.has(id)))
+                      update({ topicIds, focus })
+                    }} />
                   <button type="button" className="link error" onClick={() => {
                     setError('')
                     setGoals(goals.filter(g => g !== goal))

@@ -6,7 +6,19 @@ import { bookLabels } from '../shared/chapters'
 import { searchText } from '../shared/topics'
 import './topicChecklist.css'
 
-export function TopicChecklist({ nodes, topicIds, update, onClear, purpose = '练习' }) {
+export const focusLabels = ['普通', '重点', '核心重点']
+
+export function FocusSummary({ focus }) {
+  const levels = Object.values(focus || {})
+  if (!levels.length) return null
+  const core = levels.filter(level => level === 2).length
+  return <small className="focus-summary">
+    {core > 0 && <span data-focus="2">核心重点 {core}</span>}
+    {levels.length > core && <span data-focus="1">重点 {levels.length - core}</span>}
+  </small>
+}
+
+export function TopicChecklist({ nodes, topicIds, update, onClear, purpose = '练习', focus = {}, updateFocus }) {
   const [query, setQuery] = useState('')
   const [onlySelected, setOnlySelected] = useState(false)
   const [folds, setFolds] = useState(new Map())
@@ -38,7 +50,18 @@ export function TopicChecklist({ nodes, topicIds, update, onClear, purpose = '�
     const { node, children, key } = row
     const title = node ? node.topic : row.title
     const points = node ? [node] : [...row.nodes]
-    const count = points.filter(n => selected.has(n.id)).length
+    const chosen = points.filter(n => selected.has(n.id))
+    const count = chosen.length
+    const level = focus[chosen[0]?.id] ?? 0
+    const mixed = updateFocus && chosen.some(n => (focus[n.id] ?? 0) !== level)
+    function setLevel(value) {
+      const next = { ...focus }
+      for (const { id } of chosen) {
+        if (value) next[id] = value
+        else delete next[id]
+      }
+      updateFocus(next)
+    }
     const expanded = folds.get(key) ?? folds.get('*') ?? (!!search || onlySelected || depth < 2 || !!node)
     return (
       <li key={key} style={{ '--depth': Math.min(depth, 6) }}>
@@ -57,6 +80,14 @@ export function TopicChecklist({ nodes, topicIds, update, onClear, purpose = '�
             <span>{title}</span>
             <small>{node ? row.context ? '上位' : statusLabel(node) : count + ' / ' + points.length}</small>
           </label>
+          {updateFocus && !!count && !row.context && (
+            <select className="topic-focus" aria-label={(node ? '设置重点' : '批量设置重点') + ' · ' + title}
+              data-focus={mixed ? '' : level} value={mixed ? '' : level}
+              onChange={e => setLevel(Number(e.target.value))}>
+              {mixed && <option value="" disabled>多种等级</option>}
+              {focusLabels.map((label, i) => <option key={i} value={i}>{label}</option>)}
+            </select>
+          )}
         </div>
         {expanded && children.length > 0 && <ul>{children.map(child => branch(child, depth + 1))}</ul>}
       </li>
@@ -66,6 +97,7 @@ export function TopicChecklist({ nodes, topicIds, update, onClear, purpose = '�
     <div className="plan-scope">
       <div className="row spread wrap">
         <strong>{!onClear && '考试范围 · '}已选 {selected.size} 个知识点</strong>
+        {updateFocus && <FocusSummary focus={focus} />}
         {onClear && <button type="button" className="link ml" disabled={!selected.size}
           onClick={() => { onClear(); setOnlySelected(false) }}>清空</button>}
         <label className="row">
@@ -75,6 +107,9 @@ export function TopicChecklist({ nodes, topicIds, update, onClear, purpose = '�
           }} />只看已选
         </label>
       </div>
+      {updateFocus && <small className="muted">
+        勾选后可在章节右侧批量设置重点，也可逐点调整。{search ? '只调整匹配的已选考点。' : '薄弱的重点优先练，已稳定的间隔复测。'}
+      </small>}
       {onClear && <div className="row wrap">
         <small className="muted">限同一学科</small>
         <button type="button" className="link ml" onClick={() => setFolds(new Map([['*', true]]))}>全部展开</button>

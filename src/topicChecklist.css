@@ -39,3 +39,30 @@
 .plan-catalog .road-fold:focus-visible {
   outline-offset: -2px;
 }
+.topic-focus {
+  flex: none;
+  min-height: 34px;
+  align-self: center;
+  margin-left: 6px;
+  font-size: var(--type-13);
+  padding: 5px 24px 5px 8px;
+  background-position: right 5px center;
+  color: var(--secondary);
+}
+.focus-summary span + span { margin-left: 12px; }
+:is(.study-day, .plan-scope) [data-focus="1"] { color: var(--orange); }
+:is(.study-day, .plan-scope) [data-focus="2"] { color: var(--red); font-weight: 600; }
+@media (max-width: 32em) {
+  .plan-goal-edit .road-row { padding-left: calc(4px * var(--depth)); }
+  .plan-goal-edit .road-topic:has(+ .topic-focus) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    row-gap: 2px;
+  }
+  .plan-goal-edit .road-topic input { grid-row: span 2; }
+  .plan-goal-edit .road-topic small { margin-left: 0; }
+}
+@media (any-pointer: coarse) {
+  .topic-focus { min-height: 40px; }
+  .plan-goal-edit .road-row { min-height: 44px; }
+}

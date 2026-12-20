@@ -35,11 +35,11 @@ function fromReview({ node, evidence, priority, reason, request }, now) {
 
 // The caller supplies the current learner's roadmap for one space. Its nodes
 // already merge aliases within a subject and separate identically named skills.
-export function practiceCandidates(nodes, { subject = '', now = Date.now(), limit = 24 } = {}) {
+export function practiceCandidates(nodes, { subject = '', now = Date.now(), limit = 24, adjustInterval } = {}) {
   const wanted = subject.trim().normalize('NFKC')
   const scope = nodes.filter(n => !n.excluded && n.subject.trim() && n.subject.length <= 80 &&
     n.topic.trim() && n.topic.length <= 200 && (!wanted || n.subject.normalize('NFKC') === wanted))
-  const items = reviewQueue(scope, now).map(review => fromReview(review, now))
+  const items = reviewQueue(scope, now, adjustInterval).map(review => fromReview(review, now))
   for (const node of scope) {
     if (node.status !== 'unseen' || !node.materials.length || node.evidence.some(e => e.outcome === 'unstudied')) continue
     items.push({

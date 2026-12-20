@@ -4,6 +4,7 @@ import { api } from './api'
 import { isRestDay, shiftDate, weekStart } from '../shared/studyDays'
 import { Modal, sessionProgress } from './ui'
 import { PracticeSelection } from './PracticeSelection'
+import { focusLabels, FocusSummary } from './TopicChecklist'
 import { StudyPlanEditor, WeekPlanEditor } from './StudyPlanEditor'
 import './studyPlan.css'
 
@@ -64,6 +65,7 @@ function ExamGoal({ goal, edit, nodes, returning, select, sessions, resume, busy
   const open = sessions.find(s => s.diagnosticGoalId === goal.id && !sessionProgress(s).complete)
   const scope = expanded && new Set(goal.topicIds)
   const gaps = expanded && nodes.filter(n => !n.excluded && n.planCovered === false && scope.has(n.id))
+    .sort((a, b) => (goal.focus?.[b.id] || 0) - (goal.focus?.[a.id] || 0))
   useEffect(() => {
     if (returning) heading.current.scrollIntoView({ block: 'center' })
   }, [returning])
@@ -74,6 +76,7 @@ function ExamGoal({ goal, edit, nodes, returning, select, sessions, resume, busy
         <span>{days ? '还有 ' + days + ' 天' : '今天考试'}<ChevronRight size={16} /></span>
       </button>
       <small>{date} · {phase}</small>
+      <FocusSummary focus={goal.focus} />
       {!!total && <div className="report-progress">
         <progress value={covered} max={total} aria-label={name + '范围覆盖率'} />
         <div className="row spread wrap">
@@ -91,7 +94,10 @@ function ExamGoal({ goal, edit, nodes, returning, select, sessions, resume, busy
           {expanded && <>
             <button type="button" className="link" disabled={busy} aria-haspopup="dialog"
               onClick={() => select({ goal, gaps })}>按学科摸底<ArrowRight /></button>
-            <ul>{gaps.slice(0, 8).map(n => <li key={n.id}>{n.subject} · {n.topic}</li>)}</ul>
+            <ul>{gaps.slice(0, 8).map(n => <li key={n.id}>
+              {goal.focus?.[n.id] && <span data-focus={goal.focus[n.id]}>{focusLabels[goal.focus[n.id]]} · </span>}
+              {n.subject} · {n.topic}
+            </li>)}</ul>
             {gaps.length > 8 && <button type="button" className="link" disabled={busy}
               onClick={() => select({ goal, gaps })}>查看全部 {gaps.length} 个考点<ChevronRight /></button>}
           </>}
@@ -107,7 +113,7 @@ function ExamGoal({ goal, edit, nodes, returning, select, sessions, resume, busy
 function Diagnostic({ goal, gaps, close, diagnose, busy, ready, configureAI, reload }) {
   const [error, setError] = useState()
   const items = gaps.map(({ id, subject, topic, books, chapters }) => ({
-    id, subject, topic, detail: chapters[0] || books[0],
+    id, subject, topic, detail: [focusLabels[goal.focus?.[id]], chapters[0] || books[0]].filter(Boolean).join(' · '),
   }))
   function start(_, selected) {
     setError(null)
@@ -177,7 +183,8 @@ function TaskList({ tasks, exams, busy, active, activeTask, ...actions }) {
             {done ? <CheckCircle2 aria-label="已完成" size={20} /> : <span>{ordered.indexOf(task) + 1}</span>}
             <div>
               <strong>{subject} · {topic}</strong>
-              <small>{labels[category]} · {completed > 0 && completed + '/'}{count} 题 · 约 {minutes} 分钟
+              <small>{task.focus && <span data-focus={task.focus}>{focusLabels[task.focus]} · </span>}
+                {labels[category]} · {completed > 0 && completed + '/'}{count} 题 · 约 {minutes} 分钟
                 {target && ' · ' + target.name}</small>
               {!done && !completed && category !== 'unseen' && <small>{reason}</small>}
             </div>

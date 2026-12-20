@@ -164,7 +164,7 @@
   padding-left: calc(clamp(8px, 1vw, 14px) * var(--depth));
 }
 .road-topics:has(.road-fold) .road-topic { padding-inline: 5px 8px; gap: 7px; }
-.road-topics:has(.road-fold) .road-topic:only-child { margin-left: 26px; }
+.road-topics:has(.road-fold) .road-topic:first-child { margin-left: 26px; }
 .road-fold {
   width: 26px;
   flex-shrink: 0;
@@ -462,7 +462,7 @@
   .road-topics { max-height: 260px; }
   .road-topic { min-height: 42px; }
   .road-fold { width: 34px; }
-  .road-topics:has(.road-fold) .road-topic:only-child { margin-left: 34px; }
+  .road-topics:has(.road-fold) .road-topic:first-child { margin-left: 34px; }
   .road-trail > button { margin-left: auto; }
   .road-trail nav { order: 3; width: 100%; }
   .road-trail > button,

@@ -67,7 +67,16 @@ function validate(input, previous, nodes, today) {
     // accept arbitrary IDs by copying them from another space.
     const known = new Set(old?.topicIds)
     check(topicIds.every(key => available.has(key) || known.has(key)), '考试范围已变化，请刷新「今天」页面再选择')
-    return { id, name: name.trim(), date, topicIds: [...new Set(topicIds)] }
+    const scope = new Set(topicIds)
+    // Older clients omit focus. Keep their surviving selections, while an
+    // explicit empty map resets the whole exam to ordinary priority.
+    const focus = value.focus === undefined
+      ? Object.fromEntries(Object.entries(old?.focus || {}).filter(([key]) => scope.has(key)))
+      : value.focus
+    check(focus && typeof focus === 'object' && !Array.isArray(focus) &&
+      Object.entries(focus).every(([key, level]) => scope.has(key) && (level === 1 || level === 2)),
+      '请只为考试范围内的知识点设置重点或核心重点')
+    return { id, name: name.trim(), date, topicIds: [...scope], ...(Object.keys(focus).length && { focus }) }
   })
   return { ...hours, dayOverrides, goals: exams }
 }

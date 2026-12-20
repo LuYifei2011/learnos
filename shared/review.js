@@ -25,7 +25,7 @@ export function compareReviews(a, b) {
   return a.priority - b.priority || b.overdue - a.overdue || b.evidence.at - a.evidence.at
 }
 
-export function reviewQueue(nodes, now = Date.now()) {
+export function reviewQueue(nodes, now = Date.now(), adjustInterval) {
   const studied = new Map()
   for (const node of nodes) {
     if (node.excluded || node.status === 'unseen') continue
@@ -60,7 +60,8 @@ export function reviewQueue(nodes, now = Date.now()) {
       suggest(current, 3, node.reason, '用新题检验能否独立完成，必要时要求展示关键步骤。')
     } else {
       const elapsed = Math.floor((now - evidence.at) / day)
-      const due = node.status === 'steady' ? interval(records) : 1
+      const normal = node.status === 'steady' ? interval(records) : 1
+      const due = adjustInterval ? adjustInterval(node, normal) : normal
       if (elapsed >= due) {
         suggest(current, 4, `上次答对距今 ${elapsed} 天，换一道题复测。`,
           '出一道不同情境的新题检验记忆和运用，不给提示。', elapsed - due)
