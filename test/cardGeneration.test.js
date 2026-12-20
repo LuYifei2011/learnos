@@ -82,6 +82,36 @@ test('only usable drafts within the requested scope are returned and nothing is 
   assert.deepEqual((await learner(path + '/list', clock)).cards.map(c => c.back), ['$Δx/Δt$'])
 })
 
+test('automatic batches omit numeric targets, allow uneven coverage and cap the returned drafts', async t => {
+  const calls = []
+  const topics = Array.from({ length: 51 }, (_, i) => '考点' + i)
+  const rows = topics.map(topic => ({ ...fact, topic, front: topic + '的问题' }))
+  let reply = [fact, formula]
+  const { client } = await setup(t, () => ({
+    ask(_, { prompt }) {
+      calls.push(JSON.parse(prompt))
+      return JSON.stringify({ cards: reply })
+    },
+  }))
+  const user = client()
+  const { id } = (await user('/me')).spaces[0]
+  const generate = input => user('/cards/' + id + '/generate', { subject: '物理', ...input })
+  assert.equal((await generate({ topic: '速度' })).cards.length, 2)
+  reply = [...rows.slice(0, 7), { ...rows[0], front: '补充问题' }]
+  const mixed = await generate({ topics: topics.slice(0, 7) })
+  assert.deepEqual(mixed.cards.map(c => c.topic), [...topics.slice(0, 7), topics[0]])
+  reply = rows.toReversed()
+  const large = await generate({ topics })
+  assert.deepEqual(calls.at(-1).topics, topics.slice(0, 50))
+  assert.deepEqual(large.cards.map(c => c.topic), topics.slice(0, 50))
+  assert.equal((await generate({ request: '整理笔记' })).cards.length, 50)
+  assert.equal(calls.length, 4)
+  for (const prompt of calls) {
+    assert.equal(prompt.count, undefined)
+    assert.equal(prompt.topicCounts, undefined)
+  }
+})
+
 test('large batches balance selected topics, reject unrelated drafts and save up to 50 cards once', async t => {
   const calls = []
   const rows = (topic, count) => Array.from({ length: count }, (_, i) =>
@@ -102,13 +132,15 @@ test('large batches balance selected topics, reject unrelated drafts and save up
   })
   const input = { subject: '物理', topics: ['速度变化率', '位移', '时间'], count: 50 }
   const generate = patch => user(path + '/generate', { ...input, ...patch })
-  for (const patch of [{ count: 51 }, { subject: '' }, { topics: ['速度', ''] }, { topics: ['位移', '很'.repeat(201)] },
+  for (const patch of [{ count: 51 }, { count: null }, { count: 0 }, { subject: '' },
+    { topics: ['速度', ''] }, { topics: ['位移', '很'.repeat(201)] },
     { topics: Array.from({ length: 257 }, (_, n) => '知识点' + n) }])
     await assert.rejects(generate(patch), { status: 400 })
   assert.equal(calls.length, 0)
   const { cards } = await generate({})
   assert.equal(calls.length, 1)
   assert.deepEqual(calls[0].topics, input.topics)
+  assert.deepEqual(calls[0].topicCounts, [17, 17, 16])
   assert.deepEqual(calls[0].materials, [])
   assert.equal(cards.length, 50)
   assert.deepEqual(cards.slice(0, 3).map(c => c.topic), input.topics)

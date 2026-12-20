@@ -69,7 +69,7 @@ export function MakeCard({ item, correction, spaceId, onSaved, onClose, ready, g
     const request = material ? '' : ['根据本题提炼值得记住的知识点。', front, back && '参考答案与解析\n' + back]
       .filter(Boolean).join('\n\n')
     return <CardGenerator {...{ spaceId, onClose, onSaved, ready }} material={material ? item : undefined}
-      initial={{ subject, topic, request, count: material ? 5 : 3 }}
+      initial={{ subject, topic, request }}
       hint={material ? '' : '已带入题目和参考内容的文字，可自行修改或补充题图。' + source.hint} />
   }
   return (

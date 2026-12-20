@@ -27,7 +27,7 @@ export default function AICards({
 }) {
   const path = '/cards/' + spaceId
   const [settings, setSettings] = useState(() => ({
-    subject: '', request: '', kind: 'auto', count: 5, ...initial, topics: cardTopics(initial), topicDraft: '',
+    subject: '', request: '', kind: 'auto', ...initial, topics: cardTopics(initial), topicDraft: '',
   }))
   const original = useRef(settings)
   const [materials, setMaterials] = useState()
@@ -50,7 +50,9 @@ export default function AICards({
   const image = kind === 'image'
   const selected = rows.filter(row => row.selected)
   const hasSource = crop || request.trim() || names.length || files.attachments.length || refs.ids.length
-  const validCount = Number.isInteger(count) && count >= 1 && count <= maxCardBatch
+  const automatic = count === undefined
+  const limit = count ?? maxCardBatch
+  const validCount = automatic || (Number.isInteger(count) && count >= 1 && count <= maxCardBatch)
   const remaining = batch?.settings === settings ? batch.remaining : []
   const locked = !!busy || files.uploading
 
@@ -118,7 +120,7 @@ export default function AICards({
         attachments,
       })
       setExisting(collection)
-      setBatch({ settings, topics, remaining: names.slice(count) })
+      setBatch({ settings, topics, remaining: names.slice(limit) })
       setRows(markDuplicates(cards.map(card => ({ card, selected: true })), collection))
       showReview(true)
     })
@@ -135,7 +137,7 @@ export default function AICards({
       setSaved(total)
       setRows([])
       setBatch(null)
-      update({ topics: remaining, topicDraft: '', count: Math.min(count, remaining.length) })
+      update({ topics: remaining, topicDraft: '', count: automatic ? undefined : Math.min(count, remaining.length) })
       showReview(false)
     })
   }
@@ -167,17 +169,20 @@ export default function AICards({
                 {Object.entries(kinds).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
               </select>
             </label>
-            <label className="field">最多生成（1–{maxCardBatch} 张）
-              <input type="number" required min="1" max={maxCardBatch} inputMode="numeric" value={count}
-                aria-invalid={!validCount} onChange={e => update({ count: e.target.value === '' ? '' : Number(e.target.value) })} />
+            <label className="field">生成张数（可留空）
+              <input type="number" placeholder="自动" min="1" max={maxCardBatch} inputMode="numeric" value={count ?? ''}
+                aria-invalid={!validCount} onChange={e => update({ count: e.target.value === '' ? undefined : Number(e.target.value) })} />
             </label>
           </div>
-          {!validCount && <small className="review" role="status">请输入 1 到 {maxCardBatch} 之间的整数。</small>}
+          {!validCount ? <small className="review" role="status">请输入 1 到 {maxCardBatch} 之间的整数，或留空自动决定张数。</small> :
+            automatic ? <small>AI 根据内容自动决定张数，每批最多 {maxCardBatch} 张。</small> :
+            <small>目标为 {count} 张，资料不足时可能少出。清空数字可恢复自动。</small>}
           {names.length > 1 && validCount && <div className="row wrap ai-card-distribution">
-            {count < names.length ?
-              <small className="review" role="status">本次按顺序只为前 {count} 个制卡，保存时可继续下一批。</small> :
+            {limit < names.length ?
+              <small className="review" role="status">本次按顺序只为前 {limit} 个制卡，保存时可继续下一批。</small> :
+              automatic ? <small className="muted" role="status">优先覆盖这 {names.length} 个知识点，按各点的内容分配张数。</small> :
               <small className="muted" role="status">在 {names.length} 个知识点间均分，每点约 {Math.floor(count / names.length)}
-                {count % names.length ? '–' + Math.ceil(count / names.length) : ''} 张。资料不足时可能少出。</small>}
+                {count % names.length ? '–' + Math.ceil(count / names.length) : ''} 张。</small>}
             {count !== Math.min(maxCardBatch, names.length) &&
               <button className="link" type="button" onClick={() => update({ count: Math.min(maxCardBatch, names.length) })}>
                 {names.length > maxCardBatch ? '每批 ' + maxCardBatch + ' 张' : '每点一张'}

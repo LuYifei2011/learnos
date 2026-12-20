@@ -160,7 +160,7 @@ function Finish({ lesson, turn, spaceId, select, ready, configureAI, openSetup, 
           <PracticeSelection items={items} action="设置联练" minSelected={2} onConfirm={practice} />
         </div>
       </Modal>}
-      {cards && <CardGenerator {...{ spaceId, ready, configureAI }} initial={{ subject, topic, request: turn.text, count: 3 }}
+      {cards && <CardGenerator {...{ spaceId, ready, configureAI }} initial={{ subject, topic, request: turn.text }}
         hint="已带入本节反馈文字，可修改后再生成。" onClose={() => setCards(false)}
         onSaved={message => { setCards(false); notify(message) }} />}
     </section>
