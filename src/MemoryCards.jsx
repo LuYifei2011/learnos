@@ -392,8 +392,9 @@ export default function MemoryCards({ spaceId, visit, navigate, openSetup, start
       if (request !== serial.current) return
       result.cards.sort(byReview)
       if (autoStart.current) {
+        const scope = Array.isArray(autoStart.current) && new Set(autoStart.current)
         autoStart.current = false
-        const queue = result.cards.filter(c => c.due)
+        const queue = result.cards.filter(c => c.due && (!scope || scope.has(c.id)))
         if (queue.length) setSession({ queue })
       }
       setScope(current => availableScope(result.cards, current))

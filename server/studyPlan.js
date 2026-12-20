@@ -5,6 +5,8 @@ import { covered, unstudied } from '../shared/study.js'
 import { dailyMinutes, isWeekend, shiftDate, weekStart } from '../shared/studyDays.js'
 import { catalogLimit } from '../shared/topics.js'
 import { holidayCalendar } from './holidayCalendar.js'
+import { studyActivities } from './studyActivities.js'
+import { dayPace } from './studyPace.js'
 import { cardOverview } from './cardSchedule.js'
 import { lessonOverview } from './lessonSchedule.js'
 
@@ -135,7 +137,7 @@ export function linkStudyTask(db, userId, spaceId, key, session) {
   if (!row) return
   const tasks = JSON.parse(row.tasks)
   const task = tasks.find(t => t.key === key)
-  if (!task || session.config.subject !== task.subject ||
+  if (!task || task.activity || session.config.subject !== task.subject ||
       (!session.config.retry && session.config.topic !== task.topic)) return
   task.sessionId = session.id
   db.prepare('UPDATE study_plans SET tasks=? WHERE userId=? AND spaceId=?')
@@ -165,7 +167,7 @@ export function initStudyPlan(db, ai, holidays, coach) {
   }
 
   // The caller has just read this learner's roadmap and checked membership.
-  return function studyDay(req, map, format = calendar(req.body?.timeZone), pool) {
+  return function studyDay(req, map, format = calendar(req.body?.timeZone), pool, history) {
     const userId = req.user.id
     const { spaceId } = req.params
     const now = Date.now()
@@ -210,8 +212,15 @@ export function initStudyPlan(db, ai, holidays, coach) {
     const saved = row?.day === today ? JSON.parse(row.tasks) : []
     const attemptsToday = node => node.evidence.filter(e => e.kind === 'practice' && !e.clue && !e.indirect &&
       e.outcome !== 'unknown' && format.format(e.at) === today)
+    const refresh = (pool || saved.some(t => t.activity)) &&
+      studyActivities(db, userId, spaceId, nodes, settings, format, now, pool)
     let assigned = []
     for (const task of saved) {
+      if (task.activity) {
+        const active = refresh(task)
+        if (active) assigned.push(active)
+        continue
+      }
       const node = byId.get(task.id)
       if (!canSchedule(node)) continue
       // A disputed or corrected answer may have been the only basis for
@@ -235,6 +244,7 @@ export function initStudyPlan(db, ai, holidays, coach) {
         JSON.stringify(rebuild ? assigned : saved))
 
     const progress = assigned.map(task => {
+      if (task.activity) return task
       const node = byId.get(task.id)
       const attempts = attemptsToday(node)
       return {
@@ -245,7 +255,7 @@ export function initStudyPlan(db, ai, holidays, coach) {
     const cards = cardOverview(db, userId, spaceId, format, now)
     const lessons = lessonOverview(db, userId, spaceId, format, today)
     const plan = { today, minutes, calendar, settings, version, tasks: progress, goals, cards, lessons }
-    coach.decorate(userId, spaceId, plan, rebuild, editing)
+    coach.decorate(userId, spaceId, plan, rebuild, editing, history && dayPace(history, plan, format))
     return { map, plan }
   }
 }

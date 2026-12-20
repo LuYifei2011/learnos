@@ -212,7 +212,7 @@ function App() {
     setSpaceId(id)
     if (next !== 'practice') setPractice(null)
     setVisit(target?.visit || {})
-    setStartRecall(!!target?.recall)
+    setStartRecall(target?.recall || false)
     setShowMap(!!target?.map)
     setReturnGoal(next === 'dashboard' && page === 'practice' && id === spaceId && user?.id === info.user.id
       ? practice?.session.diagnosticGoalId : undefined)
@@ -601,7 +601,7 @@ function App() {
             navigate={shortcut}
             {...{ sessions, resume, setup, space, material, exam, openSetup, openLessons, busy, configureAI }}
             {...{ diagnose, returnGoal }}
-            recall={() => run(() => load('cards', spaceId, account, { recall: true }))}
+            recall={ids => run(() => load('cards', spaceId, account, { recall: ids ?? true }))}
             ready={provider.ready}
             retry={(itemIds, taskKey) => run(() => retry(itemIds, taskKey))}
             practice={(config, materialId, taskKey) => run(() => start(config, materialId, taskKey))}

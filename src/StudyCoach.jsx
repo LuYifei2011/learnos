@@ -5,7 +5,7 @@ import { Modal } from './ui'
 export function StudyCoach({ day, ready, configureAI, busy }) {
   const { plan, update, reload } = day
   const { coach, today, version, settings, tasks } = plan
-  const { applied, draft } = coach
+  const { applied, draft, adjustment } = coach
   const [open, setOpen] = useState(false)
   const [request, setRequest] = useState('')
   const [working, setWorking] = useState('')
@@ -27,14 +27,14 @@ export function StudyCoach({ day, ready, configureAI, busy }) {
       setWorking('')
     }
   }
-  const automatic = ready && settings.autoPlan && !coach.attempted && tasks.length > 0
+  const automatic = ready && settings.autoPlan && !coach.attempted && !!(tasks.length || plan.cards?.due || plan.cards?.fresh || plan.lessons?.next)
   useEffect(() => {
     if (automatic && !tried.current && !working) {
       tried.current = true
       run('auto')
     }
   }, [automatic])
-  const protectedTasks = tasks.filter(t => t.completed || t.sessionId)
+  const protectedTasks = tasks.filter(t => t.completed || t.sessionId || t.started)
   const warning = error && <small role="alert" className="error">{error}</small>
   return (
     <div className="day-coach">
@@ -47,6 +47,14 @@ export function StudyCoach({ day, ready, configureAI, busy }) {
         {!working && !applied && settings.autoPlan && <small>{ready ? '已开启每日自动规划' : 'AI 未连接，沿用常规计划'}</small>}
       </div>
       {applied && <p>{applied.summary}</p>}
+      {adjustment && <div className="row wrap">
+        <span>{adjustment}</span>
+        <button className="link" disabled={!!working || busy} onClick={() => {
+          if (!ready) return configureAI()
+          setOpen(true)
+          run('preview')
+        }}>按进度重新规划</button>
+      </div>}
       {!open && warning}
       {open && <Modal title="AI 学习规划" onClose={() => setOpen(false)}>
         <div className="coach-editor stack">
@@ -55,7 +63,9 @@ export function StudyCoach({ day, ready, configureAI, busy }) {
             <p>{draft.summary}</p>
             {!!protectedTasks.length && <small>保留已完成或已开始的 {protectedTasks.length} 项，其余任务调整为</small>}
             {draft.tasks.map(t => <div className="coach-choice" key={t.key}>
-              <strong>{t.subject} · {t.topic}</strong>　{t.count} 题 · 约 {t.minutes} 分钟
+              <strong>{t.subject && t.subject + ' · '}{t.topic}</strong>　{t.activity === 'lesson'
+                ? t.category === 'retest' ? '课程复测' : t.lessonId ? '继续上课' : 'AI 新课'
+                : t.count + (t.activity === 'cards' ? ' 张' : ' 题')} · 约 {t.minutes} 分钟
               <small>{t.why}</small>
             </div>)}
             {!draft.tasks.length && <small>今天不再追加其他任务。</small>}

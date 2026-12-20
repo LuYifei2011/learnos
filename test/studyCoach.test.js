@@ -91,3 +91,69 @@ test('invalid output and edits midway through generation preserve the current as
   await assert.rejects(coach(plan, 'preview'), { status: 409 })
   assert.equal((await read()).minutes, 5)
 })
+
+test('lessons, scoped cards and practice share a budget and track real activity without leaking content', async t => {
+  const { read, save, coach, calls, user, id } = await prepare(t, data => {
+    if (!data.choices) return { text: '先看速度。', question: '速度的单位是什么？' }
+    const choose = category => data.choices.find(c => c.category === category).index
+    return reply([pick(choose('continue')), pick(choose('recall'), 8), pick(choose('unseen'), 3)], 14)
+  })
+  const create = (subject, topic) => user('/cards/' + id, {
+    card: { kind: 'basic', subject, topic, front: '私人卡面', back: '私人卡背' },
+  })
+  const card = await create('物理', '速度')
+  await create('化学', '配平')
+  const lesson = await user('/lessons/' + id, { ...clock, subject: '物理', topic: '速度', materials: [] })
+  const initial = await read()
+  const topicIds = initial.tasks.filter(t => t.subject === '物理').map(t => t.id)
+  const plan = await save(initial, { goals: [{ id: 'goal', name: '考试', date: initial.today, topicIds }] })
+  const preview = await coach(plan, 'preview')
+  assert.doesNotMatch(JSON.stringify(calls.at(-1)), /私人|配平|单位/)
+  const applied = await coach(preview, 'accept')
+  assert.deepEqual(applied.tasks.map(t => t.minutes), [8, 1, 4])
+  assert.equal(applied.tasks[0].lessonId, lesson.id)
+  assert.deepEqual(applied.tasks[1].remainingIds, [card.id])
+  await user('/cards/' + id + '/' + card.id + '/review', { ...clock, revision: card.revision, rating: 'good' })
+  assert.equal((await read()).tasks[1].completed, 1)
+  await user('/roadmap/' + id + '/study', { ...clock, subject: '物理', topic: '速度', excluded: true })
+  assert.ok((await read()).tasks.every(t => !t.activity))
+})
+
+async function submit(user, id, index, elapsed, answer = 'B') {
+  const material = await user('/spaces/' + id + '/materials', {
+    subject: '物理', title: '练习' + index, tags: ['速度'],
+    question: { kind: '判断', mode: 'single', prompt: '运动情境' + index, options: ['对', '错'], answer: 'A' },
+  })
+  const { item } = await user('/study/' + id, { materialId: material.id, config: { count: 1 } })
+  const path = '/items/' + item.id
+  const { revision } = await user(path, {
+    saveId: item.id, revision: item.revision, state: { ...item.state, elapsed, answer },
+  }, 'PUT')
+  await user(path + '/grade', { revision, local: true })
+}
+
+test('a personalized estimate, two mistakes and a partial assignment lead to a confirmed change only', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-19T15:59:00Z') })
+  const { read, coach, user, id, calls } = await prepare(t, ({ choices, locked }) => {
+    const category = locked.length ? 'teach' : 'mistake'
+    return reply([pick(choices.find(c => c.topic === '速度' && c.category === category).index, 3)], 30)
+  })
+  for (const [index, minutes] of [5, 6, 30].entries()) await submit(user, id, index, minutes * 60000)
+  t.mock.timers.tick(60000)
+  const initial = await coach(await coach(await read(), 'preview'), 'accept')
+  assert.equal(initial.tasks[0].minutes, 18)
+  await submit(user, id, 4, 120000)
+  const stale = await coach(await read(), 'preview')
+  t.mock.timers.tick(1000)
+  await submit(user, id, 5, 120000)
+  await assert.rejects(coach(stale, 'accept'), { status: 409 })
+  const current = await read()
+  assert.ok(current.coach.adjustment)
+  const next = await coach(current, 'preview')
+  assert.equal(calls.at(-1).reserved, 10)
+  assert.equal(next.tasks.length, 1)
+  const accepted = await coach(next, 'accept')
+  assert.equal(accepted.tasks[0].completed, 2)
+  assert.equal(accepted.tasks[1].activity, 'lesson')
+  assert.equal(accepted.coach.adjustment, undefined)
+})

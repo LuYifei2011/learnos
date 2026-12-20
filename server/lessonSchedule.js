@@ -9,7 +9,7 @@ export function lessonTiming(row, format, today) {
 }
 
 export function lessonOverview(db, userId, spaceId, format, today) {
-  const rows = db.prepare(`SELECT id,topic,subject,stage,completedAt FROM lessons
+  const rows = db.prepare(`SELECT id,topic,subject,stage,completedAt,updatedAt FROM lessons
     WHERE userId=? AND spaceId=? AND stage!='result' ORDER BY updatedAt DESC`)
   let due = 0, active = 0, next, nextDate
   for (const row of rows.iterate(userId, spaceId)) {

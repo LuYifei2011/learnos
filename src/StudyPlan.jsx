@@ -10,6 +10,7 @@ import { StudyCoach } from './StudyCoach'
 import './studyPlan.css'
 
 const labels = {
+  teach: 'AI 新课', continue: '继续上课', retest: '课程复测', recall: '卡片回忆',
   mistake: '错题补练', verify: '疑点验证', review: '到期复习', unseen: '基础摸底', challenge: '进阶挑战',
 }
 
@@ -143,8 +144,15 @@ function Diagnostic({ goal, gaps, close, diagnose, busy, ready, configureAI, rel
   )
 }
 
-function taskAction(task, { ready, configureAI, practice, retry, resume, sessions }) {
+function taskAction(task, { ready, configureAI, practice, retry, resume, sessions, recall, openLessons }) {
   const { subject, topic, request, completed, count, bankCount, last, retryId } = task
+  if (task.activity === 'lesson') {
+    const text = completed ? '回看' : task.category === 'retest' ? '去复测' : task.lessonId ? '继续上课' : '开始新课'
+    return { text, click: () => openLessons(task.lessonId ? { id: task.lessonId } : { subject, topic }) }
+  }
+  if (task.activity === 'cards') return completed === count
+    ? { text: '查看卡片', click: () => recall(false) }
+    : { text: '开始回忆', click: () => recall(task.remainingIds) }
   if (completed === count) return { text: '回看', click: () => resume({ id: last.sessionId }, last.position) }
   const active = sessions.find(s => s.id === task.sessionId && !sessionProgress(s).complete)
   if (active) return { text: '继续练习', click: () => resume(active) }
@@ -165,7 +173,7 @@ function taskAction(task, { ready, configureAI, practice, retry, resume, session
 function TaskList({ tasks, exams, busy, active, activeTask, ...actions }) {
   const [expanded, setExpanded] = useState(false)
   const next = active ? activeTask : tasks.find(t => t.completed < t.count)
-  const finished = tasks.filter(t => t.completed === t.count).sort((a, b) => b.last.at - a.last.at)
+  const finished = tasks.filter(t => t.completed === t.count).sort((a, b) => (b.last?.at || 0) - (a.last?.at || 0))
   const upcoming = tasks.filter(t => t.completed < t.count)
   // An in-progress task takes the place of the separate resume card. Keep it
   // within the preview even if the assigned order would put it below the fold.
@@ -183,9 +191,11 @@ function TaskList({ tasks, exams, busy, active, activeTask, ...actions }) {
           <div className="day-task" key={id} data-done={done || undefined}>
             {done ? <CheckCircle2 aria-label="已完成" size={20} /> : <span>{ordered.indexOf(task) + 1}</span>}
             <div>
-              <strong>{subject} · {topic}</strong>
+              <strong>{subject && subject + ' · '}{topic}</strong>
               <small>{task.focus && <span data-focus={task.focus}>{focusLabels[task.focus]} · </span>}
-                {labels[category]} · {completed > 0 && completed + '/'}{count} 题 · 约 {minutes} 分钟
+                {labels[category]} · {task.activity !== 'lesson' && <>{completed > 0 && completed + '/'}{count}
+                  {task.activity === 'cards' ? ' 张' : ' 题'} · </>}约 {minutes} 分钟
+                {task.samples && ' · 据最近 ' + task.samples + ' 题估算'}
                 {target && ' · ' + target.name}</small>
               {!done && (task.why || (!completed && category !== 'unseen')) && <small>{task.why || reason}</small>}
             </div>
@@ -237,7 +247,7 @@ export function StudyPlan({ day, recall, openLessons, diagnose, returnGoal, ...a
         <div className="row wrap">
           <h2 className="row"><CalendarDays size={19} />今日计划</h2>
           <small>{source && source + ' · '}{rest ? '非工作日' : '工作日'} · 可用 {plan.minutes} 分钟</small>
-          {tasks.length > 0 && <small>{done === tasks.length ? '练习已完成' : '已完成 ' + done + ' / ' + tasks.length + ' 项'} · 预计 {minutes} 分钟</small>}
+          {tasks.length > 0 && <small>{done === tasks.length ? '今日任务已完成' : '已完成 ' + done + ' / ' + tasks.length + ' 项'} · 预计 {minutes} 分钟</small>}
         </div>
         <div className="row wrap">
           {settings.weekOverrides[monday] && <button type="button" className="link" onClick={() => setEditor({ week: 'current' })}>
@@ -258,7 +268,7 @@ export function StudyPlan({ day, recall, openLessons, diagnose, returnGoal, ...a
           {exams.map(goal => <ExamGoal key={goal.id} goal={goal} nodes={nodes} edit={() => edit(goal.id)}
             returning={goal.id === returnGoal} select={setDiagnostic} {...actions} />)}
         </aside>}
-        {tasks.length ? <TaskList key={today} {...{ tasks, exams, ...actions }} /> :
+        {tasks.length ? <TaskList key={today} {...{ tasks, exams, openLessons, recall, ...actions }} /> :
           <p className="day-empty">{exams.length ? '考试范围内暂无可练考点，请检查考试范围和未学标记。'
             : '暂无可安排的练习，请检查学习地图中的未学标记。'}</p>}
       </div>}
@@ -280,7 +290,7 @@ export function StudyPlan({ day, recall, openLessons, diagnose, returnGoal, ...a
           <small>到期 {cards.due} · 新卡 {cards.fresh} · 已自评 {cards.reviewed} 张</small>
           {cards.retryAt && <small>下次重试 {new Date(cards.retryAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}</small>}
         </div>
-        {!!(cards.due || cards.fresh) && <button className="link" onClick={recall}>开始回忆<ChevronRight /></button>}
+        {!!(cards.due || cards.fresh) && <button className="link" onClick={() => recall()}>开始回忆<ChevronRight /></button>}
       </div>}
       {diagnostic && <Diagnostic {...diagnostic} {...actions} {...{ diagnose, reload }} close={() => setDiagnostic(null)} />}
       {editor?.week ? <WeekPlanEditor day={day} current={editor.week === 'current'} onClose={() => setEditor(null)} /> :

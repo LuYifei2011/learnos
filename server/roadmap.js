@@ -5,6 +5,7 @@ import { aliasResolver, catalogLimit, skillOf, topicKey as key, topicsOf, usesTo
 import { confirmedExams } from './exams.js'
 import { questionKey } from './tutor.js'
 import { applyParents, topicId as hash } from './hierarchy.js'
+import { studyRecords } from './studyPace.js'
 import { initCoach } from './studyCoach.js'
 import { calendar, initStudyPlan } from './studyPlan.js'
 
@@ -371,15 +372,16 @@ export function initRoadmap(app, db, core, ai) {
   const studyDay = initStudyPlan(db, ai, core.holidays, coach)
   app.post(path + '/day/coach', core.auth, async (req, res) => {
     const format = calendar(req.body?.timeZone)
-    const read = (pool, history) => {
+    const read = (pool, history = studyRecords()) => {
       const map = roadmap(db, core, req.user.id, req.params.spaceId, undefined, history)
-      return studyDay(req, map, format, pool)
+      return studyDay(req, map, format, pool, history)
     }
     res.json(await coach.handle(req, read, format))
   })
   function day(req, res) {
-    const map = roadmap(db, core, req.user.id, req.params.spaceId)
-    res.json(studyDay(req, map))
+    const history = studyRecords()
+    const map = roadmap(db, core, req.user.id, req.params.spaceId, undefined, history)
+    res.json(studyDay(req, map, undefined, undefined, history))
   }
   app.post(path + '/day', core.auth, day)
   app.put(path + '/day', core.auth, day)
