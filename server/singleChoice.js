@@ -3,6 +3,7 @@ import { OutputFormatError } from './aiMath.js'
 export const singleChoiceTask =
   '单选题必须用 mode=single，只选一项即可完整作答，不设 requiresReasoning=true。' +
   '即使资料要求书写方程式或整卷要求给出过程，单选也只能让学生选出正确的式子、推导或结果。' +
+  '有多个区间选项时要明确问完整取值范围或充要条件。' +
   '题干和附加内容不得要求另写方程式、配平、列式、证明、说明理由或展示步骤。必要的方程式和推导写在 solution 中。'
 
 export class SingleChoiceError extends OutputFormatError {}
@@ -40,6 +41,11 @@ export function checkSingleChoice(question) {
   }
   if (question.requiresReasoning === true || singleChoiceWork(question))
     throw new SingleChoiceError('单选题只需选择一项，方程式、推导和理由请放在解析中')
+  // "Must satisfy" asks for a necessary condition. When several options
+  // are ranges, a strict superset can also be necessary. Ask for the full set.
+  if (/(?:必须|应当?|需要?)满足(?:的条件是)?\s*[（(]\s*[）)][。？！.?!]?\s*$/.test(question.prompt) &&
+      question.options?.filter(s => (s.match(/[<>≤≥]|\\(?:leq?|geq?|lt|gt)\b/g) || []).length >= 2).length >= 2)
+    throw new SingleChoiceError('区间选项请明确问完整取值范围或充要条件，避免多个选项都满足必要条件')
   // Do not inherit a mixed worksheet's instructions for its written problems.
   question.requiresReasoning = false
 }

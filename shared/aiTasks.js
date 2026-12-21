@@ -5,7 +5,7 @@ export const aiTasks = {
   worksheet: '整卷生成与深入规划',
   basicGrading: '基础题简批',
   grading: '综合批改',
-  review: '纠错复核与考卷分析',
+  review: '独立审题、纠错复核与考卷分析',
   lesson: 'AI 新课',
   cards: 'AI 制卡',
   tutor: '题目助教与手写转录',

@@ -23,9 +23,9 @@ test('single and multiple keys balance within each option count without breaking
     assert.equal(checkAnswer(multi, multi.answer.toReversed()), true)
     history.push({ question: multi })
   }
-  for (const k of 'ABCD') {
-    assert.equal(history.filter(r => r.question.answer === k).length, 5)
-    assert.equal(history.filter(r => Array.isArray(r.question.answer) && r.question.answer.includes(k)).length, 10)
+  for (const mode of ['single', 'multiple']) {
+    const counts = [...'ABCD'].map(k => history.filter(r => r.question.mode === mode && r.question.answer.includes(k)).length)
+    assert.ok(Math.max(...counts) - Math.min(...counts) <= 2)
   }
   assert.deepEqual(choice, original)
 })
@@ -114,12 +114,15 @@ test('persisted choices survive resuming a sheet and public summaries never cont
   assert.ok(done.items.every(item => !item.question && !item.answer && !item.solution))
   const saved = db.prepare('SELECT snapshot FROM attempts WHERE practiceId=? ORDER BY position').all(session.id)
     .map(r => JSON.parse(r.snapshot).question)
-  assert.equal(saved.map(q => q.answer).sort().join(''), 'AABBCCDD')
+  const counts = [...'ABCD'].map(k => saved.filter(q => q.answer === k).length)
+  assert.equal(saved.length, 8)
+  assert.ok(Math.max(...counts) - Math.min(...counts) <= 2)
+  assert.ok(saved.every(q => q.options['ABCD'.indexOf(q.answer)] === '五'))
 })
 
 test('chemical formulae and quantities stay intact when remapping an explicit reference', () => {
   const formula = '由 $\\mathrm{CO_3^{2-}}$ 与 $N=nN_{\\mathrm A}$ 可得'
-  const q = balanceChoices({ ...choice, solution: formula + '【选项C】。' }, [choice])
+  const q = balanceChoices({ ...choice, solution: formula + '【选项C】。' }, [choice, choice])
   assert.notEqual(q.answer, 'C')
   assert.equal(q.solution, formula + '【选项' + q.answer + '】。')
   for (const solution of ['由 $A:B=2:3$，故选C。', '由 $A:B$ 得 $C:D$。', '先看第一项，再看选项C。']) {
@@ -138,4 +141,21 @@ test('detects paraphrased real worksheet pairs without merging unrelated problem
   for (const { items } of Object.values(papers)) {
     items.forEach(({ question }, i) => assert.equal(similarQuestion(question, items.slice(0, i)), false, '题号 ' + (i + 1)))
   }
+})
+
+test('a fourth choice may repeat a previous key without breaking long-run balance', () => {
+  const history = [...'ABC'].map(answer => ({ ...choice, answer }))
+  const draws = [0, 0.9, 0.9, 0.9]
+  assert.equal(balanceChoices(choice, history, '', () => draws.shift()).answer, 'A')
+  assert.equal(balanceChoices(choice, history, '', () => 0).answer, 'D')
+})
+
+test('overlapping parameters and solution paths survive an added image and a format change', () => {
+  const prompt = '木块从倾角37度的传送带上端静止释放，带速4米每秒，带长7米，动摩擦因数0.25，求滑动路程和痕迹长度。'
+  const solution = '第一段先加速到共速，第二段相对滑动方向反转。相对位移先负后正，痕迹是两段覆盖的并集。'
+  const q = { prompt, solution, mode: 'text' }
+  const change = { prompt: prompt.replace('滑动路程和', ''), solution, mode: 'single', blocks: [{ type: 'image' }] }
+  assert.ok(similarQuestion(change, [q]))
+  assert.ok(!similarQuestion(change, [q], '只换数字训练'))
+  assert.ok(!similarQuestion({ ...change, solution: '根据临界条件求最小带速。' }, [q]))
 })

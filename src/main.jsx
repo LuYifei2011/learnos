@@ -46,6 +46,7 @@ import { PracticeHome } from './PracticeHome'
 import { History } from './History'
 import { pages, titles, sectionFor, SectionNav } from './Navigation'
 import { WeekPlan } from './WeekPlan'
+import { layoutSummary } from '../shared/questionBlueprint'
 import { maxWorksheetCount } from '../shared/worksheet'
 import { usePageHistory } from './usePageHistory'
 import { clearPracticeScene, editablePractice, practiceScene, readPracticeScene, restorePracticeScene } from './practiceScene'
@@ -320,6 +321,7 @@ function App() {
       setStarting(config.source === 'select' ? '正在选题' : config.worksheet ? '正在准备首题' : '正在生成题目')
     }
     try {
+      if (config.source === 'generate') config = { independentReview: true, ...config }
       openExercise(await api('/study/' + spaceId, { config, materialId, taskKey }))
     } finally {
       setStarting('')
@@ -330,7 +332,7 @@ function App() {
     const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
     setStarting('正在生成摸底题')
     try {
-      openExercise(await api('/study/' + spaceId, { diagnostic: { goalId, topicIds, timeZone, ...options } }))
+      openExercise(await api('/study/' + spaceId, { diagnostic: { goalId, topicIds, timeZone, independentReview: true, ...options } }))
     } catch (e) {
       onError(e)
     } finally {
@@ -769,7 +771,7 @@ function Account({ user, onClose, onDone }) {
 const PracticeSuggestions = lazy(() => import('./PracticeSuggestions'))
 const PlanningOptions = lazy(() => import('./Planning').then(m => ({ default: m.PlanningOptions })))
 const PlanPreview = lazy(() => import('./Planning').then(m => ({ default: m.PlanPreview })))
-const defaults = { subject: '', topic: '', level: '', kind: '', request: '', count: 10, target: 0, source: 'generate' }
+const defaults = { subject: '', topic: '', level: '', kind: '', request: '', count: 10, target: 0, source: 'generate', independentReview: true }
 
 function Setup({ spaceId, materials, initial, provider, start, retry, example, onClose, configureAI, suggestFirst }) {
   const [config, setConfig] = useState(() => ({
@@ -828,6 +830,7 @@ function Setup({ spaceId, materials, initial, provider, start, retry, example, o
   const catalog = chooseCatalog ? (config.catalog ?? automatic) : undefined
   const [limit, setLimit] = useState(initial?.adaptive ? initial.count ?? defaultLimit : defaultLimit)
   const count = combined ? 1 : smart ? smartCount : planning ? planCount : adaptive ? limit : config.count
+  const layout = worksheet && !planning && !smart && !combined && layoutSummary(count, scope.kind, config.level)
   const needsAI = config.source !== 'bank' && !provider.ready
   const warmCatalog =
     config.source !== 'bank' && provider.ready && provider.provider === 'chatgpt' &&
@@ -1137,6 +1140,17 @@ function Setup({ spaceId, materials, initial, provider, start, retry, example, o
           <button type="button" className="link" disabled={busy} onClick={configureAI}>
             AI 设置
           </button>
+        </div>
+      )}
+      {generate && (
+        <div>
+          <label className="row">
+            <input type="checkbox" checked={config.independentReview !== false}
+              onChange={e => change({ independentReview: e.target.checked })} />
+            出题后独立审题
+          </label>
+          <small className="muted">复核模型先独立作答，非选择题再比对解答。会增加等待时间和 AI 用量。</small>
+          {layout && <p className="muted">建议安排为{layout}。优先遵守练习要求。</p>}
         </div>
       )}
       {generate && !worksheet && (adaptive || count > 1) && (

@@ -3,6 +3,8 @@ import { assessSteps, readRubric, rubricTask, stepTask } from './combined.js'
 import { checkAIMath, OutputFormatError } from './aiMath.js'
 import { kindAt, variation, variationTask } from './variation.js'
 import { checkSingleChoice, singleChoiceTask, singleChoiceWork, SingleChoiceError } from './singleChoice.js'
+import { blueprint } from '../shared/questionBlueprint.js'
+import { assessment, qualityTask, reviewQuestions, originalFigure, figureTask, includesFigure } from './questionQuality.js'
 import { balanceChoices, similarQuestion } from './questionDiversity.js'
 import { createHash } from 'node:crypto'
 import { imageData } from './core.js'
@@ -223,7 +225,7 @@ function prioritizeBank(candidates, config, scope, focus) {
   return pool
 }
 
-export async function pickQuestion({ ai, core, userId, spaceId, config, materials, history, currentItems, materialId, path, catalog }) {
+export async function pickQuestion({ ai, core, userId, spaceId, config, materials, history, currentItems, localHistory = [], materialId, path, catalog }) {
   const focus = config.topics?.[config.topicOrder?.[currentItems.length]]
   const group = config.topicGroups?.[currentItems.length]
   if (group) config = { ...config, topics: [group.topic, ...group.related], kind: group.kind, goal: group.goal, topicGroups: undefined }
@@ -339,6 +341,9 @@ export async function pickQuestion({ ai, core, userId, spaceId, config, material
       : retrieveMaterials(materials, { subject: config.subject, topic: config.topic, message: config.request })
   const assetPaths = required.length ? assetURLs(required) : assetURLs(sources).slice(0, 6)
   const urls = [...assetPaths, ...attached.urls]
+  const images = [...assetPaths.map(url => core.assetData(userId, url, spaceId)), ...attached.images]
+  const pinFigure = originalFigure(config)
+  if (pinFigure && !urls.length) throw Object.assign(new Error('未找到可用原图，请指定含图资料或添加图片。'), { status: 422 })
   const questionNumber = currentItems.length + 1
   const design = variation(config, prior)
   const task = (design ? variationTask : '') +
@@ -347,10 +352,14 @@ export async function pickQuestion({ ai, core, userId, spaceId, config, material
     (config.adaptive ? adaptiveTask(path) : '') +
     mixTask(config) +
     'subject、tags[0]（主要知识点）、question.kind、question.level 分别原样使用 config 中非空的 subject、topic、kind、level。' +
-    generationTask
-  const comparison = [...currentItems, ...recent, ...unfinished]
+    generationTask + (pinFigure ? figureTask : '')
+  const comparison = [...currentItems, ...recent, ...unfinished, ...localHistory]
+  const guide = assessment(required.length ? required : sources, urls)
+  const plan = blueprint(config, currentItems.length, config.count, config.request)
   async function generate(correction = '') {
-    const reply = await run(task + correction, { sources, questionNumber, design, topicCatalog: catalog?.choices }, assetPaths)
+    const reply = await structured(ai, userId, sourceTask + task + correction, {
+      ...context, sources, questionNumber, design, blueprint: plan, assessment: guide, topicCatalog: catalog?.choices, urls,
+    }, images, { task: route })
     // A single wrapped item is unambiguous and still goes through every check.
     let item = reply
     if (Object.hasOwn(reply, 'items')) {
@@ -359,9 +368,16 @@ export async function pickQuestion({ ai, core, userId, spaceId, config, material
       item = reply.items[0]
     }
     const snapshot = generatedSnapshot(item, { core, config, urls, sources, required, catalog })
+    if (pinFigure && !includesFigure(snapshot.question, urls))
+      throw new OutputFormatError('题面缺少指定原图，请直接嵌入图片并围绕图中信息重新出题')
     if (repeatedPrompt(snapshot.question, comparison) || similarQuestion(snapshot.question, comparison, config.request))
       throw new OutputFormatError('与近期练习题面或推理步骤重复，请改换已知条件、所求量和解题路径')
     balanceGenerated(snapshot, currentItems, config.request)
+    if (config.independentReview) {
+      const [issue] = await reviewBatch(ai, userId, [{ snapshot, number: questionNumber, level: config.level }], urls, images,
+        () => core.space(userId, spaceId))
+      if (issue) throw new OutputFormatError(issue)
+    }
     return snapshot
   }
   let snapshot
@@ -389,6 +405,20 @@ export async function pickQuestion({ ai, core, userId, spaceId, config, material
   return snapshot
 }
 
+async function reviewBatch(ai, userId, entries, urls, images, checkSource) {
+  try {
+    return await reviewQuestions(entries, urls, (task, data) => {
+      checkSource()
+      return structured(ai, userId, task, data, data.urls.map(url => images[urls.indexOf(url)]), { task: 'review' })
+    })
+  } catch (err) {
+    // A malformed review says nothing about the candidate's correctness.
+    // Never spend a generation retry on it or publish an unchecked item.
+    if (!(err instanceof OutputFormatError)) throw err
+    throw Object.assign(new Error('独立审题回复格式有误，尚未发布本题，请重试。'), { status: 502 })
+  }
+}
+
 function balanceGenerated(snapshot, current, request) {
   snapshot.question = balanceChoices(snapshot.question, current, request)
   if (snapshot.rubric?.length === 1 && snapshot.question.mode !== 'text')
@@ -403,7 +433,7 @@ function repeatedPrompt({ prompt, blocks }, recent) {
 }
 
 const generationTask =
-    singleChoiceTask +
+    singleChoiceTask + qualityTask +
     '除非明确要求重复训练或只换数字，不同题要改变已知量与所求量的关系、适用条件或推理步骤，不能仅替换数值、人物、物体或语序。' +
     '选择题不要给选项加序号，不用“以上都对”等依赖位置的选项。解析优先直接说明依据；凡引用选项字母必须写成【选项A】这样的标记，不得用位置指代。' +
     '交付前独立复算新题，检查条件是否充分、单位和守恒、边界与退化情形，按题意核查解集。逐个验证选项，干扰项对应真实误区，单选仅一个正确。' +
@@ -462,7 +492,7 @@ function generatedSnapshot(item, { core, config, urls, sources, required, catalo
   return snapshot
 }
 
-export async function generateWorksheet({ ai, core, userId, spaceId, config, previous, paper, checkSource, offset = 0, onItem, materials, catalog }) {
+export async function generateWorksheet({ ai, core, userId, spaceId, config, previous, localHistory = [], paper, checkSource, offset = 0, onItem, materials, catalog }) {
   const required = requiredSources(materials, config.materialIds)
   const attached = worksheetFiles(core, userId, config, paper)
   const { subject, topic, request, count, level, kind, target } = config
@@ -472,6 +502,7 @@ export async function generateWorksheet({ ai, core, userId, spaceId, config, pre
     ...(config.mix === 'smart' && { topics: [group.topic, ...group.related] }),
     goal: group.goal, evidence: group.evidence,
   })))
+  const pinFigure = originalFigure(config)
   const task = variationTask +
     '按 config.request 和 slots 的顺序原创一份练习。各题独立，按整卷题号一题一题生成，每题检查完成即输出该对象。' +
     'slots 给出本批每题的题号、考点、题型、难度、训练目标和可选来源题号。题目标记 subject、tags[0]（主要知识点）、question.kind、question.level 分别原样使用该 slot 非空的 subject、topic、kind、level。' +
@@ -482,10 +513,10 @@ export async function generateWorksheet({ ai, core, userId, spaceId, config, pre
       (config.examSources ? examInstructions(config, 'examSources') : '围绕真实错因或待核实处设计变式与迁移题。') : '') +
     '避开 previous 中已有题目，不照搬原题。goal 和 examItems 只供命题使用。验证与回测题不在题干中点明具体解法、所考法则的内容或关键变换，学生应独立判断如何应用。' +
     '各题须可单独作答，不预填关键步骤，不能泄漏本题或其他题的答案。填空用 ___ 或公式里的 \\square。' +
-    generationTask +
+    generationTask + (pinFigure ? figureTask : '') +
     '直接以 {"items":[ 开头，各题之间用逗号分隔。items 长度必须等于 slots 长度。'
   const seen = new Set(previous.map((p) => p.questionKey))
-  const prompts = [...previous]
+  const prompts = [...previous, ...localHistory]
   const current = previous.slice(previous.length - offset)
   const covered = previous.map(p => ({ kind: p.kind, prompt: p.prompt.slice(0, 300) }))
   let retry = ''
@@ -495,6 +526,7 @@ export async function generateWorksheet({ ai, core, userId, spaceId, config, pre
     const batch = slots.slice(offset, end).map((slot, i) => ({
       ...slot, number: offset + i + 1, kind: kindAt(slot.kind, offset + i),
       design: variation({ ...slot, request }, covered.toReversed(), i),
+      blueprint: blueprint(slot, offset + i, count, request, true),
     }))
     const topics = new Set(batch.flatMap(s => s.topics || [s.topic]).filter(Boolean))
     const matches = required.length || attached.files.length ? [] :
@@ -505,10 +537,23 @@ export async function generateWorksheet({ ai, core, userId, spaceId, config, pre
     const paths = required.length ? assetURLs(required) : assetURLs(sources).slice(0, 6)
     const urls = [...paths, ...attached.urls]
     const images = [...paths.map((url) => core.assetData(userId, url, spaceId)), ...attached.images]
+    if (pinFigure && !urls.length) throw Object.assign(new Error('未找到可用原图，请指定含图资料或添加图片。'), { status: 422 })
     const numbers = new Set(batch.flatMap((slot) => slot.evidence ?? []))
     const delivered = []
+    const candidates = []
+    let firstReview
+    let published = 0
+    const verify = entries => reviewBatch(ai, userId, entries, urls, images, checkSource)
+    function commit(snapshot) {
+      onItem(snapshot, offset + published)
+      published++
+      seen.add(snapshot.questionKey)
+      prompts.push(snapshot)
+      current.push(snapshot)
+      covered.push({ kind: snapshot.question.kind, prompt: snapshot.question.prompt.slice(0, 300) })
+    }
     let rejected = ''
-    function publish(item) {
+    function stage(item) {
       if (rejected) return
       const i = delivered.length
       const original = JSON.stringify(item)
@@ -521,36 +566,62 @@ export async function generateWorksheet({ ai, core, userId, spaceId, config, pre
         rejected = err.reason
         return
       }
-      if (seen.has(snapshot.questionKey) || repeatedPrompt(snapshot.question, prompts) ||
-          similarQuestion(snapshot.question, prompts, request)) {
+      if (pinFigure && !includesFigure(snapshot.question, urls)) {
+        rejected = '题面缺少指定原图，请直接嵌入图片并围绕图中信息重新出题'
+        return
+      }
+      const queued = candidates.slice(published).map(entry => entry.snapshot)
+      const others = [...prompts, ...queued]
+      if (seen.has(snapshot.questionKey) || queued.some(s => s.questionKey === snapshot.questionKey) ||
+          repeatedPrompt(snapshot.question, others) || similarQuestion(snapshot.question, others, request)) {
         // Finish consuming the stream for usage accounting, but never commit after a gap.
         rejected = '与已有题目重复，请改换条件、目标和推理方法'
         return
       }
-      balanceGenerated(snapshot, current, request)
-      onItem(snapshot, offset + i)
-      seen.add(snapshot.questionKey)
-      prompts.push(snapshot)
-      current.push(snapshot)
-      covered.push({ kind: snapshot.question.kind, prompt: snapshot.question.prompt.slice(0, 300) })
+      balanceGenerated(snapshot, [...current, ...queued], request)
       delivered.push(original)
+      if (!config.independentReview) return commit(snapshot)
+      candidates.push({ snapshot, number: batch[i].number, level: batch[i].level })
+      // Review the opening item while the rest is still streaming. Always
+      // settle this promise before leaving the batch, even on a broken stream.
+      if (offset === 0 && i === 0) {
+        firstReview = verify([candidates[0]]).then(([issue]) => {
+          if (!issue) commit(snapshot)
+          return { issue }
+        }).catch(error => ({ error }))
+      }
     }
     // Reserve the last item for a successful completion event. A broken
     // stream leaves a valid prefix, never a falsely completed worksheet.
     const onDelta = worksheetStream(item => {
-      if (delivered.length < batch.length - 1) publish(item)
+      if (delivered.length < batch.length - 1) stage(item)
     })
     const correction = retry ? '上次未通过校验（' + retry + '）。只重出本次 slots。' : ''
-    const { items } = await structured(ai, userId, task + correction, {
-      config: { subject, topic, topics: config.mix === 'smart' ? undefined : config.topics, request, count, target, examMode: config.examMode, examExpand: config.examExpand },
-      slots: batch, topicCatalog: catalog?.choices, previous: covered,
-      examItems: paper?.items.filter((item) => numbers.has(item.number)), examSources: paper?.sources,
-      sources, required, files: attached.files, urls,
-    }, images, { onDelta, task: 'worksheet' })
-    if (!Array.isArray(items) || items.length !== batch.length ||
-        delivered.some((text, i) => text !== JSON.stringify(items[i]))) badResponse()
-    for (const item of items.slice(delivered.length)) publish(item)
-    offset += delivered.length
+    let opening
+    try {
+      const { items } = await structured(ai, userId, task + correction, {
+        config: { subject, topic, topics: config.mix === 'smart' ? undefined : config.topics, request, count, target, examMode: config.examMode, examExpand: config.examExpand },
+        slots: batch, topicCatalog: catalog?.choices, previous: covered,
+        examItems: paper?.items.filter((item) => numbers.has(item.number)), examSources: paper?.sources,
+        sources, required, files: attached.files, urls, assessment: assessment(required.length ? required : sources, urls),
+      }, images, { onDelta, task: 'worksheet' })
+      if (!Array.isArray(items) || items.length !== batch.length ||
+          delivered.some((text, i) => text !== JSON.stringify(items[i]))) badResponse()
+      for (const item of items.slice(delivered.length)) stage(item)
+    } finally {
+      opening = await firstReview
+    }
+    if (opening?.error) throw opening.error
+    if (opening?.issue) rejected = opening.issue
+    else if (candidates.length > published) {
+      const rest = candidates.slice(published)
+      const issues = await verify(rest)
+      for (const [i, entry] of rest.entries()) {
+        if (issues[i]) { rejected = issues[i]; break }
+        commit(entry.snapshot)
+      }
+    }
+    offset += published
     if (rejected && retry)
       throw Object.assign(new Error(`第 ${offset + 1} 题未通过校验（${rejected}），请重试。`), { status: 502 })
     retry = rejected

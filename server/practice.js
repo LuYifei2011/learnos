@@ -115,6 +115,7 @@ export function practiceSettings(config = {}, { planning = false } = {}) {
     ...(groups && { plan: groups }),
     ...worksheetSources(config),
     localGrading: !adaptive && config.localGrading === true,
+    ...(source === 'generate' && typeof config.independentReview === 'boolean' && { independentReview: config.independentReview }),
     prefetch: !worksheet && source === 'generate' && config.prefetch === true,
   }
 }
@@ -537,6 +538,15 @@ export function initPractice(app, db, core, ai) {
     const read = sql('SELECT snapshot FROM attempts WHERE id=?')
     return items.map(item => ({ ...item, question: decode(read.get(item.id).snapshot).question }))
   }
+  // Local comparison only. Never add these private solutions or unrelated
+  // sessions to the model request. Follow-up papers already carry their source.
+  function recentGenerated(userId, spaceId, subject, currentId) {
+    if (!subject) return []
+    return sql(`SELECT a.snapshot FROM attempts a JOIN practice p ON a.practiceId=p.id
+      WHERE p.userId=? AND p.spaceId=? AND p.id<>? AND a.excluded=0
+        AND a.snapshot ->> 'subject'=? AND a.snapshot ->> 'source'='generate'
+      ORDER BY a.rowid DESC LIMIT 64`).all(userId, spaceId, currentId || '', subject).map(r => decode(r.snapshot))
+  }
   async function pick(userId, spaceId, config, session, materialId, prediction) {
     const path = config.adaptive ? (session?.progress || adaptiveProgress(config, [])).next : undefined
     const original = session?.items[path?.origin]
@@ -559,6 +569,7 @@ export function initPractice(app, db, core, ai) {
       materials,
       catalog,
       history,
+      localHistory: config.source === 'generate' ? recentGenerated(userId, spaceId, config.subject, session?.id) : [],
       currentItems: config.source === 'generate' ? forGeneration(session?.items || []) : session?.items || [],
       materialId,
       path: original ? { ...path, originalPrompt: original.prompt, evidence: original.result.gap.evidence } : path,
@@ -736,6 +747,7 @@ export function initPractice(app, db, core, ai) {
         if (session) sql('UPDATE worksheet_generation SET error=NULL WHERE practiceId=?').run(practiceId)
         await generateWorksheet({
           core, ai, userId, spaceId, config, previous, paper, materials: library, catalog,
+          localHistory: recentGenerated(userId, spaceId, config.subject, practiceId),
           offset: ready, onItem, checkSource,
         })
         expect(ready === config.count, '题目未出齐，请重试', 502)
@@ -895,7 +907,7 @@ export function initPractice(app, db, core, ai) {
         '摸底练习由考试范围生成，不能另行设置练习、指定题目或关联任务')
       diagnostic = diagnosticPlan(db, userId, spaceId, req.body.diagnostic, () => roadmap(db, core, userId, spaceId))
     }
-    const config = practiceSettings(diagnostic?.config ?? req.body.config)
+    const config = practiceSettings(diagnostic ? { ...diagnostic.config, independentReview: req.body.diagnostic.independentReview } : req.body.config)
     expect(!config.topics || !req.body.materialId, '多选练习不能固定首题')
     prepareMix(db, core, userId, spaceId, config)
     expect(!config.catalogTopics || !req.body.materialId, '目录练习需要按所选考点出题')

@@ -1,3 +1,4 @@
+import { difficultyGuide } from './questionQuality.js'
 import { maxWorksheetCount } from '../shared/worksheet.js'
 import { answerAssistant } from './assistant.js'
 import { smartTask, topicOrder, topicWeights } from './topicMix.js'
@@ -9,6 +10,8 @@ import { assetURLs, requiredSources, structured } from './tutor.js'
 const fail = (message, status = 400) => Object.assign(new Error(message), { status })
 const normalize = s => s.trim().normalize('NFKC')
 const instructions =
+  difficultyGuide +
+  '没有指定比例时，按约三成基础、四成中等、三成进阶从易到难安排。兼顾辨析、数据解释和综合迁移，理科优先安排需读图或表的题，避免连续重复同一考法。明确要求、原卷结构和补弱目标优先。' +
   '你是负责组卷的老师。把本轮要求拆成可执行的练习方案，不生成题干或答案。' +
   '遵守 requirements 中的总题量、学科、题型、难度和 request，留空的自行决定。' +
   '优先使用指定的 required 和 files。sources 是可选片段，不得因检索到无关资料改换训练主题。' +
