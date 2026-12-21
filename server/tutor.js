@@ -65,7 +65,7 @@ export async function structured(ai, userId, task, data, images = [], { allowTex
   }
   if (value && typeof value === 'object') {
     // Worksheet items are checked individually before publishing each streamed prefix.
-    if (onDelta) return value
+    if (route === 'worksheet' && onDelta) return value
     if (route === 'grading' || route === 'basicGrading') return checkedGrade(value)
     return checkAIMath(value)
   }

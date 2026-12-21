@@ -1,5 +1,5 @@
 import { AIActivity } from './AIActivity'
-import { useLayoutEffect, useEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import {
   ArrowRight,
   ArrowUp,
@@ -27,6 +27,7 @@ import { StudyResults, ProgressResult } from './AssistantResults'
 import './assistant.css'
 
 const scopes = { none: '不附学习记录', space: '本空间记录', all: '所有空间记录' }
+const lookupLabels = { study: '正在查询学习记录', search: '正在查找知识库资料' }
 const suggestions = [
   [ChartNoAxesCombined, '安排复习', '看看我现在最值得复习的知识点。', true],
   [History, '查最近错题', '列出我最近做错的题，方便我回看。', true],
@@ -123,6 +124,39 @@ function PracticeCard({ config, openSetup }) {
   )
 }
 
+// Batch Markdown/KaTeX updates in just the pending turn, even for long histories.
+function createPreview() {
+  let snapshot = {}, notify, timer
+  return {
+    read: () => snapshot,
+    subscribe(listener) {
+      notify = listener
+      return () => {
+        notify = null
+        clearTimeout(timer)
+        timer = null
+      }
+    },
+    update(value) {
+      snapshot = value
+      if (notify) timer ??= setTimeout(() => {
+        timer = null
+        notify()
+      }, 50)
+    },
+  }
+}
+
+function PendingTurn({ pair, open, tracking, conversation }) {
+  const { reply, lookup } = useSyncExternalStore(pair.preview.subscribe, pair.preview.read)
+  useLayoutEffect(() => {
+    const scroll = conversation.current?.parentElement
+    tracking.current.streamed = Boolean(reply)
+    if (reply && scroll && tracking.current.follow) scroll.scrollTop = scroll.scrollHeight
+  }, [reply, conversation, tracking])
+  return <Turn pair={{ ...pair, reply, lookup }} open={open} />
+}
+
 function Turn({ pair, open, openSetup, children }) {
   return (
     <article className="message-pair" data-request={pair.requestId}>
@@ -140,13 +174,14 @@ function Turn({ pair, open, openSetup, children }) {
             <small className="muted">本轮参考 {pair.organizationScope.considered} / {pair.organizationScope.total} 份{pair.materials.length ? '指定资料' : '空间资料摘要'}</small>
           )}
           <Rich text={pair.reply} />
+          {pair.preview && <small role="status"><AIActivity>正在生成</AIActivity></small>}
           <Sources label="AI 引用" items={pair.citations} open={open} />
           {pair.practice && <PracticeCard config={pair.practice} openSetup={openSetup} />}
           {children}
         </>
       ) : (
         <small role="status">
-          <AIActivity>{pair.exam ? '正在辨认题目和作答' : pair.organize ? '正在核对资料和知识点' : '正在思考'}</AIActivity>
+          <AIActivity>{lookupLabels[pair.lookup] || (pair.exam ? '正在辨认题目和作答' : pair.organize ? '正在核对资料和知识点' : '正在思考')}</AIActivity>
         </small>
       )}
     </article>
@@ -177,6 +212,7 @@ export function Assistant({ space, visit, materials, setMaterials, reference, pr
   const target = useRef()
   const input = useRef()
   const conversation = useRef()
+  const tracking = useRef()
   const restoreScroll = useRef(visit.scrollTop)
   const attempt = useRef()
   const busy = loading || !!pending || applying
@@ -207,7 +243,17 @@ export function Assistant({ space, visit, materials, setMaterials, reference, pr
   }, [visit, thread?.id, mode, loading])
   useLayoutEffect(() => {
     const turns = conversation.current
+    const completed = !pending && tracking.current
+    if (completed) tracking.current = null
     if (!turns) return
+    if (completed && !completed.follow) return
+    if (completed?.streamed) {
+      // Keep the end of the answer visible above newly inserted, potentially tall cards.
+      const scroll = turns.parentElement
+      const answer = turns.lastElementChild?.querySelector(':scope > .rich')
+      if (answer) scroll.scrollTop += Math.max(0, answer.getBoundingClientRect().bottom - scroll.getBoundingClientRect().bottom + 48)
+      return
+    }
     if (restoreScroll.current != null && thread?.id === visit.threadId) {
       turns.parentElement.scrollTop = restoreScroll.current
       restoreScroll.current = null
@@ -329,10 +375,13 @@ export function Assistant({ space, visit, materials, setMaterials, reference, pr
     }
     const key = JSON.stringify(body)
     if (attempt.current?.key !== key) attempt.current = { key, id: requestId() }
-    setPending({ ...body, materials: refs.selected })
+    tracking.current = { follow: true }
+    restoreScroll.current = null
+    const preview = createPreview()
+    setPending({ ...body, materials: refs.selected, preview })
     setError('')
     try {
-      const detail = await api(path, { ...body, requestId: attempt.current.id })
+      const detail = await api(path, { ...body, requestId: attempt.current.id }, 'POST', preview.update)
       setThread(detail)
       if (detail.pairs.at(-1)?.exam) {
         setMode('')
@@ -425,7 +474,11 @@ export function Assistant({ space, visit, materials, setMaterials, reference, pr
               <h1>{analyzing ? '核对试卷与作答' : organizing ? '整理知识库' : '今天想学什么？'}</h1>
             </div>
           ) : (
-            <div className="assistant-scroll" onScroll={e => { visit.scrollTop = e.currentTarget.scrollTop }}>
+            <div className="assistant-scroll" onScroll={e => {
+              const { scrollTop, scrollHeight, clientHeight } = e.currentTarget
+              visit.scrollTop = scrollTop
+              if (tracking.current) tracking.current.follow = scrollHeight - clientHeight - scrollTop < 48
+            }}>
               <div className="assistant-turns" ref={conversation}>
                 {thread?.pairs.map((pair) => (
                   <Turn key={pair.requestId} {...{ pair, open, openSetup }}>
@@ -466,7 +519,7 @@ export function Assistant({ space, visit, materials, setMaterials, reference, pr
                     )}
                   </Turn>
                 ))}
-                {pending && <Turn pair={pending} open={open} />}
+                {pending && <PendingTurn pair={pending} {...{ open, tracking, conversation }} />}
               </div>
             </div>
           )}

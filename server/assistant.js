@@ -10,6 +10,7 @@ import { parentCatalog, parentTask } from './parents.js'
 import { roadmap } from './roadmap.js'
 import { studyLookup, studyContext, studyPracticeSource, studyTask } from './assistantStudy.js'
 import { initProgress, progressDraft, progressTask } from './assistantProgress.js'
+import { filterReplyUrls, replyOrder, replyStream } from './assistantStream.js'
 import { bankScope } from '../shared/topics.js'
 import { compareReviews, reviewQueue } from '../shared/review.js'
 
@@ -65,7 +66,7 @@ function requestsSearch(response) {
 // workflows retain their single supplementary search. Only a final turn is saved.
 const maxChatRounds = 3
 export async function answerAssistant({
-  message, bank, required, search, respond, refresh, expand = true, instructions = task, studyTool, studySpaceId,
+  message, bank, required, search, respond, refresh, expand = true, instructions = task, studyTool, studySpaceId, onLookup,
 }) {
   const limit = Math.min(5, 8 - required.length)
   const exclude = required.map(m => m.id)
@@ -105,6 +106,7 @@ export async function answerAssistant({
         response = { reply: '查看个人学习记录需要先选择记录范围。', needsStudyScope: true }
         break
       }
+      onLookup?.('study')
       studies.push(study)
     }
     if (wantsSearch || supplied.size) {
@@ -117,6 +119,7 @@ export async function answerAssistant({
       const terms = searchQueries(response.searchQueries)
       if (!terms.length) throw fail('AI 未提供有效检索词，请重试。', 502)
       mark(JSON.stringify(['search', [...terms].sort()]))
+      onLookup?.('search')
       queries.push(...terms)
       const matches = retrieveMaterials(current, { queries: terms, exclude, limit })
       const hasNew = matches.some(m => !sources.some(s => s.id === m.id && s.excerpt === m.excerpt))
@@ -356,7 +359,7 @@ export function initAssistant(app, db, core, ai) {
     res.json({ ok: true })
   })
 
-  async function send(userId, spaceId, id, body) {
+  async function send(userId, spaceId, id, body, publish) {
     const { requestId, message = '', search = false, materialIds = [] } = body
     const analyzing = body.exam === true
     const organizing = body.organize === true
@@ -406,6 +409,10 @@ export function initAssistant(app, db, core, ai) {
     let parents
     let urls
     let candidates
+    function checkAccess() {
+      core.space(userId, spaceId, organizing)
+      for (const id of visible) if (id !== spaceId) core.space(userId, id)
+    }
     const { response, sources, retrieval, study, priorStudies } = await answerAssistant({
       message,
       bank,
@@ -415,6 +422,10 @@ export function initAssistant(app, db, core, ai) {
       studyTool: analyzing || organizing ? undefined : query => spaces.length
         ? studyLookup(db, core, userId, spaces, query) : undefined,
       studySpaceId: spaceId,
+      onLookup: publish && (lookup => {
+        checkAccess()
+        publish({ lookup })
+      }),
       refresh() {
         // The first model call may outlast access to any space that contributed learning data.
         for (const space of visible) core.space(userId, space)
@@ -425,8 +436,7 @@ export function initAssistant(app, db, core, ai) {
         return current
       },
       respond(instructions, sources, queries, study, priorStudies) {
-        core.space(userId, spaceId, organizing)
-        for (const id of visible) core.space(userId, id)
+        checkAccess()
         // Keep the versions the model actually saw. A reply is a draft, never a write.
         const context = writable
           ? organizationContext({ bank, message, organizing, required, sources: references(sources, bank) })
@@ -446,13 +456,17 @@ export function initAssistant(app, db, core, ai) {
           message: [message, ...attached.files.map(f => f.name)].join('\n'),
           materialIds: [...materialIds, ...sources.map(s => s.id)],
         })
+        const onDelta = publish && replyStream(urls, delta => {
+          checkAccess()
+          publish({ delta })
+        })
         return structured(
           ai,
           userId,
-          instructions + (analyzing ? examTask : '') + (parents ? parentTask : ''),
+          instructions + (analyzing ? examTask : '') + (parents ? parentTask : '') + (publish ? replyOrder : ''),
           { message, history, scope, learning, study, priorStudies, required, sources, files: attached.files, urls, queries,
             editable: context?.editable, knownTopics: context?.knownTopics, parentTopics: parents?.topics },
-          [...images, ...attached.images], { task: analyzing ? 'review' : 'assistant' }
+          [...images, ...attached.images], { task: analyzing ? 'review' : 'assistant', onDelta }
         )
       },
     })
@@ -476,11 +490,7 @@ export function initAssistant(app, db, core, ai) {
       attachments,
       files: attached.files, study, priorStudies, spaceId,
     })
-    const reply = formatReactions(
-      response.reply.replace(/\/api\/(assets|attachments)\/[\da-f-]{36}/gi, (url) =>
-        urls.includes(url) ? url : ''
-      )
-    )
+    const reply = formatReactions(filterReplyUrls(response.reply, urls))
     const exam = analyzing && !response.sourceMissing ? examDraft(response.exam, parents?.accept) : undefined
     const pair = {
       requestId,
@@ -553,8 +563,26 @@ export function initAssistant(app, db, core, ai) {
     const key = thread?.id ?? JSON.stringify([userId, spaceId, requestId])
     if (pending.has(key)) throw fail('当前对话正在等待回答，请稍后重试。', 409)
     pending.add(key)
+    function publish(event) {
+      if (res.destroyed) return
+      if (!res.headersSent) res.set({
+        'Content-Type': 'application/x-ndjson; charset=utf-8',
+        'Cache-Control': 'no-store, no-transform',
+        'X-Accel-Buffering': 'no',
+      })
+      res.write(JSON.stringify(event) + '\n')
+    }
     try {
-      res.json(await send(userId, spaceId, thread?.id ?? randomUUID(), req.body))
+      const stream = req.get('Accept') === 'application/x-ndjson'
+      const result = await send(userId, spaceId, thread?.id ?? randomUUID(), req.body, stream ? publish : undefined)
+      if (!stream) return res.json(result)
+      publish({ done: result })
+      res.end()
+    } catch (err) {
+      if (!res.headersSent) throw err
+      if (!err.status) console.error(err.name, err.code || '')
+      publish({ error: err.status ? err.message : '服务暂时出错，请稍后重试', status: err.status || 500 })
+      res.end()
     } finally {
       pending.delete(key)
     }
